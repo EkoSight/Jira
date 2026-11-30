@@ -8,6 +8,7 @@ import { LoadMeter } from '../components/charts.jsx';
 import { WORKLOAD_STATUS, loadSummary, relativeTime } from '../lib/format.js';
 import { AwayBadge, TeamCalendar } from '../components/Availability.jsx';
 import { EmailTick, ResetPasswordDialog, SignInPanel, SignInResult, useEmailReadiness } from '../components/AccountEmails.jsx';
+import PermissionPicker from '../components/PermissionPicker.jsx';
 
 const ROLE_NOTE = {
   super_admin: 'The founders: every permission, always. Not part of attendance, check-in, reminders or the standup',
@@ -100,18 +101,6 @@ function MemberDialog({ member, onClose, onSaved }) {
     }
   };
 
-  const togglePermission = (key, granted, inherited) => {
-    setForm((current) => {
-      const extra = new Set(current.extra_permissions);
-      const revoked = new Set(current.revoked_permissions);
-      extra.delete(key);
-      revoked.delete(key);
-      if (granted && !inherited) extra.add(key);
-      if (!granted && inherited) revoked.add(key);
-      return { ...current, extra_permissions: [...extra], revoked_permissions: [...revoked] };
-    });
-  };
-
   if (created) {
     return (
       <Modal
@@ -129,13 +118,6 @@ function MemberDialog({ member, onClose, onSaved }) {
   const superAdmin = form.role === 'super_admin';
   const roles = [...new Set([...(catalogue.assignableRoles || []), form.role])].filter(Boolean);
   const grantable = new Set(catalogue.grantable || Object.keys(catalogue.permissions || {}));
-
-  const inheritedFor = (key) => {
-    const roleDefaults = catalogue.rolePermissions?.[form.role];
-    if (roleDefaults) return roleDefaults.includes(key);
-    // fall back to what the server already computed for this member
-    return Boolean(member?.permissions?.includes(key)) && !form.extra_permissions.includes(key);
-  };
 
   return (
     <Modal
@@ -252,36 +234,17 @@ function MemberDialog({ member, onClose, onSaved }) {
             <span>A super admin always has every permission; none can be taken away. They are not asked to check in or out.</span>
           </div>
         )}
-        {can('user.permissions') && accessEditable && !superAdmin && (
-          <div className="card card-pad stack-sm">
-            <div className="row-between">
-              <h3>Permissions</h3>
-              <span className="small muted">Highlighted ones come with the {roleLabel(form.role).toLowerCase()} role{catalogue.superAdminOnly?.length && user?.role !== 'super_admin' ? ' · payroll approval, reopening and salary amounts are kept for super admins' : ''}</span>
-            </div>
-            <div className="perm-grid">
-              {Object.entries(catalogue.permissions || {}).map(([key, description]) => {
-                const inherited = inheritedFor(key);
-                const granted = inherited
-                  ? !form.revoked_permissions.includes(key)
-                  : form.extra_permissions.includes(key);
-                return (
-                  <label key={key} className={`perm-item ${inherited ? 'inherited' : ''}`}>
-                    <input
-                      type="checkbox"
-                      checked={granted}
-                      disabled={!inherited && !granted && !grantable.has(key)}
-                      onChange={(e) => togglePermission(key, e.target.checked, inherited)}
-                    />
-                    <span>
-                      <strong>{description}</strong>
-                      <br />
-                      <span className="small muted">{key}</span>
-                    </span>
-                  </label>
-                );
-              })}
-            </div>
-          </div>
+        {can('user.permissions') && accessEditable && !superAdmin && catalogue.permissions && (
+          <PermissionPicker
+            catalogue={catalogue}
+            role={form.role}
+            roleLabel={(r) => catalogue.roleLabels?.[r] || roleLabel(r)}
+            previousRole={isNew ? null : member.role}
+            extra={form.extra_permissions}
+            revoked={form.revoked_permissions}
+            grantable={grantable}
+            onChange={({ extra, revoked }) => setForm((current) => ({ ...current, extra_permissions: extra, revoked_permissions: revoked }))}
+          />
         )}
       </div>
     </Modal>
@@ -405,6 +368,11 @@ export default function Team() {
                     </td>
                     <td>
                       <Badge tone={['admin', 'super_admin'].includes(member.role) ? 'brand' : 'neutral'}>{roleLabel(member.role)}</Badge>
+                      {can('user.permissions') && member.role !== 'super_admin' && (member.revoked_permissions?.length > 0 || member.extra_permissions?.length > 0) && (
+                        <> <Badge tone={member.revoked_permissions?.length ? 'warning' : 'brand'} title="Their permissions differ from their role's: see Edit → Permissions">
+                          {[member.extra_permissions?.length ? `+${member.extra_permissions.length}` : null, member.revoked_permissions?.length ? `−${member.revoked_permissions.length}` : null].filter(Boolean).join(' ')} access
+                        </Badge></>
+                      )}
                       <div className="small muted tnum">{member.permissions.length} permissions</div>
                     </td>
                     <td style={{ minWidth: 180 }}>

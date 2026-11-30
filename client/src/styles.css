@@ -4686,3 +4686,21 @@ button.mkt-tcard:hover, button.mkt-tcard.is-selected { border-color: #073F2A; bo
 .how-hear { display: grid; gap: 12px; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); }
 .reach-row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
 .chat-banner { display: flex; gap: 12px; align-items: flex-start; justify-content: space-between; margin-bottom: 12px; }
+
+/* ---------------------------------------------------------- Team: permissions by area */
+.perm-groups { display: flex; flex-direction: column; gap: 8px; }
+.perm-group { border: 1px solid var(--border); border-radius: var(--radius-sm); }
+.perm-group.is-changed { border-color: var(--warning); }
+.perm-group-head { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; justify-content: space-between; padding: 8px 10px; }
+.perm-group-toggle {
+  display: flex; gap: 8px; align-items: flex-start; flex: 1 1 240px; min-width: 0;
+  background: none; border: 0; padding: 0; color: inherit; font: inherit; cursor: pointer;
+}
+.perm-group-toggle:focus-visible { outline: 2px solid var(--brand); outline-offset: 2px; border-radius: 4px; }
+.perm-chevron { width: 14px; flex: none; }
+.perm-group .perm-grid { padding: 0 10px 10px; }
+.perm-summary { display: flex; flex-wrap: wrap; gap: 10px; align-items: flex-start; justify-content: space-between; }
+.perm-tag { display: inline-block; font-size: 11px; font-weight: 700; padding: 1px 6px; border-radius: 4px; }
+.perm-tag.is-removed { background: var(--warning-wash); color: var(--warning-text); }
+.perm-tag.is-added { background: var(--brand-wash); color: var(--brand); }
+.callout.is-warning { border-left-color: var(--warning); background: var(--warning-wash); color: var(--ink); }

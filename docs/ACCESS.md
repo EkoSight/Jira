@@ -13,6 +13,71 @@ Highest first:
 Extra permissions can still be given to, or taken from, one person on the Team
 page. A super admin can do this for an admin too.
 
+## Giving one person access to one feature
+
+**Team → the person → Edit → Permissions** shows the permissions grouped by
+area of work, so access to one feature can be given without reading every
+permission or changing the person's department:
+
+| Area | What it covers |
+|---|---|
+| Tasks and projects | Seeing, creating, assigning and editing task cards; projects |
+| Team and access (HR) | Team members, accounts, roles, permissions, departments |
+| Attendance, leave and holidays (HR) | Other people's attendance, corrections, leave, holidays, the policy |
+| Daily standup | The daily plan review and its set-up |
+| Payroll (finance) | Salary estimates and payroll months |
+| Sales CRM (sales) | Leads, customers, deals, calls, imports, exports, CRM settings |
+| Email marketing (marketing) | Contacts, audiences, campaigns, approvals, sending |
+| Goals | Objectives and key results |
+| Black marks and recognition | Black marks and their rules, kudos, performer of the month |
+| Settings, reports and requests (admin) | System settings, board columns, dashboards, notes, feature requests |
+
+- Each area shows how many of its permissions are on, and has **All on** and
+  **All off**. All on turns on only what you may give.
+- **Find a permission** searches the words and the key ("assign", "leave",
+  "export").
+- The ones that come with the person's role are highlighted.
+
+The grouping changes nothing any role or person may do. It is in
+`server/src/lib/permissions.js` (`PERMISSION_GROUPS`); a test checks that
+every permission is in exactly one area.
+
+### Different from the role
+
+A person's access is their role's permissions, plus any **added** to them,
+minus any **taken away**. These changes stay when the role changes: a
+permission taken away from someone as a member is still taken away after they
+are made a manager.
+
+- **The Edit dialog** says so at the top of Permissions: "Different from the
+  manager role: Taken away …, Added …". When you change the role, it adds
+  that these changes carry over. **Use the role's defaults** clears them.
+- **The Team list** marks people whose access differs from their role, for
+  example "−1 access".
+
+### When a change reaches the person
+
+The server applies a new role or permission to the person's next action at
+once. Their app, open on a computer or installed on a phone, used to keep
+the access it loaded when it opened until it was restarted. It now checks
+again when it comes back into view and every three minutes. It then reloads
+the team list, so for example the task owner list fills in without signing
+out.
+
+### "I can't choose a task owner"
+
+The task owner list offers everyone to people with **Assign / reassign task
+cards** (`task.assign`, which members and managers have). Without it, people
+can choose only themselves. The list itself needs **View team members**
+(`user.view`, which every role has). The dialog now says which is missing,
+and always offers the person themselves. To fix it for someone:
+
+1. **Team → the person → Edit → Permissions**. Look at the box at the top for
+   "Taken away: Assign / reassign task cards" or "View team members". Press
+   **Use the role's defaults**, or tick it again, and save.
+2. Ask them to switch back to TaskFlow, or reload it. The change reaches them
+   within a few minutes anyway.
+
 ## Kept for super admins
 
 An admin does not have these:

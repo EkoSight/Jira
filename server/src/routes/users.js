@@ -4,7 +4,7 @@ import { query } from '../db/pool.js';
 import { asyncHandler, notFound, badRequest, forbidden } from '../lib/errors.js';
 import { hashPassword } from '../lib/password.js';
 import {
-  PERMISSIONS, PERMISSION_KEYS, ROLES, ROLE_LABELS, ROLE_PERMISSIONS, SUPER_ADMIN_ONLY, canAssignRole, canGrantPermission,
+  PERMISSIONS, PERMISSION_GROUPS, PERMISSION_KEYS, ROLES, ROLE_LABELS, ROLE_PERMISSIONS, SUPER_ADMIN_ONLY, canAssignRole, canGrantPermission,
   canManageAccount, effectivePermissions, isSuperAdmin,
 } from '../lib/permissions.js';
 import { requirePermission } from '../middleware/auth.js';
@@ -93,6 +93,8 @@ router.get('/permissions/catalogue', (req, res) => {
   const actor = req.currentUser;
   res.json({
     permissions: PERMISSIONS,
+    // the same permissions grouped by area, in the order the Team page shows them
+    groups: PERMISSION_GROUPS,
     roles: ROLES,
     roleLabels: ROLE_LABELS,
     rolePermissions: ROLE_PERMISSIONS,

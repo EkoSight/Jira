@@ -345,7 +345,7 @@ export default function TaskDialog({ taskId, defaults, onClose, onSaved, onOpenT
   const isNew = !activeId;
 
   const { user, can } = useAuth();
-  const { departments, statuses, users, settings } = useRefData();
+  const { departments, statuses, users, usersError, settings } = useRefData();
   const toast = useToast();
 
   const [loading, setLoading] = useState(Boolean(taskId));
@@ -492,6 +492,19 @@ export default function TaskDialog({ taskId, defaults, onClose, onSaved, onOpenT
   // handing the task to someone else stays open even on a task you are not part of
   const canReassign = isNew ? can('task.create') : Boolean(detail?.can_edit || detail?.can_reassign);
   const handOverOnly = !isNew && !canEdit && canReassign;
+  // who can be chosen as owner: everyone with "Assign / reassign", otherwise yourself.
+  // Yourself and the current owner are always there, even when the team list could not load.
+  const ownerChoices = (() => {
+    const list = users.filter((u) => can('task.assign') || u.id === user.id);
+    const ensure = (id, name) => { if (id && !list.some((u) => u.id === Number(id))) list.unshift({ id: Number(id), full_name: name || 'Current owner' }); };
+    const current = detail?.task;
+    if (current?.assignee_id && current.assignee_id !== user.id) ensure(current.assignee_id, current.assignee_name);
+    ensure(user.id, `${user.full_name} (me)`);
+    return list;
+  })();
+  const ownerListProblem = usersError === 'NO_PERMISSION'
+    ? 'You can only choose yourself: your account cannot see the team list ("View team members" is off). Ask an administrator to check your permissions.'
+    : usersError ? 'The team list could not be loaded, so only you are shown. Check your connection and open this again.' : null;
   const task = detail?.task;
   const dueMoved = !isNew && Boolean(task?.due_date) && Boolean(form.due_date)
     && Math.abs(new Date(fromDateTimeLocal(form.due_date)).getTime() - new Date(task.due_date).getTime()) >= 60_000;
@@ -1063,11 +1076,12 @@ export default function TaskDialog({ taskId, defaults, onClose, onSaved, onOpenT
                 <Field
                   label="Task owner *"
                   hint={
-                    handOverOnly
-                      ? 'You can hand this task to someone else'
-                      : can('task.assign')
-                        ? 'Required — accountable for the deadline'
-                        : 'You can only assign work to yourself'
+                    ownerListProblem
+                      || (handOverOnly
+                        ? 'You can hand this task to someone else'
+                        : can('task.assign')
+                          ? 'Required — accountable for the deadline'
+                          : 'You can only give tasks to yourself ("Assign / reassign task cards" is off for your account)')
                   }
                 >
                   <select
@@ -1077,8 +1091,7 @@ export default function TaskDialog({ taskId, defaults, onClose, onSaved, onOpenT
                     disabled={!canReassign}
                   >
                     <option value="">Select an owner…</option>
-                    {users
-                      .filter((u) => can('task.assign') || u.id === user.id)
+                    {ownerChoices
                       .map((u) => (
                         <option key={u.id} value={u.id}>
                           {u.full_name}

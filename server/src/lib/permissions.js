@@ -119,6 +119,67 @@ export const PERMISSIONS = {
 export const PERMISSION_KEYS = Object.keys(PERMISSIONS);
 
 /**
+ * The permissions grouped by area of work, roughly as the company's own teams
+ * divide it, so an administrator can give one person access to a feature
+ * without looking through every permission. Grouping only: it changes nothing
+ * any role or person may do. Every permission is in exactly one group.
+ */
+export const PERMISSION_GROUPS = [
+  {
+    key: 'tasks', label: 'Tasks and projects',
+    hint: 'Seeing, creating, assigning and editing task cards; projects; asking for improvements',
+    permissions: ['task.view.all', 'task.view.department', 'task.create', 'task.edit.any', 'task.edit.own', 'task.assign', 'task.delete', 'task.comment',
+      'project.create', 'project.manage.any', 'review.raise'],
+  },
+  {
+    key: 'people', label: 'Team and access (HR)',
+    hint: 'Team members, their accounts, roles and permissions, and departments',
+    permissions: ['user.view', 'user.create', 'user.edit', 'user.permissions', 'user.delete', 'department.manage'],
+  },
+  {
+    key: 'attendance', label: 'Attendance, leave and holidays (HR)',
+    hint: 'Other people\'s attendance, corrections, leave, holidays and the attendance policy',
+    permissions: ['attendance.team', 'attendance.all', 'attendance.location', 'attendance.approve', 'attendance.extra.review', 'attendance.policy', 'leave.approve', 'holiday.approve'],
+  },
+  {
+    key: 'standup', label: 'Daily standup',
+    hint: 'The daily plan review and its set-up',
+    permissions: ['standup.review', 'standup.manage'],
+  },
+  {
+    key: 'payroll', label: 'Payroll (finance)',
+    hint: 'Salary estimates and payroll months; approving, reopening and salary amounts are kept for super admins',
+    permissions: ['payroll.view', 'payroll.manage', 'payroll.approve', 'payroll.reopen', 'payroll.salary.edit'],
+  },
+  {
+    key: 'crm', label: 'Sales CRM (sales)',
+    hint: 'Leads, customers and partners, deals, calls, imports and exports, CRM settings',
+    permissions: ['crm.view', 'crm.create', 'crm.manage.any', 'crm.activity.log', 'crm.stages.manage', 'crm.view.all', 'crm.view.team', 'crm.assign', 'crm.routing',
+      'crm.import', 'crm.export', 'crm.export.sensitive', 'crm.merge', 'crm.approve', 'crm.finance', 'crm.recordings', 'crm.audit', 'crm.settings', 'crm.automation'],
+  },
+  {
+    key: 'marketing', label: 'Email marketing (marketing)',
+    hint: 'Contacts, audiences, campaigns, approvals and sending',
+    permissions: ['marketing.view', 'marketing.manage', 'marketing.send', 'marketing.approve', 'marketing.settings', 'marketing.export'],
+  },
+  {
+    key: 'goals', label: 'Goals (objectives and key results)',
+    hint: 'Seeing, creating and updating goals, and linking tasks to them',
+    permissions: ['okr.view', 'okr.create.company', 'okr.create.department', 'okr.manage.any', 'okr.checkin', 'okr.link.task'],
+  },
+  {
+    key: 'performance', label: 'Black marks and recognition',
+    hint: 'Black marks and their rules, kudos and performer of the month',
+    permissions: ['blackmark.view', 'blackmark.create', 'blackmark.waive', 'blackmark.rules', 'kudos.give', 'recognition.manage'],
+  },
+  {
+    key: 'admin', label: 'Settings, reports and requests (admin)',
+    hint: 'System settings, board columns, dashboards, private notes and feature requests',
+    permissions: ['settings.manage', 'workflow.manage', 'report.view', 'note.use', 'feature.request', 'feature.manage'],
+  },
+];
+
+/**
  * Powers kept for super admins: money decisions. An admin does not have them,
  * and only a super admin can hand one to anyone as an extra permission.
  */

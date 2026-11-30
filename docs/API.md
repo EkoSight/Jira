@@ -120,7 +120,7 @@ deadline is visible at review time.
 | PATCH | `/users/:id` | `user.edit`; role, permissions, email, password or active status only for someone below the actor (a super admin: anyone); never one's own role or permissions; a super admin's record only by a super admin |
 | POST | `/users/:id/reset-password` | `user.edit`, and the person is below the actor (a super admin: anyone). `{ email_details?: true }`. Signs them out everywhere and ends open "Forgot password?" requests. The reply: `temporary_password` only when not emailed, `temporary_password_expires_at`, and `email` when asked |
 | DELETE | `/users/:id` | `user.delete`, and the person is below the actor (deactivates, never deletes) |
-| GET | `/users/permissions/catalogue` | signed in — also the roles and permissions this person may hand out (`assignableRoles`, `grantable`) and `superAdminOnly` |
+| GET | `/users/permissions/catalogue` | signed in — also the roles and permissions this person may hand out (`assignableRoles`, `grantable`), `superAdminOnly`, and `groups`: the permissions grouped by area of work (`[{ key, label, hint, permissions }]`, every permission in exactly one group) |
 | GET | `/users/access/status` | signed in — `{ super_admins, can_claim }` |
 | POST | `/users/access/claim-super-admin` | an active admin, only while no active super admin exists — `{ password }`; audited, other admins notified |
 

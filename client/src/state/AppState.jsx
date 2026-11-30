@@ -4,6 +4,7 @@ import { workspaceCache } from '../lib/workspace.js';
 import { REFRESH_MS, applyBranding, cachedBranding, fetchBranding, rememberLook, resolveMode, storedAccent, storedMode } from '../lib/brand.js';
 import { clearPhotoVersions, loadPhotoVersions } from '../lib/photos.js';
 import { clearOfflineCopies } from '../lib/offline.js';
+import { accessChanged } from '../lib/access.js';
 
 const AuthContext = createContext(null);
 const ToastContext = createContext(null);
@@ -48,6 +49,10 @@ export const useToast = () => useContext(ToastContext);
 
 // ---------------------------------------------------------------- auth
 
+// how often the app checks the signed-in person's access again
+const RECHECK_EVERY_MS = 3 * 60_000;
+const RECHECK_MIN_MS = 30_000;
+
 export function AuthProvider({ children }) {
   const [user, setUser] = useState(null);
   const [loading, setLoading] = useState(true);
@@ -82,6 +87,33 @@ export function AuthProvider({ children }) {
       .catch(() => tokenStore.clear())
       .finally(() => setLoading(false));
   }, []);
+
+  // What a person may do can change while TaskFlow is open (an administrator
+  // gives them a new role, or takes a permission away). The app checks again
+  // when it comes back into view and every few minutes, so the change reaches
+  // an installed app without signing out. Only a change in access replaces the
+  // copy here, which also reloads the team list and the other shared lists.
+  const lastCheck = useRef(0);
+  useEffect(() => {
+    if (!user) return undefined;
+    const recheck = (force = false) => {
+      if (!tokenStore.get()) return;
+      if (!force && Date.now() - lastCheck.current < RECHECK_MIN_MS) return;
+      lastCheck.current = Date.now();
+      api.me()
+        .then((data) => {
+          if (!data?.user) return;
+          setUser((current) => (current && !accessChanged(current, data.user) ? current : { ...current, ...data.user }));
+        })
+        .catch(() => {}); // offline, or signed out (handled where requests are made)
+    };
+    lastCheck.current = Date.now();
+    const timer = setInterval(() => recheck(true), RECHECK_EVERY_MS);
+    const back = () => { if (document.visibilityState === 'visible') recheck(); };
+    document.addEventListener('visibilitychange', back);
+    window.addEventListener('focus', back);
+    return () => { clearInterval(timer); document.removeEventListener('visibilitychange', back); window.removeEventListener('focus', back); };
+  }, [user?.id]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const signIn = useCallback(async (email, password) => {
     const data = await api.login(email, password);
@@ -118,7 +150,7 @@ export const useAuth = () => useContext(AuthContext);
  */
 export function RefDataProvider({ children }) {
   const { user } = useAuth();
-  const [data, setData] = useState({ departments: [], statuses: [], users: [], settings: null });
+  const [data, setData] = useState({ departments: [], statuses: [], users: [], usersError: null, settings: null });
   const [ready, setReady] = useState(false);
 
   const refresh = useCallback(async () => {
@@ -126,7 +158,8 @@ export function RefDataProvider({ children }) {
     const [departments, statuses, users, settings] = await Promise.all([
       api.departments().catch(() => ({ departments: [] })),
       api.statuses().catch(() => ({ statuses: [] })),
-      api.users().catch(() => ({ users: [] })),
+      // why the team list could not load, so pickers can say so instead of showing nothing
+      api.users().catch((err) => ({ users: [], error: err?.status === 403 ? 'NO_PERMISSION' : 'UNAVAILABLE' })),
       api.settings().catch(() => ({ settings: null })),
     ]);
     loadPhotoVersions({ force: true });
@@ -134,6 +167,7 @@ export function RefDataProvider({ children }) {
       departments: departments.departments || [],
       statuses: statuses.statuses || [],
       users: users.users || [],
+      usersError: users.error || null,
       settings: settings.settings || null,
     });
     setReady(true);
