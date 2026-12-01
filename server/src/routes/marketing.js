@@ -33,7 +33,7 @@ import {
   requestChanges, resumeCampaign, reviewChecks, saveCampaign, scheduleCampaign, submitForReview, unscheduleCampaign,
 } from '../services/marketing/campaigns.js';
 import {
-  ACTIONS, CONDITIONS, NODE_TYPES, TASKFLOW_EVENTS, TRIGGERS, approveWorkflow, enrollManually, enrollmentsFor, getWorkflow,
+  ACTIONS, CONDITIONS, NODE_TYPES, TASKFLOW_EVENTS, TRIGGERS, approveWorkflow, enrollGroup, enrollmentsFor, previewEnroll, getWorkflow,
   listWorkflows, saveWorkflow, setWorkflowStatus, submitWorkflow, validateWorkflow,
 } from '../services/marketing/automations.js';
 import { brandFor, personFor, retryFailed, sendTest } from '../services/marketing/queue.js';
@@ -623,9 +623,18 @@ router.post('/automations/:id/status', send, asyncHandler(async (req, res) => {
   const { status } = z.object({ status: z.enum(['ACTIVE', 'PAUSED', 'ARCHIVED', 'DRAFT']) }).parse(req.body);
   res.json({ automation: await setWorkflowStatus(id(req.params.id), status, req.currentUser) });
 }));
+// who to add by hand: picked contacts, or everyone in a segment, an audience or with a tag
+const enrollSource = z.object({
+  contact_ids: z.array(z.number().int().positive()).min(1).max(5000).optional(),
+  segment_id: z.number().int().positive().optional(),
+  audience_id: z.number().int().positive().optional(),
+  tag: z.string().trim().min(1).max(60).optional(),
+}).refine((v) => [v.contact_ids, v.segment_id, v.audience_id, v.tag].filter((x) => x !== undefined).length === 1, { message: 'Choose one: contacts, a segment, an audience or a tag' });
+router.post('/automations/:id/enroll/preview', send, asyncHandler(async (req, res) => {
+  res.json(await previewEnroll(id(req.params.id), enrollSource.parse(req.body || {})));
+}));
 router.post('/automations/:id/enroll', send, asyncHandler(async (req, res) => {
-  const { contact_ids: ids } = z.object({ contact_ids: z.array(z.number().int().positive()).min(1).max(5000) }).parse(req.body);
-  res.json(await enrollManually(id(req.params.id), ids));
+  res.json(await enrollGroup(id(req.params.id), enrollSource.parse(req.body || {})));
 }));
 router.get('/automations/:id/enrollments', asyncHandler(async (req, res) => res.json({ enrollments: await enrollmentsFor(id(req.params.id)) })));
 

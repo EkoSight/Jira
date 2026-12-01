@@ -79,6 +79,7 @@ the gap named. **Not built** = not in this release.
 | Customer journeys (visual builder) | Trigger, then steps: send, wait, if/else (two branches), actions, end; add a step anywhere; loops are refused | Built |
 | Triggers | Joins an audience, tag added, form submitted, festival (confirmed dates only), a date field (birthdays), clicked/opened/ignored a campaign, inactivity, TaskFlow events (new lead, became customer, deal stage, deal won, deal lost, task finished), manual | Built |
 | Actions | Tag, untag, add to / remove from audience, create a follow-up task, notify the owner, set a field, set language | Built |
+| Add people by hand | **People in it → Add people** on a running automation adds everyone in a segment, an audience or with a tag. A preview shows first how many will be added and who is left out: already in it (or been through one that cannot be repeated), cannot be emailed, or not subscribed to the automation's audience. At most 5,000 at a time; nobody is added twice | Built |
 | Pre-built journeys | Welcome series, lead nurturing, festival greetings, re-engagement, new customer onboarding | Built |
 | E-commerce triggers (abandoned cart, purchase) | Conversions can be reported by the website; no shop integration | Not built |
 | Webhook/API trigger | — | Not built |
