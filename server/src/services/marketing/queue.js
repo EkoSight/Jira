@@ -84,6 +84,11 @@ export async function skipReason(client, message, contact, { settings, campaign,
     const { rows } = await client.query('SELECT opted_in FROM mkt_contact_topics WHERE contact_id = $1 AND topic_id = $2', [contact.id, topicId]);
     if (rows[0] && rows[0].opted_in === false) return 'TOPIC_OPTED_OUT';
   }
+  // they replied to this run while the step was waiting in the queue
+  if (message.kind === 'AUTOMATION' && message.enrollment_id && workflow?.exit_on_reply) {
+    const { rows } = await client.query(`SELECT 1 FROM mkt_messages WHERE enrollment_id = $1 AND kind = 'AUTOMATION' AND replied_at IS NOT NULL LIMIT 1`, [message.enrollment_id]);
+    if (rows[0]) return 'REPLIED';
+  }
   void settings;
   return null;
 }

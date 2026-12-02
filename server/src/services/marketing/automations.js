@@ -13,6 +13,12 @@
  * Each person goes through a given run once: a run has a key (the festival,
  * the event, "once"), and the database refuses a second enrollment with the
  * same key. People who unsubscribe, bounce or complain leave at their next step.
+ *
+ * With exit_on_reply (on for every automation made since migration 045), a
+ * person who replies to any email of their run leaves it at once: the rest of
+ * the path is not followed and an email of theirs still waiting in the queue
+ * is not sent. A reply is a conversation starting; the follow-up task the reply
+ * makes is where it continues, not the next automated email.
  */
 
 import crypto from 'node:crypto';
@@ -23,8 +29,9 @@ import { checkDesign } from '../../lib/emailRender.js';
 import { notify } from '../activity.js';
 import { isSuppressed, localParts, logContactActivity, marketingSettings, newReplyCode, newToken } from './core.js';
 import { addToAudience } from './audiences.js';
-import { changeTags } from './contacts.js';
+import { changeTags, cleanTag } from './contacts.js';
 import { createFollowUp } from './followups.js';
+import { compileRules, getSegment } from './segments.js';
 
 export const TRIGGERS = ['AUDIENCE_JOINED', 'TAG_ADDED', 'FORM_SUBMITTED', 'FESTIVAL', 'DATE_FIELD', 'CAMPAIGN_ACTIVITY', 'INACTIVE', 'TASKFLOW_EVENT', 'MANUAL'];
 export const TASKFLOW_EVENTS = ['LEAD_CREATED', 'BECAME_CUSTOMER', 'DEAL_STAGE', 'DEAL_WON', 'DEAL_LOST', 'TASK_COMPLETED'];
@@ -37,6 +44,8 @@ export function workflowFingerprint(w) {
   return crypto.createHash('sha256').update(JSON.stringify({
     trigger: w.trigger, graph: w.graph, audience_id: w.audience_id ?? null, topic_id: w.topic_id ?? null,
     from_name: w.from_name ?? null, from_email: w.from_email ?? null, reply_to: w.reply_to ?? null, allow_reentry: Boolean(w.allow_reentry),
+    // only when on, so automations approved before the setting existed keep their approval
+    ...(w.exit_on_reply ? { exit_on_reply: true } : {}),
   })).digest('hex');
 }
 
@@ -107,17 +116,19 @@ export async function getWorkflow(id) {
     `SELECT workflow_node,
             COUNT(*) FILTER (WHERE sent_at IS NOT NULL)::int AS sent,
             COUNT(*) FILTER (WHERE first_opened_at IS NOT NULL)::int AS opened,
-            COUNT(*) FILTER (WHERE first_clicked_at IS NOT NULL)::int AS clicked
+            COUNT(*) FILTER (WHERE first_clicked_at IS NOT NULL)::int AS clicked,
+            COUNT(*) FILTER (WHERE replied_at IS NOT NULL)::int AS replied
        FROM mkt_messages WHERE workflow_id = $1 GROUP BY workflow_node`,
     [id],
   );
   return { ...rows[0], step_stats: Object.fromEntries(steps.map((s) => [s.workflow_node, s])) };
 }
 
-const EDITABLE = ['name', 'description', 'audience_id', 'topic_id', 'trigger', 'graph', 'allow_reentry', 'from_name', 'from_email', 'reply_to', 'owner_user_id'];
+const EDITABLE = ['name', 'description', 'audience_id', 'topic_id', 'trigger', 'graph', 'allow_reentry', 'exit_on_reply', 'from_name', 'from_email', 'reply_to', 'owner_user_id'];
 
 export async function saveWorkflow(id, input, actor) {
   const values = Object.fromEntries(EDITABLE.filter((k) => input[k] !== undefined).map((k) => [k, input[k]]));
+  if (values.exit_on_reply !== undefined) values.exit_on_reply = Boolean(values.exit_on_reply);
   if (!id) {
     if (!String(values.name || '').trim()) throw badRequest('Give the automation a name');
     const insert = { trigger: { type: 'MANUAL' }, ...values, created_by: actor.id, owner_user_id: values.owner_user_id || actor.id };
@@ -129,7 +140,7 @@ export async function saveWorkflow(id, input, actor) {
     return getWorkflow(rows[0].id);
   }
   const current = await getWorkflow(id);
-  if (current.status === 'ACTIVE' && ['trigger', 'graph', 'audience_id', 'topic_id', 'from_email', 'from_name', 'reply_to', 'allow_reentry'].some((k) => values[k] !== undefined)) {
+  if (current.status === 'ACTIVE' && ['trigger', 'graph', 'audience_id', 'topic_id', 'from_email', 'from_name', 'reply_to', 'allow_reentry', 'exit_on_reply'].some((k) => values[k] !== undefined)) {
     throw conflict('Pause the automation before changing it; it will need approving again');
   }
   const sets = [];
@@ -203,10 +214,15 @@ async function eligible(client, workflow, contactId) {
   return c;
 }
 
+/** The run key an enrollment is stored under: dated triggers and re-entry use the run's own key, everything else runs once. */
+const runKeyFor = (workflow, runKey) => (
+  workflow.allow_reentry || ['FESTIVAL', 'DATE_FIELD', 'INACTIVE', 'TASKFLOW_EVENT', 'CAMPAIGN_ACTIVITY'].includes(workflow.trigger?.type) ? runKey : 'once'
+);
+
 /** Puts one person on an automation's path, once per run key. Returns true when they were added. */
 export async function enroll(workflow, contactId, runKey, context = {}) {
   if (workflow.status !== 'ACTIVE') return false;
-  const key = workflow.allow_reentry ? runKey : (['FESTIVAL', 'DATE_FIELD', 'INACTIVE', 'TASKFLOW_EVENT', 'CAMPAIGN_ACTIVITY'].includes(workflow.trigger.type) ? runKey : 'once');
+  const key = runKeyFor(workflow, runKey);
   const person = await eligible({ query }, workflow, contactId);
   if (!person) return false;
   const { rows } = await query(
@@ -219,11 +235,122 @@ export async function enroll(workflow, contactId, runKey, context = {}) {
 }
 
 export async function enrollManually(id, contactIds) {
-  const w = await getWorkflow(id);
-  if (w.status !== 'ACTIVE') throw conflict('Start the automation first');
+  return enrollGroup(id, { contact_ids: contactIds });
+}
+
+// ---------------------------------------------------------------- adding a group by hand
+
+export const ENROLL_LIMIT = 500;
+
+/**
+ * Everyone in a group (a segment, an audience, a tag, or picked contacts) with
+ * what adding them to this automation would do: ADD, ALREADY (in it now, or
+ * already been through one that cannot be repeated), CANNOT_EMAIL
+ * (unsubscribed, bounced, blocked) or NOT_IN_AUDIENCE (the automation only
+ * mails one audience and they are not subscribed to it).
+ */
+async function groupOutcomes(workflow, source = {}) {
+  const params = [];
+  const p = (v) => { params.push(v); return `$${params.length}`; };
+  const where = ['c.is_archived = FALSE'];
+  const subscribed = (audienceId) => `EXISTS (SELECT 1 FROM mkt_memberships m0 WHERE m0.contact_id = c.id AND m0.audience_id = ${p(Number(audienceId))} AND m0.status = 'SUBSCRIBED')`;
+  let label;
+  if (source.segment_id) {
+    const segment = await getSegment(Number(source.segment_id));
+    where.push(`(${compileRules(segment.rules, params)})`);
+    if (segment.audience_id) where.push(subscribed(segment.audience_id));
+    label = `segment “${segment.name}”`;
+  } else if (source.audience_id) {
+    where.push(subscribed(source.audience_id));
+    label = 'audience';
+  } else if (cleanTag(source.tag)) {
+    const tag = cleanTag(source.tag);
+    where.push(`c.tags @> ARRAY[${p(tag)}]::text[]`); // @> so the GIN index on tags is used
+    label = `tag “${tag}”`;
+  } else if (Array.isArray(source.contact_ids) && source.contact_ids.length) {
+    where.push(`c.id = ANY(${p(source.contact_ids.map(Number))}::int[])`);
+    label = 'chosen contacts';
+  } else {
+    throw badRequest('Choose a segment, an audience or a tag');
+  }
+  const wid = p(workflow.id);
+  const again = p(Boolean(workflow.allow_reentry));
+  const audience = p(workflow.audience_id || null);
+  const { rows } = await query(
+    `SELECT c.id, c.email, c.first_name, c.last_name,
+            CASE
+              WHEN EXISTS (SELECT 1 FROM mkt_enrollments e WHERE e.workflow_id = ${wid} AND e.contact_id = c.id AND (e.status = 'ACTIVE' OR NOT ${again}::boolean)) THEN 'ALREADY'
+              WHEN c.email_status <> 'ACTIVE' OR c.unsubscribed_all_at IS NOT NULL
+                OR EXISTS (SELECT 1 FROM mkt_suppressions s WHERE s.email_normalized = c.email_normalized) THEN 'CANNOT_EMAIL'
+              WHEN ${audience}::int IS NOT NULL AND NOT EXISTS (
+                SELECT 1 FROM mkt_memberships m1 WHERE m1.contact_id = c.id AND m1.audience_id = ${audience}::int AND m1.status = 'SUBSCRIBED') THEN 'NOT_IN_AUDIENCE'
+              ELSE 'ADD'
+            END AS outcome
+       FROM mkt_contacts c
+      WHERE ${where.join(' AND ')}
+      ORDER BY c.id
+      LIMIT ${ENROLL_LIMIT + 1}`,
+    params,
+  );
+  return { rows, label };
+}
+
+const tally = (rows) => {
+  const counts = { ADD: 0, ALREADY: 0, CANNOT_EMAIL: 0, NOT_IN_AUDIENCE: 0 };
+  for (const r of rows) counts[r.outcome] += 1;
+  return counts;
+};
+
+/** What adding a group would do, without adding anyone. */
+export async function previewEnroll(id, source) {
+  const workflow = await getWorkflow(id);
+  const { rows, label } = await groupOutcomes(workflow, source);
+  const tooMany = rows.length > ENROLL_LIMIT;
+  const counted = rows.slice(0, ENROLL_LIMIT);
+  return {
+    label, matched: counted.length, too_many: tooMany, limit: ENROLL_LIMIT, counts: tally(counted),
+    sample: counted.filter((r) => r.outcome === 'ADD').slice(0, 8).map(({ outcome, ...r }) => r),
+    running: workflow.status === 'ACTIVE',
+  };
+}
+
+/** Puts a group on the automation's path. Only those who can be added are; the rest are counted. */
+export async function enrollGroup(id, source) {
+  const workflow = await getWorkflow(id);
+  if (workflow.status !== 'ACTIVE') throw conflict('Switch the automation on first, then add people to it');
+  const { rows } = await groupOutcomes(workflow, source);
+  if (rows.length > ENROLL_LIMIT) throw badRequest(`That is more than ${ENROLL_LIMIT.toLocaleString('en-IN')} people. Add them in smaller groups, for example with a segment.`);
+  const counts = tally(rows);
+  const ids = rows.filter((r) => r.outcome === 'ADD').map((r) => r.id);
   let added = 0;
-  for (const cid of contactIds.slice(0, 5000)) if (await enroll(w, cid, `manual:${new Date().toISOString().slice(0, 10)}`)) added += 1;
-  return { added };
+  if (ids.length) {
+    const key = runKeyFor(workflow, `manual:${new Date().toISOString().slice(0, 10)}`);
+    // One statement, so one transaction: the enrollments and their activity rows are written together or not at all.
+    // The checks repeat eligible() so nobody who stopped being reachable since the check above is added.
+    const { rows: done } = await query(
+      `WITH ins AS (
+         INSERT INTO mkt_enrollments (workflow_id, contact_id, run_key, current_node, next_run_at, context)
+         SELECT $1, c.id, $2, $3, now(), '{}'::jsonb
+           FROM mkt_contacts c
+          WHERE c.id = ANY($4::int[])
+            AND c.is_archived = FALSE AND c.email_status = 'ACTIVE' AND c.unsubscribed_all_at IS NULL
+            AND NOT EXISTS (SELECT 1 FROM mkt_suppressions s WHERE s.email_normalized = c.email_normalized)
+            AND ($5::int IS NULL OR EXISTS (SELECT 1 FROM mkt_memberships m
+                  WHERE m.contact_id = c.id AND m.audience_id = $5::int AND m.status = 'SUBSCRIBED'))
+         ON CONFLICT (workflow_id, contact_id, run_key) DO NOTHING
+         RETURNING contact_id
+       ), logged AS (
+         INSERT INTO mkt_contact_activity (contact_id, type, data)
+         SELECT contact_id, 'ENROLLED', $6::jsonb FROM ins
+       )
+       SELECT COUNT(*)::int AS added FROM ins`,
+      [workflow.id, key, workflow.graph.start, ids, workflow.audience_id || null,
+        { workflow_id: workflow.id, workflow: workflow.name, run_key: key }],
+    );
+    added = done[0].added;
+  }
+  // someone the database refused (already through today) or who stopped being reachable counts as left out
+  return { added, already: counts.ALREADY + (counts.ADD - added), cannot_email: counts.CANNOT_EMAIL, not_in_audience: counts.NOT_IN_AUDIENCE, matched: rows.length };
 }
 
 const activeWorkflows = async () => (await query(`SELECT * FROM mkt_workflows WHERE status = 'ACTIVE'`)).rows;
@@ -414,6 +541,40 @@ async function act(action, { workflow, enrollment, contact, nodeId }) {
   }
 }
 
+export const REPLIED_EXIT = 'Replied, so the rest of the automation was stopped';
+
+/**
+ * Takes a person off their run because they replied, when the automation asks
+ * for that. Their emails still waiting in the queue are not sent. Returns true
+ * when they were taken off. `client` may be inside the transaction recording the reply.
+ */
+export async function exitOnReply(client, enrollmentId) {
+  if (!enrollmentId) return false;
+  const runner = client || { query };
+  const { rows: [run] } = await runner.query(
+    `SELECT e.status FROM mkt_enrollments e JOIN mkt_workflows w ON w.id = e.workflow_id WHERE e.id = $1 AND w.exit_on_reply`,
+    [enrollmentId],
+  );
+  if (!run) return false;
+  // a run whose last step is an email is already COMPLETED while that email waits in the queue
+  await runner.query(
+    `UPDATE mkt_messages SET status = 'SKIPPED', skip_reason = 'REPLIED', locked_until = NULL
+      WHERE enrollment_id = $1 AND kind = 'AUTOMATION' AND status IN ('HELD', 'QUEUED')`,
+    [enrollmentId],
+  );
+  if (run.status !== 'ACTIVE') return false;
+  await runner.query(
+    `UPDATE mkt_enrollments SET status = 'EXITED', exit_reason = $2, next_run_at = NULL, completed_at = now() WHERE id = $1 AND status = 'ACTIVE'`,
+    [enrollmentId, REPLIED_EXIT],
+  );
+  return true;
+}
+
+/** Whether this person has replied to an email of this run. */
+async function repliedInRun(enrollmentId) {
+  return (await query(`SELECT 1 FROM mkt_messages WHERE enrollment_id = $1 AND kind = 'AUTOMATION' AND replied_at IS NOT NULL LIMIT 1`, [enrollmentId])).rows.length > 0;
+}
+
 /** Moves one person along their path as far as it goes now. */
 export async function advance(enrollmentId, now = new Date()) {
   const { rows } = await query(
@@ -435,6 +596,11 @@ export async function advance(enrollmentId, now = new Date()) {
   if (!contact) {
     status = 'EXITED';
     exitReason = 'No longer subscribed, or the address cannot be emailed';
+  } else if (workflow.exit_on_reply && await repliedInRun(enrollment.id)) {
+    // normally done the moment the reply is recorded; this catches a reply recorded while the setting was off
+    status = 'EXITED';
+    exitReason = REPLIED_EXIT;
+    history.push({ node: nodeId, at: now.toISOString(), did: 'left: replied' });
   }
 
   for (let steps = 0; status === 'ACTIVE' && steps < 25; steps += 1) {

@@ -877,6 +877,168 @@ test('a welcome automation sends, waits, branches on whether they opened, and ma
   ids.welcome = id;
 });
 
+test('someone who replies to an automation email leaves it, and a queued step of theirs is not sent', async (t) => {
+  if (skipIfUnavailable(t)) return;
+  const { advance, REPLIED_EXIT } = await import('../src/services/marketing/automations.js');
+  const path = { start: 'e1', nodes: {
+    e1: { type: 'email', config: { subject: 'Can we test your soil?', design: { blocks: [{ type: 'text', text: 'One question.' }] } }, next: 'd1' },
+    d1: { type: 'delay', config: { amount: 2, unit: 'days' }, next: 'e2' },
+    e2: { type: 'email', config: { subject: 'Just following up', design: { blocks: [{ type: 'text', text: 'Bumping this up.' }] } }, next: null },
+  } };
+  const made = await call('POST', '/marketing/automations', { token: tokens.mgr1, body: { name: 'Soil outreach', audience_id: ids.aud_farmers, trigger: { type: 'MANUAL' }, graph: path } });
+  assert.equal(made.status, 201, JSON.stringify(made.body));
+  const id = made.body.automation.id;
+  assert.equal(made.body.automation.exit_on_reply, true, 'a new automation stops for people who reply');
+  await activate(id);
+
+  const people = {};
+  for (const [key, email] of [['gopal', 'gopal@village.in'], ['sita', 'sita@village.in']]) {
+    const c = await call('POST', '/marketing/contacts', { token: tokens.mgr1, body: { email, first_name: key, audience_ids: [ids.aud_farmers], basis: 'Asked at a field demo in Sehore' } });
+    assert.equal(c.status, 201, JSON.stringify(c.body));
+    people[key] = c.body.contact.id;
+  }
+  assert.equal((await call('POST', `/marketing/automations/${id}/enroll`, { token: tokens.mgr1, body: { contact_ids: Object.values(people) } })).status, 200);
+  await tick();
+  for (const email of ['gopal@village.in', 'sita@village.in']) assert.ok(outboxTo(email).some((m) => m.subject === 'Can we test your soil?'));
+
+  const run = async (contactId) => (await query('SELECT * FROM mkt_enrollments WHERE workflow_id = $1 AND contact_id = $2', [id, contactId])).rows[0];
+  const first = async (contactId) => (await query(`SELECT * FROM mkt_messages WHERE workflow_id = $1 AND contact_id = $2 AND workflow_node = 'e1'`, [id, contactId])).rows[0];
+  const reply = (email, message, text) => call('POST', '/m/inbound/inbound-test-key', {
+    body: { From: email, To: `replies+${message.reply_code}@ekosight.com`, Subject: 'Re: Can we test your soil?', TextBody: text, MessageID: `<${message.reply_code}@mail>` },
+  });
+  const twoDaysLater = async (enrollmentId) => {
+    const past = new Date(Date.now() - 60_000).toISOString();
+    await query(`UPDATE mkt_enrollments SET next_run_at = $2, context = context || jsonb_build_object('wait_until', $3::text) WHERE id = $1`, [enrollmentId, past, past]);
+  };
+
+  // Gopal replies during the wait: he leaves straight away and the follow-up never goes
+  const gopalRun = await run(people.gopal);
+  assert.equal((await reply('gopal@village.in', await first(people.gopal), 'Yes, come on Thursday.')).body.matched, true);
+  const gopalAfter = await run(people.gopal);
+  assert.equal(gopalAfter.status, 'EXITED');
+  assert.equal(gopalAfter.exit_reason, REPLIED_EXIT);
+  await twoDaysLater(gopalRun.id);
+  await tick();
+  assert.deepEqual(outboxTo('gopal@village.in').map((m) => m.subject).filter((s) => s !== 'Welcome gopal' && s !== 'Did you see our welcome?'), ['Can we test your soil?']);
+
+  // Sita's follow-up is already in the queue when she replies: it is not sent
+  const sitaRun = await run(people.sita);
+  await twoDaysLater(sitaRun.id);
+  await advance(sitaRun.id);
+  const queued = (await query(`SELECT * FROM mkt_messages WHERE enrollment_id = $1 AND workflow_node = 'e2'`, [sitaRun.id])).rows[0];
+  assert.equal(queued.status, 'QUEUED');
+  await reply('sita@village.in', await first(people.sita), 'Please call me.');
+  const skipped = (await query('SELECT status, skip_reason FROM mkt_messages WHERE id = $1', [queued.id])).rows[0];
+  assert.deepEqual(skipped, { status: 'SKIPPED', skip_reason: 'REPLIED' });
+  await tick();
+  assert.ok(!outboxTo('sita@village.in').some((m) => m.subject === 'Just following up'));
+
+  // the step's numbers count the replies
+  const shown = await call('GET', `/marketing/automations/${id}`, { token: tokens.mgr1 });
+  assert.equal(shown.body.automation.step_stats.e1.replied, 2);
+});
+
+test('with "stop when they reply" off, a reply does not end the automation', async (t) => {
+  if (skipIfUnavailable(t)) return;
+  const made = await call('POST', '/marketing/automations', {
+    token: tokens.mgr1,
+    body: {
+      name: 'Keeps going', audience_id: ids.aud_farmers, trigger: { type: 'MANUAL' }, exit_on_reply: false,
+      graph: { start: 'e1', nodes: {
+        e1: { type: 'email', config: { subject: 'Seed catalogue', design: { blocks: [{ type: 'text', text: 'This season.' }] } }, next: 'd1' },
+        d1: { type: 'delay', config: { amount: 1, unit: 'days' }, next: 'e2' },
+        e2: { type: 'email', config: { subject: 'Seed catalogue, part two', design: { blocks: [{ type: 'text', text: 'More seeds.' }] } }, next: null },
+      } },
+    },
+  });
+  assert.equal(made.body.automation.exit_on_reply, false);
+  const id = made.body.automation.id;
+  await activate(id);
+  const c = await call('POST', '/marketing/contacts', { token: tokens.mgr1, body: { email: 'hari@village.in', first_name: 'Hari', audience_ids: [ids.aud_farmers], basis: 'Asked at a field demo in Sehore' } });
+  await call('POST', `/marketing/automations/${id}/enroll`, { token: tokens.mgr1, body: { contact_ids: [c.body.contact.id] } });
+  await tick();
+  const m = (await query(`SELECT * FROM mkt_messages WHERE workflow_id = $1 AND workflow_node = 'e1'`, [id])).rows[0];
+  await call('POST', '/m/inbound/inbound-test-key', { body: { From: 'hari@village.in', To: `replies+${m.reply_code}@ekosight.com`, Subject: 'Re: Seed catalogue', TextBody: 'Thanks', MessageID: '<hari1@mail>' } });
+  const e = (await query('SELECT * FROM mkt_enrollments WHERE id = $1', [m.enrollment_id])).rows[0];
+  assert.equal(e.status, 'ACTIVE');
+  const past = new Date(Date.now() - 60_000).toISOString();
+  await query(`UPDATE mkt_enrollments SET next_run_at = $2, context = context || jsonb_build_object('wait_until', $3::text) WHERE id = $1`, [e.id, past, past]);
+  await tick();
+  assert.ok(outboxTo('hari@village.in').some((x) => x.subject === 'Seed catalogue, part two'));
+});
+
+test('people already in TaskFlow can be added to an automation by segment, audience or tag, and nobody twice', async (t) => {
+  if (skipIfUnavailable(t)) return;
+  const made = await call('POST', '/marketing/automations', {
+    token: tokens.mgr1,
+    body: {
+      name: 'Field day follow-up', audience_id: ids.aud_partners, trigger: { type: 'MANUAL' },
+      graph: { start: 'e1', nodes: { e1: { type: 'email', config: { subject: 'Thanks for coming to the field day', design: { blocks: [{ type: 'text', text: 'Here are the results.' }] } }, next: null } } },
+    },
+  });
+  assert.equal(made.status, 201, JSON.stringify(made.body));
+  const id = made.body.automation.id;
+  const person = async (email, audience) => (await call('POST', '/marketing/contacts', {
+    token: tokens.mgr1, body: { email, first_name: email.split('@')[0], audience_ids: [audience], tags: ['field-day'], basis: 'Signed the register at the Dewas field day' },
+  })).body.contact.id;
+  const latha = await person('latha@partners.in', ids.aud_partners);
+  const imran = await person('imran@partners.in', ids.aud_partners);
+  const kiran = await person('kiran@village.in', ids.aud_farmers); // not on the automation's audience
+  const blocked = await person('blocked@partners.in', ids.aud_partners);
+  await query('UPDATE mkt_contacts SET unsubscribed_all_at = now() WHERE id = $1', [blocked]);
+  const enroll = (body, path = '') => call('POST', `/marketing/automations/${id}/enroll${path}`, { token: tokens.mgr1, body });
+
+  // before it runs: the preview works, adding does not
+  const before = await enroll({ tag: 'field-day' }, '/preview');
+  assert.equal(before.status, 200, JSON.stringify(before.body));
+  assert.equal(before.body.running, false);
+  assert.equal(before.body.matched, 4);
+  assert.deepEqual(before.body.counts, { ADD: 2, ALREADY: 0, CANNOT_EMAIL: 1, NOT_IN_AUDIENCE: 1 });
+  assert.deepEqual(before.body.sample.map((c) => c.email).sort(), ['imran@partners.in', 'latha@partners.in']);
+  assert.equal((await enroll({ tag: 'field-day' })).status, 409);
+  assert.equal((await enroll({ tag: 'field-day', audience_id: ids.aud_partners })).status, 400, 'one source at a time');
+
+  await activate(id);
+  const byTag = await enroll({ tag: 'Field-Day ' });
+  assert.equal(byTag.status, 200, JSON.stringify(byTag.body));
+  assert.deepEqual(byTag.body, { added: 2, already: 0, cannot_email: 1, not_in_audience: 1, matched: 4 });
+  await tick();
+  assert.equal(outboxTo('latha@partners.in').filter((m) => m.subject === 'Thanks for coming to the field day').length, 1);
+  assert.equal(outboxTo('blocked@partners.in').length, 0);
+  assert.equal(outboxTo('kiran@village.in').filter((m) => m.subject === 'Thanks for coming to the field day').length, 0);
+
+  // the same people again, by segment and by audience: nobody is added twice
+  const segment = await call('POST', '/marketing/segments', { token: tokens.mgr1, body: { name: 'Field day', rules: { match: 'all', conditions: [{ field: 'tag', op: 'has', value: 'field-day' }] } } });
+  assert.equal(segment.status, 201, JSON.stringify(segment.body));
+  const bySegment = await enroll({ segment_id: segment.body.segment.id });
+  assert.equal(bySegment.body.added, 0);
+  assert.equal(bySegment.body.already, 2);
+  const byAudience = await enroll({ audience_id: ids.aud_partners }, '/preview');
+  assert.equal(byAudience.body.counts.ADD, 0);
+  assert.equal(byAudience.body.counts.ALREADY, 2);
+  assert.equal(byAudience.body.counts.CANNOT_EMAIL, 1);
+  const { rows } = await query('SELECT contact_id FROM mkt_enrollments WHERE workflow_id = $1 ORDER BY contact_id', [id]);
+  assert.deepEqual(rows.map((r) => r.contact_id), [latha, imran].sort((a, b) => a - b));
+  // one activity row per person added, written in the same statement as the enrollment
+  const { rows: logged } = await query(
+    `SELECT contact_id, data FROM mkt_contact_activity WHERE type = 'ENROLLED' AND (data->>'workflow_id')::int = $1 ORDER BY contact_id`, [id]);
+  assert.deepEqual(logged.map((r) => r.contact_id), [latha, imran].sort((a, b) => a - b));
+  assert.equal(logged[0].data.run_key, 'once');
+  void kiran;
+
+  // at most 500 at a time: a bigger group is refused, and nobody from it is added
+  await query(
+    `INSERT INTO mkt_contacts (email, email_normalized, tags)
+     SELECT 'crowd' || g || '@partners.in', 'crowd' || g || '@partners.in', ARRAY['crowd'] FROM generate_series(1, 501) g`);
+  const crowd = await enroll({ tag: 'crowd' }, '/preview');
+  assert.equal(crowd.status, 200, JSON.stringify(crowd.body));
+  assert.equal(crowd.body.too_many, true);
+  assert.equal(crowd.body.limit, 500);
+  assert.equal(crowd.body.matched, 500);
+  assert.equal((await enroll({ tag: 'crowd' })).status, 400);
+  assert.equal((await query('SELECT COUNT(*)::int AS n FROM mkt_enrollments WHERE workflow_id = $1', [id])).rows[0].n, 2);
+});
+
 test('a new lead in TaskFlow starts an automation for the people at it', async (t) => {
   if (skipIfUnavailable(t)) return;
   const made = await call('POST', '/marketing/automations', {

@@ -5,6 +5,7 @@ import { useAuth, useRefData, useToast } from '../state/AppState.jsx';
 import { EmptyState, Field, Icon, Modal, Spinner, Who } from '../components/ui.jsx';
 import EmailBuilder, { cleanDesign } from '../components/marketing/EmailBuilder.jsx';
 import { WorkflowBadge, useMarketingMeta } from '../components/marketing/parts.jsx';
+import EnrollPeople from '../components/marketing/EnrollPeople.jsx';
 import { formatDate } from '../lib/format.js';
 import {
   ACTION_LABEL, CONDITION_LABEL, NODE_LABEL, TASKFLOW_EVENT_LABEL, TRIGGER_LABEL, UNIT_LABEL, insertNode, nodeSummary, pathTree,
@@ -41,7 +42,7 @@ function StepCard({ id, node, selected, onSelect, stats }) {
       <span className="grow">
         <span className="mkt-step-kind">{NODE_LABEL[node.type]}</span>
         <span className="mkt-step-text">{nodeSummary(node)}</span>
-        {node.type === 'email' && stats && <span className="small muted">{stats.sent} sent · {stats.opened} opened · {stats.clicked} clicked</span>}
+        {node.type === 'email' && stats && <span className="small muted">{stats.sent} sent · {stats.opened} opened · {stats.clicked} clicked{stats.replied ? ` · ${stats.replied} replied` : ''}</span>}
       </span>
     </button>
   );
@@ -314,6 +315,7 @@ export default function MarketingAutomation() {
   const [selected, setSelected] = useState('trigger');
   const [tab, setTab] = useState('path');
   const [enrollments, setEnrollments] = useState(null);
+  const [enrolling, setEnrolling] = useState(false);
   const [lists, setLists] = useState({ forms: [], festivals: [], campaigns: [] });
   const [error, setError] = useState(null);
 
@@ -331,9 +333,12 @@ export default function MarketingAutomation() {
       .then(([f, fe, c]) => setLists({ forms: f.forms, festivals: fe.festivals, campaigns: c.campaigns }))
       .catch(() => {});
   }, [load]);
+  const loadPeople = useCallback(() => {
+    api.mkt.get(`/automations/${id}/enrollments`).then((r) => setEnrollments(r.enrollments)).catch((err) => toast.error(err));
+  }, [id]);
   useEffect(() => {
-    if (tab === 'people') api.mkt.get(`/automations/${id}/enrollments`).then((r) => setEnrollments(r.enrollments)).catch((err) => toast.error(err));
-  }, [tab, id]);
+    if (tab === 'people') loadPeople();
+  }, [tab, loadPeople]);
 
   if (error) return <EmptyState title="Automation not found">{error.message}</EmptyState>;
   if (!w || !meta) return <Spinner label="Opening the automation" />;
@@ -347,8 +352,8 @@ export default function MarketingAutomation() {
   const save = async () => {
     try {
       const body = { name: w.name, description: w.description, audience_id: w.audience_id || null, topic_id: w.topic_id || null, trigger: w.trigger, graph: w.graph,
-        allow_reentry: Boolean(w.allow_reentry), from_name: w.from_name || null, from_email: w.from_email || null, reply_to: w.reply_to || null };
-      if (w.status === 'ACTIVE') { for (const k of ['audience_id', 'topic_id', 'trigger', 'graph', 'allow_reentry', 'from_name', 'from_email', 'reply_to']) delete body[k]; }
+        allow_reentry: Boolean(w.allow_reentry), exit_on_reply: Boolean(w.exit_on_reply), from_name: w.from_name || null, from_email: w.from_email || null, reply_to: w.reply_to || null };
+      if (w.status === 'ACTIVE') { for (const k of ['audience_id', 'topic_id', 'trigger', 'graph', 'allow_reentry', 'exit_on_reply', 'from_name', 'from_email', 'reply_to']) delete body[k]; }
       await api.mkt.patch(`/automations/${id}`, body);
       await load();
       toast.success(approved ? 'Saved. It changed, so it needs approving again.' : 'Saved');
@@ -436,11 +441,27 @@ export default function MarketingAutomation() {
             <Field label="Replies go to"><input className="input" value={w.reply_to || ''} placeholder="Default from Settings" onChange={(e) => edit({ reply_to: e.target.value })} /></Field>
           </div>
           <label className="row small"><input type="checkbox" checked={Boolean(w.allow_reentry)} onChange={(e) => edit({ allow_reentry: e.target.checked })} /> Someone can go through it more than once (festivals, dates and TaskFlow events always can, once each)</label>
+          <label className="row small"><input type="checkbox" checked={Boolean(w.exit_on_reply)} onChange={(e) => edit({ exit_on_reply: e.target.checked })} /> Stop when they reply: someone who replies to any of its emails gets none of the rest (their reply still makes a follow-up task)</label>
         </fieldset>
       )}
 
       {tab === 'people' && (
         <div className="card">
+          <div className="row wrap" style={{ justifyContent: 'space-between', gap: 12, padding: '12px 14px', borderBottom: '1px solid var(--border)' }}>
+            <span className="small muted">
+              {w.status === 'ACTIVE'
+                ? 'People join when the trigger happens. To add people who are already in TaskFlow, add a segment, an audience or a tag.'
+                : 'Switch the automation on to add people to it.'}
+            </span>
+            {can('marketing.send') && (
+              <button type="button" className="btn btn-primary" onClick={() => setEnrolling(true)}>
+                <Icon name="plus" size={15} /> Add people
+              </button>
+            )}
+          </div>
+          {enrolling && (
+            <EnrollPeople automation={w} audiences={meta.audiences} onClose={() => setEnrolling(false)} onAdded={loadPeople} />
+          )}
           {!enrollments ? <Spinner /> : enrollments.length === 0 ? <div className="empty small">Nobody has started it yet.</div> : (
             <div className="table-wrap">
               <table className="data">
