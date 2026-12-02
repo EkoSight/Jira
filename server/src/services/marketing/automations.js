@@ -23,7 +23,7 @@ import { checkDesign } from '../../lib/emailRender.js';
 import { notify } from '../activity.js';
 import { isSuppressed, localParts, logContactActivity, marketingSettings, newReplyCode, newToken } from './core.js';
 import { addToAudience } from './audiences.js';
-import { changeTags } from './contacts.js';
+import { changeTags, cleanTag } from './contacts.js';
 import { createFollowUp } from './followups.js';
 import { compileRules, getSegment } from './segments.js';
 
@@ -204,10 +204,15 @@ async function eligible(client, workflow, contactId) {
   return c;
 }
 
+/** The run key an enrollment is stored under: dated triggers and re-entry use the run's own key, everything else runs once. */
+const runKeyFor = (workflow, runKey) => (
+  workflow.allow_reentry || ['FESTIVAL', 'DATE_FIELD', 'INACTIVE', 'TASKFLOW_EVENT', 'CAMPAIGN_ACTIVITY'].includes(workflow.trigger?.type) ? runKey : 'once'
+);
+
 /** Puts one person on an automation's path, once per run key. Returns true when they were added. */
 export async function enroll(workflow, contactId, runKey, context = {}) {
   if (workflow.status !== 'ACTIVE') return false;
-  const key = workflow.allow_reentry ? runKey : (['FESTIVAL', 'DATE_FIELD', 'INACTIVE', 'TASKFLOW_EVENT', 'CAMPAIGN_ACTIVITY'].includes(workflow.trigger.type) ? runKey : 'once');
+  const key = runKeyFor(workflow, runKey);
   const person = await eligible({ query }, workflow, contactId);
   if (!person) return false;
   const { rows } = await query(
@@ -225,7 +230,7 @@ export async function enrollManually(id, contactIds) {
 
 // ---------------------------------------------------------------- adding a group by hand
 
-export const ENROLL_LIMIT = 5000;
+export const ENROLL_LIMIT = 500;
 
 /**
  * Everyone in a group (a segment, an audience, a tag, or picked contacts) with
@@ -248,9 +253,9 @@ async function groupOutcomes(workflow, source = {}) {
   } else if (source.audience_id) {
     where.push(subscribed(source.audience_id));
     label = 'audience';
-  } else if (String(source.tag || '').trim()) {
-    const tag = String(source.tag).trim().toLowerCase();
-    where.push(`${p(tag)} = ANY(c.tags)`);
+  } else if (cleanTag(source.tag)) {
+    const tag = cleanTag(source.tag);
+    where.push(`c.tags @> ARRAY[${p(tag)}]::text[]`); // @> so the GIN index on tags is used
     label = `tag “${tag}”`;
   } else if (Array.isArray(source.contact_ids) && source.contact_ids.length) {
     where.push(`c.id = ANY(${p(source.contact_ids.map(Number))}::int[])`);
@@ -306,10 +311,35 @@ export async function enrollGroup(id, source) {
   const { rows } = await groupOutcomes(workflow, source);
   if (rows.length > ENROLL_LIMIT) throw badRequest(`That is more than ${ENROLL_LIMIT.toLocaleString('en-IN')} people. Add them in smaller groups, for example with a segment.`);
   const counts = tally(rows);
-  const runKey = `manual:${new Date().toISOString().slice(0, 10)}`;
+  const ids = rows.filter((r) => r.outcome === 'ADD').map((r) => r.id);
   let added = 0;
-  for (const r of rows) if (r.outcome === 'ADD' && await enroll(workflow, r.id, runKey)) added += 1;
-  // someone the database refused (already through today) counts as already in it
+  if (ids.length) {
+    const key = runKeyFor(workflow, `manual:${new Date().toISOString().slice(0, 10)}`);
+    // One statement, so one transaction: the enrollments and their activity rows are written together or not at all.
+    // The checks repeat eligible() so nobody who stopped being reachable since the check above is added.
+    const { rows: done } = await query(
+      `WITH ins AS (
+         INSERT INTO mkt_enrollments (workflow_id, contact_id, run_key, current_node, next_run_at, context)
+         SELECT $1, c.id, $2, $3, now(), '{}'::jsonb
+           FROM mkt_contacts c
+          WHERE c.id = ANY($4::int[])
+            AND c.is_archived = FALSE AND c.email_status = 'ACTIVE' AND c.unsubscribed_all_at IS NULL
+            AND NOT EXISTS (SELECT 1 FROM mkt_suppressions s WHERE s.email_normalized = c.email_normalized)
+            AND ($5::int IS NULL OR EXISTS (SELECT 1 FROM mkt_memberships m
+                  WHERE m.contact_id = c.id AND m.audience_id = $5::int AND m.status = 'SUBSCRIBED'))
+         ON CONFLICT (workflow_id, contact_id, run_key) DO NOTHING
+         RETURNING contact_id
+       ), logged AS (
+         INSERT INTO mkt_contact_activity (contact_id, type, data)
+         SELECT contact_id, 'ENROLLED', $6::jsonb FROM ins
+       )
+       SELECT COUNT(*)::int AS added FROM ins`,
+      [workflow.id, key, workflow.graph.start, ids, workflow.audience_id || null,
+        { workflow_id: workflow.id, workflow: workflow.name, run_key: key }],
+    );
+    added = done[0].added;
+  }
+  // someone the database refused (already through today) or who stopped being reachable counts as left out
   return { added, already: counts.ALREADY + (counts.ADD - added), cannot_email: counts.CANNOT_EMAIL, not_in_audience: counts.NOT_IN_AUDIENCE, matched: rows.length };
 }
 

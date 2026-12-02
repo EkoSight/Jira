@@ -33,7 +33,7 @@ import {
   requestChanges, resumeCampaign, reviewChecks, saveCampaign, scheduleCampaign, submitForReview, unscheduleCampaign,
 } from '../services/marketing/campaigns.js';
 import {
-  ACTIONS, CONDITIONS, NODE_TYPES, TASKFLOW_EVENTS, TRIGGERS, approveWorkflow, enrollGroup, enrollmentsFor, previewEnroll, getWorkflow,
+  ACTIONS, CONDITIONS, ENROLL_LIMIT, NODE_TYPES, TASKFLOW_EVENTS, TRIGGERS, approveWorkflow, enrollGroup, enrollmentsFor, previewEnroll, getWorkflow,
   listWorkflows, saveWorkflow, setWorkflowStatus, submitWorkflow, validateWorkflow,
 } from '../services/marketing/automations.js';
 import { brandFor, personFor, retryFailed, sendTest } from '../services/marketing/queue.js';
@@ -625,10 +625,10 @@ router.post('/automations/:id/status', send, asyncHandler(async (req, res) => {
 }));
 // who to add by hand: picked contacts, or everyone in a segment, an audience or with a tag
 const enrollSource = z.object({
-  contact_ids: z.array(z.number().int().positive()).min(1).max(5000).optional(),
+  contact_ids: z.array(z.number().int().positive()).min(1).max(ENROLL_LIMIT).optional(),
   segment_id: z.number().int().positive().optional(),
   audience_id: z.number().int().positive().optional(),
-  tag: z.string().trim().min(1).max(60).optional(),
+  tag: z.string().trim().min(1).max(40).optional(),
 }).refine((v) => [v.contact_ids, v.segment_id, v.audience_id, v.tag].filter((x) => x !== undefined).length === 1, { message: 'Choose one: contacts, a segment, an audience or a tag' });
 router.post('/automations/:id/enroll/preview', send, asyncHandler(async (req, res) => {
   res.json(await previewEnroll(id(req.params.id), enrollSource.parse(req.body || {})));

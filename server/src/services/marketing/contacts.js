@@ -13,7 +13,7 @@ import { isValidEmail, logContactActivity, normalizeEmail, recordConsent, requir
 
 export const CONTACT_FIELDS = ['first_name', 'last_name', 'phone', 'organization', 'designation', 'city', 'state', 'country', 'language'];
 
-const cleanTag = (tag) => String(tag ?? '').trim().toLowerCase().replace(/\s+/g, '-').slice(0, 40);
+export const cleanTag = (tag) => String(tag ?? '').trim().toLowerCase().replace(/\s+/g, '-').slice(0, 40);
 export const cleanTags = (tags) => [...new Set((tags || []).map(cleanTag).filter(Boolean))];
 
 const text = (value, max = 200) => {

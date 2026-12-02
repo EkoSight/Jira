@@ -929,7 +929,24 @@ test('people already in TaskFlow can be added to an automation by segment, audie
   assert.equal(byAudience.body.counts.CANNOT_EMAIL, 1);
   const { rows } = await query('SELECT contact_id FROM mkt_enrollments WHERE workflow_id = $1 ORDER BY contact_id', [id]);
   assert.deepEqual(rows.map((r) => r.contact_id), [latha, imran].sort((a, b) => a - b));
+  // one activity row per person added, written in the same statement as the enrollment
+  const { rows: logged } = await query(
+    `SELECT contact_id, data FROM mkt_contact_activity WHERE type = 'ENROLLED' AND (data->>'workflow_id')::int = $1 ORDER BY contact_id`, [id]);
+  assert.deepEqual(logged.map((r) => r.contact_id), [latha, imran].sort((a, b) => a - b));
+  assert.equal(logged[0].data.run_key, 'once');
   void kiran;
+
+  // at most 500 at a time: a bigger group is refused, and nobody from it is added
+  await query(
+    `INSERT INTO mkt_contacts (email, email_normalized, tags)
+     SELECT 'crowd' || g || '@partners.in', 'crowd' || g || '@partners.in', ARRAY['crowd'] FROM generate_series(1, 501) g`);
+  const crowd = await enroll({ tag: 'crowd' }, '/preview');
+  assert.equal(crowd.status, 200, JSON.stringify(crowd.body));
+  assert.equal(crowd.body.too_many, true);
+  assert.equal(crowd.body.limit, 500);
+  assert.equal(crowd.body.matched, 500);
+  assert.equal((await enroll({ tag: 'crowd' })).status, 400);
+  assert.equal((await query('SELECT COUNT(*)::int AS n FROM mkt_enrollments WHERE workflow_id = $1', [id])).rows[0].n, 2);
 });
 
 test('a new lead in TaskFlow starts an automation for the people at it', async (t) => {
