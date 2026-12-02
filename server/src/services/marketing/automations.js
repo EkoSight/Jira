@@ -455,7 +455,7 @@ export async function exitOnReply(client, enrollmentId) {
 
 /** Whether this person has replied to an email of this run. */
 async function repliedInRun(enrollmentId) {
-  return (await query('SELECT 1 FROM mkt_messages WHERE enrollment_id = $1 AND replied_at IS NOT NULL LIMIT 1', [enrollmentId])).rows.length > 0;
+  return (await query(`SELECT 1 FROM mkt_messages WHERE enrollment_id = $1 AND kind = 'AUTOMATION' AND replied_at IS NOT NULL LIMIT 1`, [enrollmentId])).rows.length > 0;
 }
 
 /** Moves one person along their path as far as it goes now. */

@@ -85,7 +85,7 @@ export async function skipReason(client, message, contact, { settings, campaign,
   }
   // they replied to this run while the step was waiting in the queue
   if (message.kind === 'AUTOMATION' && message.enrollment_id && workflow?.exit_on_reply) {
-    const { rows } = await client.query('SELECT 1 FROM mkt_messages WHERE enrollment_id = $1 AND replied_at IS NOT NULL LIMIT 1', [message.enrollment_id]);
+    const { rows } = await client.query(`SELECT 1 FROM mkt_messages WHERE enrollment_id = $1 AND kind = 'AUTOMATION' AND replied_at IS NOT NULL LIMIT 1`, [message.enrollment_id]);
     if (rows[0]) return 'REPLIED';
   }
   void settings;
