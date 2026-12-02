@@ -60,6 +60,8 @@ function MemberDialog({ member, onClose, onSaved }) {
     joining_date: '',
   });
   const [details, setDetails] = useState(null);
+  const [idFormat, setIdFormat] = useState(null);
+  useEffect(() => { api.get('/users/employee-codes/format').then((r) => setIdFormat(r.format)).catch(() => {}); }, []);
   const canJoining = can('attendance.policy');
   useEffect(() => {
     if (isNew || !(can('user.edit') || canJoining || can('payroll.view') || can('attendance.all'))) return;
@@ -125,7 +127,7 @@ function MemberDialog({ member, onClose, onSaved }) {
           toast.error(`Added, but the birthday or joining date was not saved: ${err.message}`);
         }
         setCreated(result);
-        toast.success(`${result.user.full_name} added`);
+        toast.success(`${result.user.full_name} added${result.user.employee_code ? ` · employee ID ${result.user.employee_code}` : ''}`);
       } else {
         await api.updateUser(member.id, payload);
         await saveDetails(member.id, {
@@ -204,8 +206,11 @@ function MemberDialog({ member, onClose, onSaved }) {
           <Field label="Job title">
             <input className="input" value={form.job_title} onChange={set('job_title')} placeholder="Agronomist" />
           </Field>
-          <Field label="Employee ID" hint={isNew ? 'Optional: the company\'s own id, for example EMP-012' : detailsEditable ? 'Unique: no two people share one' : 'Set by someone above them on the Team page'}>
-            <input className="input" maxLength={40} value={form.employee_code} onChange={set('employee_code')} disabled={!detailsEditable} />
+          <Field label="Employee ID" hint={isNew
+            ? (idFormat?.auto ? `Leave it empty and they get the next one (${idFormat.next}), or type the company's own ID` : 'Optional: the company\'s own id, for example EMP-012')
+            : detailsEditable ? `Unique: no two people share one${idFormat?.auto ? '. Everyone has one while IDs are given automatically' : ''}` : 'Set by someone above them on the Team page'}>
+            <input className="input" maxLength={40} value={form.employee_code} onChange={set('employee_code')} disabled={!detailsEditable}
+              placeholder={isNew && idFormat?.auto ? `Automatic: ${idFormat.next}` : undefined} />
           </Field>
           {(canJoining || details?.joining_date) && (
             <Field label="Joining date" hint={canJoining ? 'Attendance, leave and payroll use it' : undefined}>

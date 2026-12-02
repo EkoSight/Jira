@@ -10,6 +10,7 @@ import { salesSettings } from './services/sales/core.js';
 import { closePool } from './db/pool.js';
 import { reportStartupFailure } from './lib/dbErrors.js';
 import { backfillAccountImages } from './services/accountImages.js';
+import { assignMissingEmployeeCodes } from './services/employeeDetails.js';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -46,6 +47,14 @@ async function main() {
     await salesSettings();
   } catch (err) {
     console.error('[taskflow] could not read the sales CRM settings:', err.message);
+  }
+
+  // employee ids for anyone without one, even where the workers do not run here
+  try {
+    const { assigned } = await assignMissingEmployeeCodes();
+    if (assigned.length) console.log(`[taskflow] gave ${assigned.length} employee ID(s) automatically`);
+  } catch (err) {
+    console.error('[taskflow] could not give employee IDs:', err.message);
   }
 
   const server = app.listen(config.port, () => {

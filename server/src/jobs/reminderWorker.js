@@ -13,6 +13,7 @@ import { followUpFailedChats, hhmm, reminderSettings, replanSweep, sendDueTaskRe
 import { queueBacklogReviews } from '../services/taskSummaries.js';
 import { followUpFailedEmails, queueEmailSummaries, sendEmailOutbox } from '../services/reminderEmail.js';
 import { sendBirthdayGreetings } from '../services/celebrations.js';
+import { assignMissingEmployeeCodes } from '../services/employeeDetails.js';
 import { coverageReport } from '../services/coverage.js';
 import { deadlineClock } from '../services/deadlines.js';
 import { planSweep, sendDueOccurrences } from '../services/workspace/reminders.js';
@@ -50,6 +51,8 @@ export async function runReminderTick({ now = new Date(), force = false } = {}) 
   await step('fallbacks', () => followUpFailedChats(now), out);
   await step('backlog', () => queueBacklogReviews(now), out);
   await step('emailSummaries', () => queueEmailSummaries(now), out);
+  // employee ids for anyone without one (while ids are given automatically)
+  await step('employeeIds', () => assignMissingEmployeeCodes(), out);
   // birthday greetings (off until an administrator switches them on), before the email pass sends them
   await step('birthdays', () => sendBirthdayGreetings(now), out);
   await step('emailed', () => sendEmailOutbox(now), out);

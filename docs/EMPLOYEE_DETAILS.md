@@ -22,16 +22,38 @@ Nothing is sent until an administrator switches greetings on.
 - **The team list** shows the employee ID under the name, and the search box
   finds it.
 
-**Employee IDs:**
+**Employee IDs are given automatically** (on by default):
+
+- **New people** get the next ID the moment they are added. Add member shows
+  it in advance ("Automatic: EMP-014"). Type an ID there to use the company's
+  own instead.
+- **People who were there before** (anyone active without an ID) get one when
+  the server starts, on the reminder worker's next pass (every minute), or at
+  once with **Give them IDs now** on Employee details. They are numbered in
+  joining-date order, then by when their account was made, continuing after
+  the highest ID already in use.
+- **The format** follows the IDs already in use: "EMP-" and 3 digits if most
+  are like EMP-012. With none, it is EMP-001. An administrator (Settings
+  permission) can choose another under **Employee details → Change format…**,
+  with a preview of the next ID. Only new IDs follow a new format: IDs already
+  given never change.
+- **Switching off** (in the same dialog): new people get an ID only when one is
+  typed, and **Fill missing IDs…** (a prefix and a number, previewed first) is
+  offered instead.
+- **Never twice:** IDs are handed out under a database lock, so two servers or
+  two people adding someone at the same moment never get the same one.
+- **Who:** everyone active, administrators too. People who are switched off
+  get one if they are switched on again.
+- **The audit trail** records each ID given, by whom (or "automatic"), and
+  every change of format.
+
+**Rules for every ID:**
 
 - **Unique:** no two people share one. The check ignores case, so `EMP-1` and
   `emp-1` are the same ID.
 - **Characters:** letters, digits, spaces and `. _ / -`, at most 40.
-- **Fill missing IDs…** gives everyone without an employee ID one: a prefix
-  and a number, counting up in joining-date order (or by name).
-  - It skips IDs already in use.
-  - It shows a preview first, and changes nothing until you press **Fill**.
-  - Each one is recorded in the audit trail.
+- **Changing one:** those with "Edit team member profiles", for people below
+  their role. While IDs are automatic, an ID can be changed but not emptied.
 
 **Birthdays:**
 
@@ -128,13 +150,19 @@ them, switch greetings off first and let the outboxes empty.
    or correct it.
 5. **Work anniversaries** (from the joining date) are not celebrated yet. They
    can be added the same way.
+6. **Employee IDs are given automatically, to everyone** (as you asked),
+   including people already in TaskFlow, in joining-date order. People who
+   are switched off are left out unless switched on again.
 
 ## What an administrator must do on the live site
 
 1. **Settings → Email:** make sure email is set up (it already is if account
    emails go out).
 2. **Team → Employee details:**
-   - enter or fill in employee IDs;
+   - check the employee IDs. Everyone without one gets one automatically when
+     the update starts, in the format already in use (EMP-001 if nobody has
+     one). To use another format, choose it under **Change format…** first:
+     only IDs given after that follow it;
    - check joining dates;
    - enter birthdays, or ask people to add their own in My account.
 3. **Settings → Celebrations:** set the time and the extra line, and press
@@ -168,6 +196,29 @@ them, switch greetings off first and let the outboxes empty.
   - axe (WCAG A/AA) on Employee details and the home card.
 
   23 of 23 passed.
+
+**Automatic employee IDs** (added later):
+
+- **`server/tests/employeeDetails.test.js`, 2 more tests:**
+  - the format from the IDs in use, and the next number;
+  - everyone without an ID gets one in joining order, never twice, even with
+    three passes at once;
+  - new people when added, unless one is typed;
+  - an ID cannot be emptied while automatic;
+  - the format: previewed, an administrator setting, only for new IDs;
+  - switching off and on.
+- **A browser walk on the walk-through copy,** 19 of 19:
+  - the six people already there got IDs when the server started;
+  - someone without one is noticed and given one;
+  - Add member shows the next ID and gives it;
+  - changing the format, with a preview;
+  - emptying an ID is refused;
+  - phone width in dark mode;
+  - axe on Employee details and the format dialog.
+
+  It also found that initials on the first Add member colour (#2a78d6) missed
+  the contrast minimum by a hair. Initials now use pure black whenever neither
+  white nor near-black is readable enough.
 
 **Not verified:** delivery through a real email service or Google Chat on the
 live site.

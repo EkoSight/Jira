@@ -14,7 +14,10 @@ import { accessStatus, claimFirstSuperAdmin } from '../services/access.js';
 import { chatRoute } from '../services/taskReminders.js';
 import { CHOICE_WORDS, channelPref, emailChannel } from '../services/reminderChannels.js';
 import { clearUndeliverable } from '../services/reminderEmail.js';
-import { cleanEmployeeCode, employeeDetailsList, fillEmployeeCodes, saveEmployeeDetails } from '../services/employeeDetails.js';
+import {
+  assignMissingEmployeeCodes, cleanEmployeeCode, employeeDetailsList, employeeIdFormat, fillEmployeeCodes, saveEmployeeDetails,
+  saveEmployeeIdFormat,
+} from '../services/employeeDetails.js';
 import {
   accountEmailsOf, cancelResetRequests, emailReadiness, newTempPassword, sendAccountEmail,
 } from '../services/accountEmail.js';
@@ -197,6 +200,39 @@ router.put(
   }),
 );
 
+/** How employee ids are given, and the next one (`?prefix=&digits=` previews a format not saved yet). */
+router.get(
+  '/employee-codes/format',
+  requirePermission('user.view'),
+  asyncHandler(async (req, res) => {
+    const preview = req.query.prefix !== undefined ? { prefix: String(req.query.prefix).slice(0, 40), digits: Number(req.query.digits) } : null;
+    res.json({ format: await employeeIdFormat(undefined, { preview }) });
+  }),
+);
+
+router.put(
+  '/employee-codes/format',
+  requirePermission('settings.manage'),
+  asyncHandler(async (req, res) => {
+    const body = z.object({
+      auto: z.boolean().optional(),
+      prefix: z.string().max(20).optional(),
+      digits: z.number().int().min(1).max(8).optional(),
+    }).parse(req.body || {});
+    res.json(await saveEmployeeIdFormat(req.currentUser, body));
+  }),
+);
+
+/** "Give them IDs now": what the worker would do on its next pass, at once. */
+router.post(
+  '/employee-codes/assign',
+  requirePermission('user.edit'),
+  asyncHandler(async (req, res) => {
+    const { assigned } = await assignMissingEmployeeCodes({ actorId: req.currentUser.id, source: 'team_page' });
+    res.json({ assigned, format: await employeeIdFormat() });
+  }),
+);
+
 router.post(
   '/employee-codes/fill',
   requirePermission('user.edit'),
@@ -273,6 +309,9 @@ router.post(
         employeeCode,
       ],
     );
+
+    // no id typed: the next one, when ids are given automatically
+    if (!employeeCode) await assignMissingEmployeeCodes({ actorId: req.currentUser.id, source: 'team_page', onlyIds: [rows[0].id] });
 
     const { rows: created } = await query(`${SELECT_USER} WHERE u.id = $1`, [rows[0].id]);
     if (data.role !== 'member' || data.extra_permissions?.length || data.revoked_permissions?.length) {

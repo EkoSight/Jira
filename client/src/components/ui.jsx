@@ -63,9 +63,14 @@ export function CompanyLogo({ src, name = '', size = 28 }) {
   );
 }
 
-// initials in white or near-black, whichever is readable on the person's colour
+// initials in white or near-black, whichever is readable on the person's colour.
+// A mid-tone colour (#2a78d6) misses 4.5:1 by a hair with both; pure black
+// always reaches it where white does not.
 const initialsColour = (color) => {
-  try { return textOn(color).text; } catch { return '#ffffff'; }
+  try {
+    const best = textOn(color);
+    return best.ratio >= 4.5 ? best.text : '#000000';
+  } catch { return '#ffffff'; }
 };
 
 /**

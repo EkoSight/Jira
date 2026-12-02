@@ -10,11 +10,21 @@
  *   - the birth year: the person, and those who may edit their record;
  *   - the joining date: those who may see work profiles (attendance policy,
  *     everyone's attendance, or payroll), as before.
+ *
+ * Employee ids are given automatically (Settings: employeeIds.auto, on by
+ * default): a new person gets the next one when they are added, and anyone
+ * active without one (people who were there before) gets one on the next
+ * pass of the reminder worker or when the server starts, in joining-date
+ * order. The format follows the ids already in use ("EMP-" and 3 digits for
+ * EMP-012), or EMP-001 when there are none, until an administrator chooses
+ * one; numbers continue after the highest id in that format. Ids are issued
+ * under a database lock, so two at once never get the same one.
  */
 import { query, withTransaction } from '../db/pool.js';
 import { badRequest, conflict, forbidden, notFound } from '../lib/errors.js';
 import { canManageAccount, hasAnyPermission, hasPermission } from '../lib/permissions.js';
 import { audit } from './attendance.js';
+import { getSettings, updateSetting } from './settings.js';
 
 export const VISIBILITY = ['EVERYONE', 'ME_ONLY', 'NONE'];
 export const VISIBILITY_WORDS = {
@@ -53,6 +63,136 @@ export function cleanBirthday({ month, day, year } = {}, { thisYear = new Date()
     if (m === 2 && d === 29 && !isLeap(y)) throw badRequest(`29 February did not happen in ${y}`);
   } else y = null;
   return { birth_month: m, birth_day: d, birth_year: y };
+}
+
+// ---------------------------------------------------------------- automatic employee ids
+
+export const ID_DEFAULTS = { prefix: 'EMP-', digits: 3 };
+const escapeRe = (v) => String(v).replace(/[.*+?^${}()|[\]\\/-]/g, '\\$&');
+
+/** The format most existing ids follow ({ prefix: 'EMP-', digits: 3 } for EMP-012), or EMP-001's. */
+export function inferFormat(codes = []) {
+  const byPrefix = new Map();
+  for (const code of codes) {
+    const m = String(code || '').match(/^(.*?)(\d{1,12})$/);
+    if (!m) continue;
+    const key = m[1].toLowerCase();
+    const e = byPrefix.get(key) || { prefix: m[1], count: 0, lengths: new Map() };
+    e.count += 1;
+    e.lengths.set(m[2].length, (e.lengths.get(m[2].length) || 0) + 1);
+    byPrefix.set(key, e);
+  }
+  const best = [...byPrefix.values()].sort((a, b) => b.count - a.count || a.prefix.localeCompare(b.prefix))[0];
+  if (!best) return { ...ID_DEFAULTS, inferred: false };
+  const digits = [...best.lengths.entries()].sort((a, b) => b[1] - a[1] || b[0] - a[0])[0][0];
+  return { prefix: best.prefix, digits: Math.min(8, Math.max(1, digits)), inferred: true };
+}
+
+/** The number after the highest id in this format (at least `start`). Case does not matter. */
+export function nextNumber(codes = [], prefix = '', start = 1) {
+  const re = new RegExp(`^${escapeRe(prefix)}(\\d{1,12})$`, 'i');
+  let max = Math.max(0, Number(start) || 0) - 1;
+  for (const code of codes) {
+    const m = String(code || '').match(re);
+    if (m) max = Math.max(max, Number(m[1]));
+  }
+  return max + 1;
+}
+
+/** EMP- + 14 + 3 digits → EMP-014. A number wider than the digits keeps all of them. */
+export const formatCode = (prefix, digits, n) => `${prefix}${String(n).padStart(digits, '0')}`;
+
+/** A prefix as stored. Throws when it could not start a valid id. */
+export function cleanPrefix(value) {
+  const p = String(value ?? '').replace(/\s+/g, ' ').replace(/^ /, '');
+  if (p.length > 20) throw badRequest('The prefix is at most 20 characters');
+  if (!CODE_RE.test(`${p}1`)) throw badRequest('The prefix uses letters, digits, spaces and . _ / - (starting with a letter or digit)');
+  return p;
+}
+
+async function allCodes(runner) {
+  const { rows } = await runner.query(`SELECT employee_code FROM users WHERE employee_code IS NOT NULL AND employee_code <> ''`);
+  return rows.map((r) => r.employee_code);
+}
+
+/**
+ * The format in use and what comes next: { auto, prefix, digits, start, chosen,
+ * inferred, next, missing }. `preview` ({ prefix, digits }) shows the next id
+ * for a format not saved yet.
+ */
+export async function employeeIdFormat(runner = { query }, { preview = null } = {}) {
+  const settings = (await getSettings()).employeeIds || {};
+  const codes = await allCodes(runner);
+  const guess = inferFormat(codes);
+  const chosen = typeof settings.prefix === 'string';
+  let prefix = chosen ? settings.prefix : guess.prefix;
+  let digits = Math.min(8, Math.max(1, Number(chosen ? settings.digits : guess.digits) || ID_DEFAULTS.digits));
+  if (preview) {
+    prefix = cleanPrefix(preview.prefix);
+    digits = Math.min(8, Math.max(1, Number(preview.digits) || ID_DEFAULTS.digits));
+  }
+  const start = Math.max(0, Math.floor(Number(settings.start ?? 1)));
+  const { rows } = await runner.query(`SELECT COUNT(*)::int AS n FROM users WHERE is_active AND (employee_code IS NULL OR employee_code = '')`);
+  return {
+    auto: settings.auto !== false, prefix, digits, start, chosen, inferred: !chosen && guess.inferred,
+    next: formatCode(prefix, digits, nextNumber(codes, prefix, start)), missing: rows[0].n,
+  };
+}
+
+/**
+ * Gives every active person without an employee id the next one, in
+ * joining-date order (then when their account was made). Only while
+ * automatic ids are on. `onlyIds` limits it to some people (someone just
+ * added). Each id is in the audit trail.
+ */
+export async function assignMissingEmployeeCodes({ actorId = null, source = 'automatic', onlyIds = null } = {}) {
+  return withTransaction(async (client) => {
+    await client.query(`SELECT pg_advisory_xact_lock(hashtext('taskflow.employee_codes'))`);
+    const format = await employeeIdFormat(client);
+    if (!format.auto) return { assigned: [] };
+    const { rows } = await client.query(
+      `SELECT u.id, u.full_name FROM users u LEFT JOIN employee_work_profiles p ON p.user_id = u.id
+        WHERE u.is_active AND (u.employee_code IS NULL OR u.employee_code = '')
+          AND ($1::int[] IS NULL OR u.id = ANY($1::int[]))
+        ORDER BY p.joining_date NULLS LAST, u.created_at, u.id`,
+      [onlyIds],
+    );
+    if (!rows.length) return { assigned: [] };
+    const codes = await allCodes(client);
+    const used = new Set(codes.map((c) => c.toLowerCase()));
+    let n = nextNumber(codes, format.prefix, format.start);
+    const assigned = [];
+    for (const person of rows) {
+      let code;
+      do { code = formatCode(format.prefix, format.digits, n); n += 1; } while (used.has(code.toLowerCase()) || code.length > 40);
+      used.add(code.toLowerCase());
+      await client.query('UPDATE users SET employee_code = $2, updated_at = now() WHERE id = $1', [person.id, code]);
+      await audit(client, {
+        entityType: 'EMPLOYEE_DETAILS', entityId: person.id, subjectUserId: person.id, actorId, action: 'EMPLOYEE_ID_ASSIGNED',
+        after: { employee_code: code }, source,
+      });
+      assigned.push({ id: person.id, full_name: person.full_name, code });
+    }
+    return { assigned };
+  });
+}
+
+/** Saves the format, and whether ids are given automatically. Switching on gives the missing ones now. */
+export async function saveEmployeeIdFormat(actor, { auto, prefix, digits }) {
+  const before = (await getSettings()).employeeIds || {};
+  const next = { ...before };
+  if (auto !== undefined) next.auto = auto === true;
+  if (prefix !== undefined) {
+    next.prefix = cleanPrefix(prefix);
+    next.digits = Math.min(8, Math.max(1, Number(digits) || ID_DEFAULTS.digits));
+  }
+  await updateSetting('employeeIds', next, actor.id);
+  await audit(null, {
+    entityType: 'EMPLOYEE_ID_FORMAT', entityId: 1, actorId: actor.id, action: 'SETTINGS_CHANGED', before, after: next, source: 'team_page',
+    reason: next.auto !== (before.auto !== false) ? (next.auto ? 'Automatic employee IDs switched on' : 'Automatic employee IDs switched off') : null,
+  });
+  const { assigned } = next.auto ? await assignMissingEmployeeCodes({ actorId: actor.id, source: 'team_page' }) : { assigned: [] };
+  return { format: await employeeIdFormat(), assigned };
 }
 
 const canSeeJoining = (actor) => hasAnyPermission(actor, ['attendance.policy', 'attendance.all', 'payroll.view']);
@@ -107,7 +247,12 @@ export async function saveEmployeeDetails(actor, targetId, body) {
       : 'You can only change the details of people below your own role');
   }
   const next = {};
-  if (body.employee_code !== undefined) next.employee_code = cleanEmployeeCode(body.employee_code);
+  if (body.employee_code !== undefined) {
+    next.employee_code = cleanEmployeeCode(body.employee_code);
+    if (!next.employee_code && target.employee_code && (await getSettings()).employeeIds?.auto !== false) {
+      throw badRequest('Everyone has an employee ID while IDs are given automatically. Type a different ID, or switch automatic IDs off first.');
+    }
+  }
   if (body.birthday !== undefined) Object.assign(next, cleanBirthday(body.birthday || {}));
   if (!Object.keys(next).length) throw badRequest('Nothing to change');
   const before = { employee_code: target.employee_code, birth_month: target.birth_month, birth_day: target.birth_day, birth_year: target.birth_year };

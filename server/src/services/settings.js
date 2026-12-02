@@ -590,6 +590,10 @@ export const DEFAULT_SETTINGS = {
     announce: false,
     message: '',
   },
+  // Employee ids (docs/EMPLOYEE_DETAILS.md): given automatically to new people
+  // and to anyone without one. prefix null = follow the ids already in use
+  // (or EMP-001) until an administrator chooses a format.
+  employeeIds: { auto: true, prefix: null, digits: null, start: 1 },
   projects: { enabled: true },
   // To-dos and the notebook (docs/TODOS.md). Off hides every surface; the data is kept.
   todos: { enabled: true },

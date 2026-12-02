@@ -76,6 +76,47 @@ function FillIds({ onClose, onDone }) {
   );
 }
 
+/** How IDs are given: automatically or by hand, and the format. Saving with "automatic" on gives the missing ones at once. */
+function IdFormatDialog({ format, onClose, onDone }) {
+  const toast = useToast();
+  const [auto, setAuto] = useState(format.auto);
+  const [prefix, setPrefix] = useState(format.prefix);
+  const [digits, setDigits] = useState(format.digits);
+  const [next, setNext] = useState(format.next);
+  const [busy, setBusy] = useState(false);
+  useEffect(() => {
+    const t = setTimeout(() => {
+      api.get('/users/employee-codes/format', { prefix, digits }).then((r) => setNext(r.format.next)).catch(() => setNext(null));
+    }, 250);
+    return () => clearTimeout(t);
+  }, [prefix, digits]);
+  const save = async () => {
+    setBusy(true);
+    try {
+      const r = await api.put('/users/employee-codes/format', { auto, prefix, digits: Number(digits) });
+      toast.success(r.assigned.length ? `Saved. ${r.assigned.length} ${r.assigned.length === 1 ? 'person was' : 'people were'} given an employee ID.` : 'Saved');
+      onDone();
+    } catch (err) { toast.error(err); } finally { setBusy(false); }
+  };
+  return (
+    <Modal title="Employee ID format" onClose={onClose}
+      footer={<>
+        <button type="button" className="btn" onClick={onClose}>Cancel</button>
+        <button type="button" className="btn btn-primary" disabled={busy || !next} onClick={save}>{busy ? 'Saving…' : 'Save'}</button>
+      </>}>
+      <div className="stack-sm">
+        <label className="row small"><input type="checkbox" checked={auto} onChange={(e) => setAuto(e.target.checked)} /> Give every employee an ID automatically: new people when they are added, and anyone who has none</label>
+        <div className="grid-2">
+          <Field label="Prefix" hint="Letters, digits and . _ / -. It can be empty."><input className="input" maxLength={20} value={prefix} onChange={(e) => setPrefix(e.target.value)} /></Field>
+          <Field label="Digits"><input className="input" type="number" min={1} max={8} value={digits} onChange={(e) => setDigits(e.target.value)} /></Field>
+        </div>
+        <div className="small">{next ? <>The next ID will be <strong>{next}</strong>, after the highest ID already in this format.</> : <span className="muted">That prefix can't start an ID.</span>}</div>
+        <div className="small muted">IDs already given never change. Only new IDs follow a new format.{auto && format.missing > 0 ? ` Saving gives the ${format.missing} ${format.missing === 1 ? 'person' : 'people'} without one an ID now, in joining-date order.` : ''}</div>
+      </div>
+    </Modal>
+  );
+}
+
 export default function EmployeeDetails() {
   const { can } = useAuth();
   const toast = useToast();
@@ -85,11 +126,25 @@ export default function EmployeeDetails() {
   const [search, setSearch] = useState('');
   const [missing, setMissing] = useState('');
   const [filling, setFilling] = useState(false);
+  const [format, setFormat] = useState(null);
+  const [formatting, setFormatting] = useState(false);
+  const [giving, setGiving] = useState(false);
   const canJoining = can('attendance.policy');
-  const load = () => api.get('/users/employee-details').then((r) => {
-    setPeople(r.people);
-    setForms(Object.fromEntries(r.people.map((p) => [p.id, formOf(p)])));
-  }).catch((err) => { toast.error(err); setPeople([]); });
+  const load = () => {
+    api.get('/users/employee-codes/format').then((r) => setFormat(r.format)).catch(() => setFormat(null));
+    return api.get('/users/employee-details').then((r) => {
+      setPeople(r.people);
+      setForms(Object.fromEntries(r.people.map((p) => [p.id, formOf(p)])));
+    }).catch((err) => { toast.error(err); setPeople([]); });
+  };
+  const giveNow = async () => {
+    setGiving(true);
+    try {
+      const r = await api.post('/users/employee-codes/assign', {});
+      toast.success(r.assigned.length ? `${r.assigned.length} ${r.assigned.length === 1 ? 'person was' : 'people were'} given an employee ID` : 'Everyone already has an employee ID');
+      await load();
+    } catch (err) { toast.error(err); } finally { setGiving(false); }
+  };
   useEffect(() => { load(); }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   const shown = useMemo(() => (people || []).filter((p) => {
@@ -133,8 +188,23 @@ export default function EmployeeDetails() {
           <option value="birthday">Without a birthday ({counts.birthday})</option>
           {canJoining && <option value="joining">Without a joining date ({counts.joining})</option>}
         </select>
-        {can('user.edit') && counts.code > 0 && <button type="button" className="btn btn-sm" onClick={() => setFilling(true)}>Fill missing IDs…</button>}
+        {can('user.edit') && counts.code > 0 && format && !format.auto && <button type="button" className="btn btn-sm" onClick={() => setFilling(true)}>Fill missing IDs…</button>}
       </div>
+      {format && (
+        <div className="row wrap small id-format" style={{ gap: 8, alignItems: 'center' }}>
+          <Badge tone={format.auto ? 'good' : 'neutral'}>{format.auto ? 'Automatic IDs' : 'IDs typed by hand'}</Badge>
+          <span>{format.auto
+            ? <>Every employee gets an ID automatically. The next one is <strong>{format.next}</strong>{format.inferred ? ', following the IDs already in use' : ''}.</>
+            : <>New people get an ID only when one is typed.</>}</span>
+          {can('settings.manage') && <button type="button" className="btn btn-sm btn-ghost" onClick={() => setFormatting(true)}>Change format…</button>}
+        </div>
+      )}
+      {format?.auto && format.missing > 0 && (
+        <div className="callout small row wrap" style={{ gap: 8, alignItems: 'center' }}>
+          <span>{format.missing} {format.missing === 1 ? 'person has' : 'people have'} no employee ID yet. TaskFlow gives them one within a few minutes, in joining-date order.</span>
+          {can('user.edit') && <button type="button" className="btn btn-sm btn-primary" disabled={giving} onClick={giveNow}>{giving ? 'Giving IDs…' : 'Give them IDs now'}</button>}
+        </div>
+      )}
       <div className="small muted">
         The joining date is the one attendance, leave and payroll use{canJoining ? '' : '; only someone who sets the attendance policy can change it'}.
         Birthdays show the year only to you and the person; colleagues see the day and month, and only if the person lets everyone celebrate.
@@ -183,6 +253,7 @@ export default function EmployeeDetails() {
         </table>
       </div>
       {filling && <FillIds onClose={() => setFilling(false)} onDone={() => { setFilling(false); load(); }} />}
+      {formatting && format && <IdFormatDialog format={format} onClose={() => setFormatting(false)} onDone={() => { setFormatting(false); load(); }} />}
     </div>
   );
 }
