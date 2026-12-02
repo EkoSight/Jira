@@ -12,13 +12,14 @@
  *     everyone's attendance, or payroll), as before.
  *
  * Employee ids are given automatically (Settings: employeeIds.auto, on by
- * default): a new person gets the next one when they are added, and anyone
- * active without one (people who were there before) gets one on the next
- * pass of the reminder worker or when the server starts, in joining-date
- * order. The format follows the ids already in use ("EMP-" and 3 digits for
- * EMP-012), or EMP-001 when there are none, until an administrator chooses
- * one; numbers continue after the highest id in that format. Ids are issued
- * under a database lock, so two at once never get the same one.
+ * default): a new person gets the next one when they are added (or when
+ * their joining date is saved), and anyone active without one gets one on
+ * the next pass of the reminder worker or when the server starts, in
+ * joining-date order. The pattern is the owner's, EKO + year and month of
+ * joining in short + a number within the month (EKO2104001), unless an
+ * administrator chooses another. Existing ids change only through
+ * "Renumber", previewed and confirmed. Ids are issued under a database lock,
+ * so two at once never get the same one.
  */
 import { query, withTransaction } from '../db/pool.js';
 import { badRequest, conflict, forbidden, notFound } from '../lib/errors.js';
@@ -67,30 +68,48 @@ export function cleanBirthday({ month, day, year } = {}, { thisYear = new Date()
 
 // ---------------------------------------------------------------- automatic employee ids
 
-export const ID_DEFAULTS = { prefix: 'EMP-', digits: 3 };
+/**
+ * The owner's format: EKO, the year and month of joining in short (21 and 04
+ * for April 2021), and a number counting up within that month: EKO2104001,
+ * EKO2104002, then EKO2105001 for May. A pattern can be chosen instead:
+ * {YYYY} or {YY} for the year of joining, {MM} for the month, and {NNN} for
+ * the number (as many N as digits).
+ */
+export const DEFAULT_TEMPLATE = 'EKO{YY}{MM}{NNN}';
+export const TEMPLATE_CHOICES = [
+  { template: 'EKO{YY}{MM}{NNN}', label: 'EKO, year and month of joining (short), number' },
+  { template: 'EKO{YYYY}{MM}{NNN}', label: 'EKO, full year and month of joining, number' },
+  { template: 'EKO-{YY}{MM}-{NNN}', label: 'The same with dashes' },
+  { template: 'EKO-{NNN}', label: 'EKO and one running number' },
+];
+const TOKEN = /\{(YYYY|YY|MM|N{1,8})\}/g;
 const escapeRe = (v) => String(v).replace(/[.*+?^${}()|[\]\\/-]/g, '\\$&');
 
-/** The format most existing ids follow ({ prefix: 'EMP-', digits: 3 } for EMP-012), or EMP-001's. */
-export function inferFormat(codes = []) {
-  const byPrefix = new Map();
-  for (const code of codes) {
-    const m = String(code || '').match(/^(.*?)(\d{1,12})$/);
-    if (!m) continue;
-    const key = m[1].toLowerCase();
-    const e = byPrefix.get(key) || { prefix: m[1], count: 0, lengths: new Map() };
-    e.count += 1;
-    e.lengths.set(m[2].length, (e.lengths.get(m[2].length) || 0) + 1);
-    byPrefix.set(key, e);
-  }
-  const best = [...byPrefix.values()].sort((a, b) => b.count - a.count || a.prefix.localeCompare(b.prefix))[0];
-  if (!best) return { ...ID_DEFAULTS, inferred: false };
-  const digits = [...best.lengths.entries()].sort((a, b) => b[1] - a[1] || b[0] - a[0])[0][0];
-  return { prefix: best.prefix, digits: Math.min(8, Math.max(1, digits)), inferred: true };
+/** A pattern as stored. Throws with words when it could not make valid ids. */
+export function cleanTemplate(value) {
+  const t = String(value ?? '').replace(/\s+/g, ' ').trim();
+  if (!t) throw badRequest('Write the pattern, for example EKO{YY}{MM}{NNN}');
+  if (t.length > 30) throw badRequest('The pattern is at most 30 characters');
+  if ((t.match(/\{N{1,8}\}/g) || []).length !== 1) throw badRequest('The pattern needs exactly one number that counts up, such as {NNN} (one N for each digit)');
+  if (/[{}]/.test(t.replace(TOKEN, ''))) throw badRequest('Only {YYYY}, {YY}, {MM} and {NNN} can go in braces');
+  if (!CODE_RE.test(t.replace(TOKEN, '0'))) throw badRequest('Apart from the parts in braces, use letters, digits, spaces and . _ / -, starting with a letter or digit');
+  return t;
 }
 
-/** The number after the highest id in this format (at least `start`). Case does not matter. */
-export function nextNumber(codes = [], prefix = '', start = 1) {
-  const re = new RegExp(`^${escapeRe(prefix)}(\\d{1,12})$`, 'i');
+/** Whether ids in this pattern need the joining date. */
+export const usesJoining = (template) => /\{(YYYY|YY|MM)\}/.test(template);
+
+/** The fixed text before and after the number, for someone joining on this date (YYYY-MM-DD). */
+export function idParts(template, joining) {
+  const [y = '', m = ''] = String(joining || '').split('-');
+  const fill = (text) => text.replace(/\{YYYY\}/g, y).replace(/\{YY\}/g, y.slice(2)).replace(/\{MM\}/g, m);
+  const [, before, n, after] = template.match(/^(.*?)\{(N{1,8})\}(.*)$/);
+  return { before: fill(before), digits: n.length, after: fill(after) };
+}
+
+/** The number after the highest id with this text before and after it (at least `start`). Case does not matter. */
+export function nextNumber(codes = [], before = '', start = 1, after = '') {
+  const re = new RegExp(`^${escapeRe(before)}(\\d{1,12})${escapeRe(after)}$`, 'i');
   let max = Math.max(0, Number(start) || 0) - 1;
   for (const code of codes) {
     const m = String(code || '').match(re);
@@ -99,15 +118,25 @@ export function nextNumber(codes = [], prefix = '', start = 1) {
   return max + 1;
 }
 
-/** EMP- + 14 + 3 digits → EMP-014. A number wider than the digits keeps all of them. */
-export const formatCode = (prefix, digits, n) => `${prefix}${String(n).padStart(digits, '0')}`;
+/** One id from its parts and number: EKO2104 + 1 + 3 digits → EKO2104001. A wider number keeps all its digits. */
+export const formatCode = ({ before, digits, after }, n) => `${before}${String(n).padStart(digits, '0')}${after}`;
 
-/** A prefix as stored. Throws when it could not start a valid id. */
-export function cleanPrefix(value) {
-  const p = String(value ?? '').replace(/\s+/g, ' ').replace(/^ /, '');
-  if (p.length > 20) throw badRequest('The prefix is at most 20 characters');
-  if (!CODE_RE.test(`${p}1`)) throw badRequest('The prefix uses letters, digits, spaces and . _ / - (starting with a letter or digit)');
-  return p;
+/** Whether an id already has the shape the pattern gives for this joining date. */
+const fits = (code, parts) => new RegExp(`^${escapeRe(parts.before)}\\d{${parts.digits},12}${escapeRe(parts.after)}$`, 'i').test(String(code || ''));
+
+/** Hands out numbers per month (per before/after text), never one in use. */
+function numberer(codes, start) {
+  const used = new Set(codes.map((c) => c.toLowerCase()));
+  const next = new Map();
+  return (parts) => {
+    const key = `${parts.before.toLowerCase()}|${parts.after.toLowerCase()}`;
+    let n = next.get(key) ?? nextNumber([...used], parts.before, start, parts.after);
+    let code;
+    do { code = formatCode(parts, n); n += 1; } while (used.has(code.toLowerCase()));
+    next.set(key, n);
+    used.add(code.toLowerCase());
+    return code;
+  };
 }
 
 async function allCodes(runner) {
@@ -115,57 +144,68 @@ async function allCodes(runner) {
   return rows.map((r) => r.employee_code);
 }
 
+const todayIst = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata' }).format(new Date());
+
+async function idSettings() {
+  const s = (await getSettings()).employeeIds || {};
+  return { auto: s.auto !== false, template: typeof s.template === 'string' && s.template ? s.template : DEFAULT_TEMPLATE, chosen: Boolean(s.template), start: Math.max(0, Math.floor(Number(s.start ?? 1))) };
+}
+
 /**
- * The format in use and what comes next: { auto, prefix, digits, start, chosen,
- * inferred, next, missing }. `preview` ({ prefix, digits }) shows the next id
- * for a format not saved yet.
+ * How ids are given and what comes next: { auto, template, choices, uses_joining,
+ * next (for someone joining on `joining`, or this month), missing, waiting
+ * (without an id because their joining date is missing), not_in_pattern }.
+ * `preview` shows a pattern not saved yet.
  */
-export async function employeeIdFormat(runner = { query }, { preview = null } = {}) {
-  const settings = (await getSettings()).employeeIds || {};
+export async function employeeIdFormat(runner = { query }, { preview = null, joining = null } = {}) {
+  const s = await idSettings();
+  const template = preview ? cleanTemplate(preview) : s.template;
   const codes = await allCodes(runner);
-  const guess = inferFormat(codes);
-  const chosen = typeof settings.prefix === 'string';
-  let prefix = chosen ? settings.prefix : guess.prefix;
-  let digits = Math.min(8, Math.max(1, Number(chosen ? settings.digits : guess.digits) || ID_DEFAULTS.digits));
-  if (preview) {
-    prefix = cleanPrefix(preview.prefix);
-    digits = Math.min(8, Math.max(1, Number(preview.digits) || ID_DEFAULTS.digits));
-  }
-  const start = Math.max(0, Math.floor(Number(settings.start ?? 1)));
-  const { rows } = await runner.query(`SELECT COUNT(*)::int AS n FROM users WHERE is_active AND (employee_code IS NULL OR employee_code = '')`);
+  const on = /^\d{4}-\d{2}-\d{2}$/.test(String(joining || '')) ? joining : todayIst();
+  const { rows } = await runner.query(
+    `SELECT u.employee_code, to_char(p.joining_date, 'YYYY-MM-DD') AS joining_date
+       FROM users u LEFT JOIN employee_work_profiles p ON p.user_id = u.id WHERE u.is_active`,
+  );
+  const needs = usesJoining(template);
+  const missing = rows.filter((r) => !r.employee_code);
   return {
-    auto: settings.auto !== false, prefix, digits, start, chosen, inferred: !chosen && guess.inferred,
-    next: formatCode(prefix, digits, nextNumber(codes, prefix, start)), missing: rows[0].n,
+    auto: s.auto, template, chosen: s.chosen, choices: TEMPLATE_CHOICES, uses_joining: needs,
+    next: formatCode(idParts(template, on), nextNumber(codes, idParts(template, on).before, s.start, idParts(template, on).after)),
+    next_for: on,
+    missing: missing.length,
+    waiting: needs ? missing.filter((r) => !r.joining_date).length : 0,
+    not_in_pattern: rows.filter((r) => r.employee_code && (!needs || r.joining_date) && !fits(r.employee_code, idParts(template, r.joining_date))).length,
   };
 }
 
 /**
  * Gives every active person without an employee id the next one, in
- * joining-date order (then when their account was made). Only while
- * automatic ids are on. `onlyIds` limits it to some people (someone just
- * added). Each id is in the audit trail.
+ * joining-date order (then when their account was made). With a pattern that
+ * uses the joining date, someone without one waits until it is set. Only
+ * while automatic ids are on. `onlyIds` limits it to some people (someone
+ * just added). Each id is in the audit trail.
  */
 export async function assignMissingEmployeeCodes({ actorId = null, source = 'automatic', onlyIds = null } = {}) {
   return withTransaction(async (client) => {
     await client.query(`SELECT pg_advisory_xact_lock(hashtext('taskflow.employee_codes'))`);
-    const format = await employeeIdFormat(client);
-    if (!format.auto) return { assigned: [] };
+    const s = await idSettings();
+    if (!s.auto) return { assigned: [], waiting: [] };
     const { rows } = await client.query(
-      `SELECT u.id, u.full_name FROM users u LEFT JOIN employee_work_profiles p ON p.user_id = u.id
+      `SELECT u.id, u.full_name, to_char(p.joining_date, 'YYYY-MM-DD') AS joining_date
+         FROM users u LEFT JOIN employee_work_profiles p ON p.user_id = u.id
         WHERE u.is_active AND (u.employee_code IS NULL OR u.employee_code = '')
           AND ($1::int[] IS NULL OR u.id = ANY($1::int[]))
         ORDER BY p.joining_date NULLS LAST, u.created_at, u.id`,
       [onlyIds],
     );
-    if (!rows.length) return { assigned: [] };
-    const codes = await allCodes(client);
-    const used = new Set(codes.map((c) => c.toLowerCase()));
-    let n = nextNumber(codes, format.prefix, format.start);
+    if (!rows.length) return { assigned: [], waiting: [] };
+    const take = numberer(await allCodes(client), s.start);
     const assigned = [];
+    const waiting = [];
     for (const person of rows) {
-      let code;
-      do { code = formatCode(format.prefix, format.digits, n); n += 1; } while (used.has(code.toLowerCase()) || code.length > 40);
-      used.add(code.toLowerCase());
+      if (usesJoining(s.template) && !person.joining_date) { waiting.push({ id: person.id, full_name: person.full_name }); continue; }
+      const code = take(idParts(s.template, person.joining_date));
+      if (code.length > 40) continue;
       await client.query('UPDATE users SET employee_code = $2, updated_at = now() WHERE id = $1', [person.id, code]);
       await audit(client, {
         entityType: 'EMPLOYEE_DETAILS', entityId: person.id, subjectUserId: person.id, actorId, action: 'EMPLOYEE_ID_ASSIGNED',
@@ -173,19 +213,58 @@ export async function assignMissingEmployeeCodes({ actorId = null, source = 'aut
       });
       assigned.push({ id: person.id, full_name: person.full_name, code });
     }
-    return { assigned };
+    return { assigned, waiting };
   });
 }
 
-/** Saves the format, and whether ids are given automatically. Switching on gives the missing ones now. */
-export async function saveEmployeeIdFormat(actor, { auto, prefix, digits }) {
+/**
+ * Brings existing ids into the pattern: everyone active whose id does not
+ * have the pattern's shape for their joining month gets a new one, in
+ * joining-date order. Ids that already fit are kept; people without a
+ * joining date (when the pattern needs it) and people switched off keep
+ * theirs. Previewed first; applied only when asked; each change audited with
+ * the old id.
+ */
+export async function renumberEmployeeCodes(actor, { apply = false } = {}) {
+  return withTransaction(async (client) => {
+    await client.query(`SELECT pg_advisory_xact_lock(hashtext('taskflow.employee_codes'))`);
+    const s = await idSettings();
+    const { rows } = await client.query(
+      `SELECT u.id, u.full_name, u.is_active, u.employee_code, to_char(p.joining_date, 'YYYY-MM-DD') AS joining_date
+         FROM users u LEFT JOIN employee_work_profiles p ON p.user_id = u.id
+        ORDER BY p.joining_date NULLS LAST, u.created_at, u.id`,
+    );
+    const needs = usesJoining(s.template);
+    const change = [];
+    const keep = [];
+    const waiting = [];
+    for (const r of rows) {
+      if (!r.is_active) { if (r.employee_code) keep.push(r.employee_code); continue; }
+      if (needs && !r.joining_date) { waiting.push({ id: r.id, full_name: r.full_name, code: r.employee_code || null }); if (r.employee_code) keep.push(r.employee_code); continue; }
+      if (r.employee_code && fits(r.employee_code, idParts(s.template, r.joining_date))) { keep.push(r.employee_code); continue; }
+      change.push(r);
+    }
+    const take = numberer(keep, s.start);
+    const plan = change.map((r) => ({ id: r.id, full_name: r.full_name, joining_date: r.joining_date, from: r.employee_code || null, to: take(idParts(s.template, r.joining_date)) }));
+    if (!apply) return { changes: plan, unchanged: keep.length, waiting, applied: 0 };
+    if (plan.length) await client.query('UPDATE users SET employee_code = NULL WHERE id = ANY($1::int[])', [plan.map((p) => p.id)]);
+    for (const item of plan) {
+      await client.query('UPDATE users SET employee_code = $2, updated_at = now() WHERE id = $1', [item.id, item.to]);
+      await audit(client, {
+        entityType: 'EMPLOYEE_DETAILS', entityId: item.id, subjectUserId: item.id, actorId: actor.id, action: 'EMPLOYEE_ID_RENUMBERED',
+        before: { employee_code: item.from }, after: { employee_code: item.to }, source: 'team_page', reason: `Brought into the pattern ${s.template}`,
+      });
+    }
+    return { changes: plan, unchanged: keep.length, waiting, applied: plan.length };
+  });
+}
+
+/** Saves the pattern, and whether ids are given automatically. Switching on gives the missing ones now. */
+export async function saveEmployeeIdFormat(actor, { auto, template }) {
   const before = (await getSettings()).employeeIds || {};
   const next = { ...before };
   if (auto !== undefined) next.auto = auto === true;
-  if (prefix !== undefined) {
-    next.prefix = cleanPrefix(prefix);
-    next.digits = Math.min(8, Math.max(1, Number(digits) || ID_DEFAULTS.digits));
-  }
+  if (template !== undefined) next.template = cleanTemplate(template);
   await updateSetting('employeeIds', next, actor.id);
   await audit(null, {
     entityType: 'EMPLOYEE_ID_FORMAT', entityId: 1, actorId: actor.id, action: 'SETTINGS_CHANGED', before, after: next, source: 'team_page',

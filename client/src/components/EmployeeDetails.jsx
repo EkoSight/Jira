@@ -11,6 +11,7 @@ import { useAuth, useToast } from '../state/AppState.jsx';
 import { Badge, Field, Modal, Spinner, Who } from './ui.jsx';
 import { BirthdayFields } from './Celebrations.jsx';
 import { birthdayBody, birthdayWords } from '../lib/birthdays.js';
+import { monthWords, patternWords, usesJoining } from '../lib/employeeIds.js';
 
 const roleLabel = (role) => ({ super_admin: 'Super admin', admin: 'Admin', manager: 'Manager', member: 'Member', viewer: 'Viewer' }[role] || role);
 
@@ -77,42 +78,112 @@ function FillIds({ onClose, onDone }) {
 }
 
 /** How IDs are given: automatically or by hand, and the format. Saving with "automatic" on gives the missing ones at once. */
+/** How IDs are given: automatically or by hand, and the pattern. Saving with "automatic" on gives the missing ones at once. */
 function IdFormatDialog({ format, onClose, onDone }) {
   const toast = useToast();
   const [auto, setAuto] = useState(format.auto);
-  const [prefix, setPrefix] = useState(format.prefix);
-  const [digits, setDigits] = useState(format.digits);
-  const [next, setNext] = useState(format.next);
+  const [template, setTemplate] = useState(format.template);
+  const [preview, setPreview] = useState({ next: format.next, error: null });
   const [busy, setBusy] = useState(false);
+  const known = format.choices.some((c) => c.template === template);
   useEffect(() => {
     const t = setTimeout(() => {
-      api.get('/users/employee-codes/format', { prefix, digits }).then((r) => setNext(r.format.next)).catch(() => setNext(null));
+      api.get('/users/employee-codes/format', { template, joining: format.next_for })
+        .then((r) => setPreview({ next: r.format.next, error: null }))
+        .catch((err) => setPreview({ next: null, error: err.message }));
     }, 250);
     return () => clearTimeout(t);
-  }, [prefix, digits]);
+  }, [template]); // eslint-disable-line react-hooks/exhaustive-deps
   const save = async () => {
     setBusy(true);
     try {
-      const r = await api.put('/users/employee-codes/format', { auto, prefix, digits: Number(digits) });
+      const r = await api.put('/users/employee-codes/format', { auto, template });
       toast.success(r.assigned.length ? `Saved. ${r.assigned.length} ${r.assigned.length === 1 ? 'person was' : 'people were'} given an employee ID.` : 'Saved');
       onDone();
     } catch (err) { toast.error(err); } finally { setBusy(false); }
   };
   return (
-    <Modal title="Employee ID format" onClose={onClose}
+    <Modal title="Employee ID format" onClose={onClose} size="lg"
       footer={<>
         <button type="button" className="btn" onClick={onClose}>Cancel</button>
-        <button type="button" className="btn btn-primary" disabled={busy || !next} onClick={save}>{busy ? 'Saving…' : 'Save'}</button>
+        <button type="button" className="btn btn-primary" disabled={busy || !preview.next} onClick={save}>{busy ? 'Saving…' : 'Save'}</button>
       </>}>
       <div className="stack-sm">
-        <label className="row small"><input type="checkbox" checked={auto} onChange={(e) => setAuto(e.target.checked)} /> Give every employee an ID automatically: new people when they are added, and anyone who has none</label>
-        <div className="grid-2">
-          <Field label="Prefix" hint="Letters, digits and . _ / -. It can be empty."><input className="input" maxLength={20} value={prefix} onChange={(e) => setPrefix(e.target.value)} /></Field>
-          <Field label="Digits"><input className="input" type="number" min={1} max={8} value={digits} onChange={(e) => setDigits(e.target.value)} /></Field>
+        <label className="row small"><input type="checkbox" checked={auto} onChange={(e) => setAuto(e.target.checked)} /> Give every employee an ID automatically: new people when their joining date is saved, and anyone who has none</label>
+        <fieldset className="stack-xs plain-fieldset">
+          <legend className="field-label">Pattern</legend>
+          {format.choices.map((c) => (
+            <label key={c.template} className="row small" style={{ gap: 6 }}>
+              <input type="radio" name="id-pattern" checked={template === c.template} onChange={() => setTemplate(c.template)} />
+              <span><code>{c.template}</code> · {c.label}</span>
+            </label>
+          ))}
+          <label className="row small" style={{ gap: 6 }}>
+            <input type="radio" name="id-pattern" checked={!known} onChange={() => setTemplate(known ? 'EKO{YY}{MM}-{NN}' : template)} />
+            <span>Your own pattern</span>
+          </label>
+        </fieldset>
+        {!known && (
+          <Field label="Pattern to use" hint="{YYYY} or {YY} for the year of joining, {MM} for the month, {NNN} for the number (one N per digit). Letters, digits and . _ / - around them.">
+            <input className="input" maxLength={30} value={template} onChange={(e) => setTemplate(e.target.value)} />
+          </Field>
+        )}
+        <div className="small" aria-live="polite">
+          {preview.next
+            ? <>{patternWords(template)}. Someone joining in {monthWords(format.next_for)} gets <strong>{preview.next}</strong>.</>
+            : <span className="field-error">{preview.error || 'That pattern cannot make an ID.'}</span>}
         </div>
-        <div className="small">{next ? <>The next ID will be <strong>{next}</strong>, after the highest ID already in this format.</> : <span className="muted">That prefix can't start an ID.</span>}</div>
-        <div className="small muted">IDs already given never change. Only new IDs follow a new format.{auto && format.missing > 0 ? ` Saving gives the ${format.missing} ${format.missing === 1 ? 'person' : 'people'} without one an ID now, in joining-date order.` : ''}</div>
+        <div className="small muted">
+          {usesJoining(template) ? 'People get their ID once their joining date is saved. ' : ''}
+          IDs already given do not change when the pattern does: use <strong>Renumber existing IDs…</strong> on Employee details for that, with a preview first.
+        </div>
       </div>
+    </Modal>
+  );
+}
+
+/** Brings existing IDs into the pattern: the changes first, applied only when confirmed. */
+function RenumberDialog({ format, onClose, onDone }) {
+  const toast = useToast();
+  const [plan, setPlan] = useState(null);
+  const [busy, setBusy] = useState(false);
+  useEffect(() => { api.post('/users/employee-codes/renumber', {}).then(setPlan).catch((err) => { toast.error(err); onClose(); }); }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  const apply = async () => {
+    setBusy(true);
+    try {
+      const r = await api.post('/users/employee-codes/renumber', { apply: true });
+      toast.success(`${r.applied} employee ID${r.applied === 1 ? '' : 's'} renumbered`);
+      onDone();
+    } catch (err) { toast.error(err); } finally { setBusy(false); }
+  };
+  const n = plan?.changes.length || 0;
+  return (
+    <Modal title="Renumber existing IDs" onClose={onClose} size="lg"
+      footer={<>
+        <button type="button" className="btn" onClick={onClose}>Cancel</button>
+        <button type="button" className="btn btn-primary" disabled={busy || !n} onClick={apply}>{busy ? 'Renumbering…' : `Renumber ${n} ID${n === 1 ? '' : 's'}`}</button>
+      </>}>
+      {!plan ? <Spinner label="Working out the new IDs" /> : (
+        <div className="stack-sm">
+          <div className="small">
+            Brings existing IDs into the pattern <code>{format.template}</code> ({patternWords(format.template)}), in joining-date order.
+            {' '}{plan.unchanged} ID{plan.unchanged === 1 ? '' : 's'} already fit and stay as they are. Nothing changes until you press Renumber; every change is kept in the audit trail with the old ID.
+          </div>
+          {plan.waiting.length > 0 && <div className="callout is-warning small">{plan.waiting.length} {plan.waiting.length === 1 ? 'person needs' : 'people need'} a joining date before an ID in the pattern can be given; until then nothing changes for them: {plan.waiting.map((w) => w.full_name).join(', ')}.</div>}
+          {n === 0 ? <div className="small muted">Every ID already fits the pattern.</div> : (
+            <div className="table-wrap">
+              <table className="data small">
+                <thead><tr><th>Person</th><th>Joined</th><th>Now</th><th>New</th></tr></thead>
+                <tbody>
+                  {plan.changes.map((c) => (
+                    <tr key={c.id}><td><Who id={c.id} name={c.full_name} size={18} /></td><td className="tnum">{c.joining_date || '—'}</td><td>{c.from || <span className="muted">none</span>}</td><td><strong>{c.to}</strong></td></tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </div>
+      )}
     </Modal>
   );
 }
@@ -128,6 +199,7 @@ export default function EmployeeDetails() {
   const [filling, setFilling] = useState(false);
   const [format, setFormat] = useState(null);
   const [formatting, setFormatting] = useState(false);
+  const [renumbering, setRenumbering] = useState(false);
   const [giving, setGiving] = useState(false);
   const canJoining = can('attendance.policy');
   const load = () => {
@@ -141,7 +213,7 @@ export default function EmployeeDetails() {
     setGiving(true);
     try {
       const r = await api.post('/users/employee-codes/assign', {});
-      toast.success(r.assigned.length ? `${r.assigned.length} ${r.assigned.length === 1 ? 'person was' : 'people were'} given an employee ID` : 'Everyone already has an employee ID');
+      toast.success(r.assigned.length ? `${r.assigned.length} ${r.assigned.length === 1 ? 'person was' : 'people were'} given an employee ID` : r.waiting?.length ? 'Nobody could be given one yet: they need a joining date' : 'Everyone already has an employee ID');
       await load();
     } catch (err) { toast.error(err); } finally { setGiving(false); }
   };
@@ -194,15 +266,22 @@ export default function EmployeeDetails() {
         <div className="row wrap small id-format" style={{ gap: 8, alignItems: 'center' }}>
           <Badge tone={format.auto ? 'good' : 'neutral'}>{format.auto ? 'Automatic IDs' : 'IDs typed by hand'}</Badge>
           <span>{format.auto
-            ? <>Every employee gets an ID automatically. The next one is <strong>{format.next}</strong>{format.inferred ? ', following the IDs already in use' : ''}.</>
+            ? <>Every employee gets an ID automatically: <code>{format.template}</code>, {patternWords(format.template)}. Someone joining in {monthWords(format.next_for)} gets <strong>{format.next}</strong>.</>
             : <>New people get an ID only when one is typed.</>}</span>
           {can('settings.manage') && <button type="button" className="btn btn-sm btn-ghost" onClick={() => setFormatting(true)}>Change format…</button>}
+          {can('settings.manage') && format.not_in_pattern > 0 && <button type="button" className="btn btn-sm btn-ghost" onClick={() => setRenumbering(true)}>Renumber existing IDs… ({format.not_in_pattern})</button>}
         </div>
       )}
-      {format?.auto && format.missing > 0 && (
+      {format?.auto && format.missing - format.waiting > 0 && (
         <div className="callout small row wrap" style={{ gap: 8, alignItems: 'center' }}>
-          <span>{format.missing} {format.missing === 1 ? 'person has' : 'people have'} no employee ID yet. TaskFlow gives them one within a few minutes, in joining-date order.</span>
+          <span>{format.missing - format.waiting} {format.missing - format.waiting === 1 ? 'person has' : 'people have'} no employee ID yet. TaskFlow gives them one within a few minutes, in joining-date order.</span>
           {can('user.edit') && <button type="button" className="btn btn-sm btn-primary" disabled={giving} onClick={giveNow}>{giving ? 'Giving IDs…' : 'Give them IDs now'}</button>}
+        </div>
+      )}
+      {format?.auto && format.waiting > 0 && (
+        <div className="callout is-quiet small">
+          {format.waiting} {format.waiting === 1 ? 'person is' : 'people are'} waiting for a joining date before getting an ID{canJoining ? ': add it in the Joining date column, and the ID follows at once' : '; whoever sets the attendance policy adds it'}.
+          {canJoining && counts.joining > 0 && missing !== 'joining' && <> <button type="button" className="btn btn-sm btn-ghost" onClick={() => setMissing('joining')}>Show them</button></>}
         </div>
       )}
       <div className="small muted">
@@ -254,6 +333,7 @@ export default function EmployeeDetails() {
       </div>
       {filling && <FillIds onClose={() => setFilling(false)} onDone={() => { setFilling(false); load(); }} />}
       {formatting && format && <IdFormatDialog format={format} onClose={() => setFormatting(false)} onDone={() => { setFormatting(false); load(); }} />}
+      {renumbering && format && <RenumberDialog format={format} onClose={() => setRenumbering(false)} onDone={() => { setRenumbering(false); load(); }} />}
     </div>
   );
 }

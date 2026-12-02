@@ -3,8 +3,10 @@
  *
  *   - employee ids: unique whatever the case, checked words, who may set them,
  *     on adding someone, and "fill missing ids" (previewed, then applied once);
- *   - automatic employee ids: new people when added, and everyone who had
- *     none, in joining order, continuing the format already in use;
+ *   - automatic employee ids: EKO + year and month of joining in short + a
+ *     number within the month (EKO2104001); new people when their joining
+ *     date is saved, everyone who had none, in joining order; renumbering
+ *     older ids, previewed;
  *   - joining dates: the existing work-profile field, shown on Employee details
  *     only to those who may see work profiles;
  *   - birthdays: real dates only (29 February only in a leap year), the year
@@ -40,7 +42,7 @@ import {
   anniversaryWords, sendAnniversaryGreetings, sendBirthdayGreetings, birthdayKeysFor, nextOccurrence,
 } from '../src/services/celebrations.js';
 import {
-  assignMissingEmployeeCodes, cleanBirthday, cleanEmployeeCode, formatCode, inferFormat, nextNumber,
+  DEFAULT_TEMPLATE, assignMissingEmployeeCodes, cleanBirthday, cleanEmployeeCode, cleanTemplate, formatCode, idParts, nextNumber, usesJoining,
 } from '../src/services/employeeDetails.js';
 import { resetLimits } from '../src/lib/limits.js';
 import { localDate } from '../../shared/deadlineHealth.js';
@@ -168,80 +170,114 @@ test('fill missing employee ids: previewed in joining order, never reusing one, 
   assert.equal((await call('GET', '/users/employee-details', { token: tokens.isha })).status, 403);
 });
 
-test('the format of automatic ids follows the ids in use, and numbers continue after the highest', () => {
-  assert.deepEqual(inferFormat(['EMP-001', 'EMP-012', 'emp-3']), { prefix: 'EMP-', digits: 3, inferred: true });
-  assert.deepEqual(inferFormat(['EKO/2021/0004', 'EKO/2021/0010', 'X1']), { prefix: 'EKO/2021/', digits: 4, inferred: true });
-  assert.deepEqual(inferFormat([]), { prefix: 'EMP-', digits: 3, inferred: false }, 'none yet: EMP-001');
-  assert.equal(nextNumber(['EMP-001', 'emp-012', 'EMP-9x', 'EKO-099'], 'EMP-'), 13, 'case does not matter; other formats are ignored');
-  assert.equal(nextNumber([], 'EMP-'), 1);
-  assert.equal(nextNumber(['AB1'], 'A.'), 1, 'a prefix is matched as written, not as a pattern');
-  assert.equal(formatCode('EMP-', 3, 14), 'EMP-014');
-  assert.equal(formatCode('EMP-', 3, 1234), 'EMP-1234', 'a number wider than the digits keeps all of them');
+test('the pattern: EKO, the year and month of joining in short, and a number within the month', () => {
+  assert.equal(DEFAULT_TEMPLATE, 'EKO{YY}{MM}{NNN}');
+  assert.equal(formatCode(idParts(DEFAULT_TEMPLATE, '2021-04-15'), 1), 'EKO2104001');
+  assert.equal(formatCode(idParts('EKO{YYYY}{MM}{NNN}', '2021-04-15'), 12), 'EKO202104012');
+  assert.equal(formatCode(idParts('EKO-{YY}{MM}-{NNN}', '2025-12-01'), 3), 'EKO-2512-003');
+  assert.equal(formatCode(idParts('EKO-{NNN}', null), 1234), 'EKO-1234', 'a number wider than the digits keeps all of them');
+  assert.equal(nextNumber(['EKO2104001', 'eko2104007', 'EKO2105001', 'EMP-009'], 'EKO2104'), 8, 'within the month; case does not matter');
+  assert.equal(nextNumber([], 'EKO2105'), 1, 'each month starts at 001');
+  assert.equal(nextNumber(['AB1'], 'A.'), 1, 'the text is matched as written, not as a pattern');
+  assert.equal(usesJoining('EKO-{NNN}'), false);
+  for (const bad of ['', 'EKO', 'EKO{NN}{NNN}', 'EKO{DD}{NNN}', '#EKO{NNN}']) assert.throws(() => cleanTemplate(bad), /pattern|braces|letters/, bad);
 });
 
-test('automatic employee ids: everyone who had none gets one in joining order; new people when added; never twice', async (t) => {
+test('automatic employee ids: EKO + month of joining; people from before in joining order; a new person when their joining date is saved; never twice', async (t) => {
   if (skip(t)) return;
-  // people who were there before: switched on, nobody has been given one yet
-  const old1 = (await query(`INSERT INTO users (full_name, email, password_hash, role, must_change_password) VALUES ('Old One Sample', 'old.one@example.com', 'x', 'member', FALSE) RETURNING id`)).rows[0].id;
-  const old2 = (await query(`INSERT INTO users (full_name, email, password_hash, role, must_change_password) VALUES ('Old Two Sample', 'old.two@example.com', 'x', 'member', FALSE) RETURNING id`)).rows[0].id;
+  // people who were there before, without ids
+  const mk = async (name, email) => (await query(`INSERT INTO users (full_name, email, password_hash, role, must_change_password) VALUES ($1, $2, 'x', 'member', FALSE) RETURNING id`, [name, email])).rows[0].id;
+  const old1 = await mk('Old One Sample', 'old.one@example.com');
+  const old2 = await mk('Old Two Sample', 'old.two@example.com');
+  const sameMonth = await mk('Same Month Sample', 'same.month@example.com');
+  const noDate = await mk('No Date Sample', 'no.date@example.com');
   const gone = (await query(`INSERT INTO users (full_name, email, password_hash, role, is_active, must_change_password) VALUES ('Gone Sample', 'gone@example.com', 'x', 'member', FALSE, FALSE) RETURNING id`)).rows[0].id;
-  ok(await call('PUT', `/attendance/profiles/${old2}`, { token: tokens.admin, body: { joining_date: '2019-01-10' } }));
-  ok(await call('PUT', `/attendance/profiles/${old1}`, { token: tokens.admin, body: { joining_date: '2020-05-01' } }));
-  await query(`UPDATE users SET employee_code = NULL WHERE id = ANY($1::int[])`, [[ids.admin, ids.mgr]]);
-  await updateSetting('employeeIds', { auto: true, prefix: null, digits: null }, ids.admin);
+  // joining dates as they are stored (the route would also give the id at once)
+  const join = (id, date) => query(`INSERT INTO employee_work_profiles (user_id, joining_date) VALUES ($1, $2) ON CONFLICT (user_id) DO UPDATE SET joining_date = EXCLUDED.joining_date`, [id, date]);
+  await join(old1, '2021-04-20');
+  await join(old2, '2021-04-05');
+  await join(sameMonth, '2021-04-28');
+  await updateSetting('employeeIds', { auto: true, template: null }, ids.admin);
 
-  const before = ok(await call('GET', '/users/employee-codes/format', { token: tokens.mgr })).format;
-  assert.equal(before.auto, true);
-  assert.equal(before.prefix, 'EMP-', 'follows the ids already in use');
-  assert.equal(before.inferred, true);
-  const highest = Math.max(...(await query(`SELECT employee_code FROM users WHERE employee_code ILIKE 'EMP-%'`)).rows.map((r) => Number(r.employee_code.slice(4))).filter(Number.isFinite));
-  assert.equal(before.next, formatCode('EMP-', 3, highest + 1));
-  assert.ok(before.missing >= 4, 'the admin, the manager and the two people from before have none');
+  const before = ok(await call('GET', '/users/employee-codes/format?joining=2021-04-01', { token: tokens.mgr })).format;
+  assert.equal(before.template, 'EKO{YY}{MM}{NNN}', 'the owner\'s pattern by default');
+  assert.equal(before.next, 'EKO2104001');
+  assert.equal(before.uses_joining, true);
+  assert.ok(before.waiting >= 1, 'someone without a joining date waits');
 
   // what the worker (and the server at start) does
-  const { assigned } = await assignMissingEmployeeCodes();
+  const { assigned, waiting } = await assignMissingEmployeeCodes();
   const got = Object.fromEntries(assigned.map((a) => [a.id, a.code]));
-  assert.equal(got[old2], formatCode('EMP-', 3, highest + 1), 'the earliest joiner first, after the highest id');
-  assert.equal(got[old1], formatCode('EMP-', 3, highest + 2));
-  assert.ok(got[ids.admin] && got[ids.mgr], 'everyone, the administrator too');
+  assert.equal(got[old2], 'EKO2104001', 'the earliest joiner of the month first');
+  assert.equal(got[old1], 'EKO2104002');
+  assert.equal(got[sameMonth], 'EKO2104003');
+  assert.ok(waiting.some((w) => w.id === noDate), 'no joining date: waits');
   assert.ok(!(gone in got), 'not someone switched off');
-  assert.equal(new Set(Object.values(got)).size, assigned.length, 'no id twice');
-  assert.deepEqual((await assignMissingEmployeeCodes()).assigned, [], 'nothing left to give');
+  assert.deepEqual((await assignMissingEmployeeCodes()).assigned, [], 'nothing more to give');
   const trail = await query(`SELECT actor_id, source FROM attendance_audit WHERE entity_type = 'EMPLOYEE_DETAILS' AND action = 'EMPLOYEE_ID_ASSIGNED' AND entity_id = $1`, [String(old1)]);
-  assert.deepEqual(trail.rows, [{ actor_id: null, source: 'automatic' }], 'each one is in the audit trail');
+  assert.deepEqual(trail.rows, [{ actor_id: null, source: 'automatic' }]);
+
+  // the joining date arrives: the id is given then, in that month's numbering
+  ok(await call('PUT', `/attendance/profiles/${noDate}`, { token: tokens.admin, body: { joining_date: '2024-11-11' } }));
+  assert.equal((await query('SELECT employee_code FROM users WHERE id = $1', [noDate])).rows[0].employee_code, 'EKO2411001');
+
+  // a new person: added, then their joining date (the Add member dialog does both)
+  const added = ok(await call('POST', '/users', { token: tokens.admin, body: { full_name: 'Auto Sample', email: 'auto.sample@example.com', role: 'member' } }), 201);
+  assert.equal(added.user.employee_code, null, 'no joining date yet: no id yet');
+  ok(await call('PUT', `/attendance/profiles/${added.user.id}`, { token: tokens.admin, body: { joining_date: '2021-04-30' } }));
+  assert.equal((await query('SELECT employee_code FROM users WHERE id = $1', [added.user.id])).rows[0].employee_code, 'EKO2104004');
+  const typed = ok(await call('POST', '/users', { token: tokens.admin, body: { full_name: 'Typed Sample', email: 'typed.sample@example.com', role: 'member', employee_code: 'SPECIAL-1' } }), 201);
+  assert.equal(typed.user.employee_code, 'SPECIAL-1', 'a typed id wins');
 
   // two passes at once (two servers) never hand out the same id
-  const a = (await query(`INSERT INTO users (full_name, email, password_hash, role, must_change_password) VALUES ('Race A Sample', 'race.a@example.com', 'x', 'member', FALSE) RETURNING id`)).rows[0].id;
-  const b = (await query(`INSERT INTO users (full_name, email, password_hash, role, must_change_password) VALUES ('Race B Sample', 'race.b@example.com', 'x', 'member', FALSE) RETURNING id`)).rows[0].id;
+  const a = await mk('Race A Sample', 'race.a@example.com');
+  const b = await mk('Race B Sample', 'race.b@example.com');
+  await join(a, '2022-01-10');
+  await join(b, '2022-01-10');
   await Promise.all([assignMissingEmployeeCodes(), assignMissingEmployeeCodes(), assignMissingEmployeeCodes()]);
-  const race = (await query('SELECT employee_code FROM users WHERE id = ANY($1::int[])', [[a, b]])).rows.map((r) => r.employee_code);
-  assert.equal(new Set(race).size, 2);
-  assert.ok(race.every(Boolean));
-
-  // a new person gets the next one when added, unless one is typed
-  const next = ok(await call('GET', '/users/employee-codes/format', { token: tokens.admin })).format.next;
-  const added = ok(await call('POST', '/users', { token: tokens.admin, body: { full_name: 'Auto Sample', email: 'auto.sample@example.com', role: 'member' } }), 201);
-  assert.equal(added.user.employee_code, next);
-  const typed = ok(await call('POST', '/users', { token: tokens.admin, body: { full_name: 'Typed Sample', email: 'typed.sample@example.com', role: 'member', employee_code: 'SPECIAL-1' } }), 201);
-  assert.equal(typed.user.employee_code, 'SPECIAL-1');
+  const race = (await query('SELECT employee_code FROM users WHERE id = ANY($1::int[]) ORDER BY employee_code', [[a, b]])).rows.map((r) => r.employee_code);
+  assert.deepEqual(race, ['EKO2201001', 'EKO2201002']);
 
   // while automatic, an id can be changed but not emptied
   const emptied = await call('PUT', `/users/${ids.raj}/employee-details`, { token: tokens.admin, body: { employee_code: '' } });
   assert.equal(emptied.status, 400);
   assert.match(emptied.body.error, /switch automatic IDs off/);
 
-  // a chosen format: only new ids follow it; switching on gives the missing ones at once
-  assert.equal((await call('PUT', '/users/employee-codes/format', { token: tokens.mgr, body: { prefix: 'EKO/' } })).status, 403, 'the format is an administrator setting');
-  assert.equal((await call('GET', `/users/employee-codes/format?prefix=${encodeURIComponent('EKO/')}&digits=4`, { token: tokens.admin })).body.format.next, 'EKO/0001', 'a format can be previewed before it is saved');
-  assert.equal((await call('PUT', '/users/employee-codes/format', { token: tokens.admin, body: { prefix: '#bad' } })).status, 400);
+  // the pattern is an administrator setting; previewed before saving
+  assert.equal((await call('PUT', '/users/employee-codes/format', { token: tokens.mgr, body: { template: 'EKO{YYYY}{MM}{NNN}' } })).status, 403);
+  assert.equal((await call('GET', `/users/employee-codes/format?template=${encodeURIComponent('EKO-{YY}{MM}-{NNN}')}&joining=2021-04-01`, { token: tokens.admin })).body.format.next, 'EKO-2104-001');
+  assert.equal((await call('PUT', '/users/employee-codes/format', { token: tokens.admin, body: { template: 'EKO{DD}{NNN}' } })).status, 400);
   ok(await call('PUT', '/users/employee-codes/format', { token: tokens.admin, body: { auto: false } }));
   const manual = ok(await call('POST', '/users', { token: tokens.admin, body: { full_name: 'Manual Sample', email: 'manual.sample@example.com', role: 'member' } }), 201);
-  assert.equal(manual.user.employee_code, null, 'switched off: nobody is given one');
-  const switched = ok(await call('PUT', '/users/employee-codes/format', { token: tokens.admin, body: { auto: true, prefix: 'EKO/', digits: 4 } }));
-  assert.deepEqual(switched.assigned.map((x) => [x.id, x.code]), [[manual.user.id, 'EKO/0001']]);
-  assert.equal(switched.format.next, 'EKO/0002');
-  assert.equal((await query('SELECT employee_code FROM users WHERE id = $1', [old1])).rows[0].employee_code, got[old1], 'ids already given never change');
-  await updateSetting('employeeIds', { auto: true, prefix: null, digits: null }, ids.admin);
+  ok(await call('PUT', `/attendance/profiles/${manual.user.id}`, { token: tokens.admin, body: { joining_date: '2023-07-01' } }));
+  assert.equal((await query('SELECT employee_code FROM users WHERE id = $1', [manual.user.id])).rows[0].employee_code, null, 'switched off: nobody is given one');
+  const switched = ok(await call('PUT', '/users/employee-codes/format', { token: tokens.admin, body: { auto: true } }));
+  assert.deepEqual(switched.assigned.map((x) => [x.id, x.code]), [[manual.user.id, 'EKO2307001']], 'switching on gives the missing ones at once');
+});
+
+test('renumbering brings older ids into the pattern: previewed, then applied once, with the old ids in the audit trail', async (t) => {
+  if (skip(t)) return;
+  // older ids from before the pattern (EMP-001 style, typed, or the wrong month)
+  await query(`UPDATE users SET employee_code = 'EMP-001' WHERE id = $1`, [ids.isha]);
+  await query(`UPDATE users SET employee_code = 'EKO2104099' WHERE id = $1`, [ids.kiran]);
+  await query(`INSERT INTO employee_work_profiles (user_id, joining_date) VALUES ($1, '2020-02-03'), ($2, '2021-04-15')
+                ON CONFLICT (user_id) DO UPDATE SET joining_date = EXCLUDED.joining_date`, [ids.isha, ids.kiran]);
+  assert.equal((await call('POST', '/users/employee-codes/renumber', { token: tokens.mgr, body: {} })).status, 403, 'an administrator setting');
+  const preview = ok(await call('POST', '/users/employee-codes/renumber', { token: tokens.admin, body: {} }));
+  assert.equal(preview.applied, 0, 'a preview changes nothing');
+  const plan = Object.fromEntries(preview.changes.map((c) => [c.id, c]));
+  assert.equal(plan[ids.isha].from, 'EMP-001');
+  assert.equal(plan[ids.isha].to, 'EKO2002001');
+  assert.ok(!(ids.kiran in plan), 'an id that already fits its month is kept');
+  assert.equal((await query('SELECT employee_code FROM users WHERE id = $1', [ids.isha])).rows[0].employee_code, 'EMP-001');
+  const applied = ok(await call('POST', '/users/employee-codes/renumber', { token: tokens.admin, body: { apply: true } }));
+  assert.equal(applied.applied, preview.changes.length);
+  assert.equal((await query('SELECT employee_code FROM users WHERE id = $1', [ids.isha])).rows[0].employee_code, 'EKO2002001');
+  const trail = (await query(`SELECT before, after FROM attendance_audit WHERE action = 'EMPLOYEE_ID_RENUMBERED' AND entity_id = $1`, [String(ids.isha)])).rows;
+  assert.deepEqual(trail.map((r) => [r.before.employee_code, r.after.employee_code]), [['EMP-001', 'EKO2002001']]);
+  const codes = (await query(`SELECT employee_code FROM users WHERE employee_code IS NOT NULL`)).rows.map((r) => r.employee_code.toLowerCase());
+  assert.equal(new Set(codes).size, codes.length, 'still no id twice');
+  assert.deepEqual(ok(await call('POST', '/users/employee-codes/renumber', { token: tokens.admin, body: { apply: true } })).changes, [], 'nothing left to renumber');
 });
 
 test('birthdays: real dates only; the year only for the person and those who edit their record', async (t) => {

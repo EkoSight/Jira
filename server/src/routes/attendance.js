@@ -23,6 +23,7 @@ import {
 } from '../services/attendanceCorrections.js';
 import { computePayroll } from '../services/attendanceLedger.js';
 import holidayRoutes from './holidays.js';
+import { assignMissingEmployeeCodes } from '../services/employeeDetails.js';
 
 const router = Router();
 
@@ -796,6 +797,8 @@ router.put(
       });
     });
     resetGateCache();
+    // an employee id that waited for the joining date is given now
+    if (next.joining_date) await assignMissingEmployeeCodes({ actorId: req.currentUser.id, source: 'team_page', onlyIds: [userId] });
     res.json({ profile: await getProfile(userId) });
   }),
 );

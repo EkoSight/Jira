@@ -16,7 +16,7 @@ import { CHOICE_WORDS, channelPref, emailChannel } from '../services/reminderCha
 import { clearUndeliverable } from '../services/reminderEmail.js';
 import {
   assignMissingEmployeeCodes, cleanEmployeeCode, employeeDetailsList, employeeIdFormat, fillEmployeeCodes, saveEmployeeDetails,
-  saveEmployeeIdFormat,
+  renumberEmployeeCodes, saveEmployeeIdFormat,
 } from '../services/employeeDetails.js';
 import {
   accountEmailsOf, cancelResetRequests, emailReadiness, newTempPassword, sendAccountEmail,
@@ -200,13 +200,18 @@ router.put(
   }),
 );
 
-/** How employee ids are given, and the next one (`?prefix=&digits=` previews a format not saved yet). */
+/**
+ * How employee ids are given, and the next one for someone joining on
+ * `?joining=YYYY-MM-DD` (default: this month). `?template=` previews a pattern
+ * not saved yet.
+ */
 router.get(
   '/employee-codes/format',
   requirePermission('user.view'),
   asyncHandler(async (req, res) => {
-    const preview = req.query.prefix !== undefined ? { prefix: String(req.query.prefix).slice(0, 40), digits: Number(req.query.digits) } : null;
-    res.json({ format: await employeeIdFormat(undefined, { preview }) });
+    const preview = req.query.template !== undefined ? String(req.query.template).slice(0, 60) : null;
+    const joining = typeof req.query.joining === 'string' ? req.query.joining.slice(0, 10) : null;
+    res.json({ format: await employeeIdFormat(undefined, { preview, joining }) });
   }),
 );
 
@@ -216,10 +221,19 @@ router.put(
   asyncHandler(async (req, res) => {
     const body = z.object({
       auto: z.boolean().optional(),
-      prefix: z.string().max(20).optional(),
-      digits: z.number().int().min(1).max(8).optional(),
+      template: z.string().max(60).optional(),
     }).parse(req.body || {});
     res.json(await saveEmployeeIdFormat(req.currentUser, body));
+  }),
+);
+
+/** Brings existing ids into the pattern: a preview, then `apply: true`. Audited with the old ids. */
+router.post(
+  '/employee-codes/renumber',
+  requirePermission('settings.manage'),
+  asyncHandler(async (req, res) => {
+    const { apply } = z.object({ apply: z.boolean().optional() }).parse(req.body || {});
+    res.json(await renumberEmployeeCodes(req.currentUser, { apply: apply === true }));
   }),
 );
 
@@ -228,8 +242,8 @@ router.post(
   '/employee-codes/assign',
   requirePermission('user.edit'),
   asyncHandler(async (req, res) => {
-    const { assigned } = await assignMissingEmployeeCodes({ actorId: req.currentUser.id, source: 'team_page' });
-    res.json({ assigned, format: await employeeIdFormat() });
+    const { assigned, waiting } = await assignMissingEmployeeCodes({ actorId: req.currentUser.id, source: 'team_page' });
+    res.json({ assigned, waiting, format: await employeeIdFormat() });
   }),
 );
 

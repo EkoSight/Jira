@@ -15,7 +15,7 @@ privately, or not at all.
 
 | Detail | Where it lives | Who can change it | Who can see it |
 |---|---|---|---|
-| **Employee ID** (for example EMP-012) | `users.employee_code`, new | Anyone with "Edit team member profiles", for people below their own role. Nobody sets their own. | Everyone who can see the team |
+| **Employee ID** (for example EKO2104001) | `users.employee_code`, new | Anyone with "Edit team member profiles", for people below their own role. Nobody sets their own. | Everyone who can see the team |
 | **Joining date** | `employee_work_profiles.joining_date`, **existing**: attendance, leave and payroll already use it | Those with "Set working hours, holidays… and attendance policy", as before | The same people who could see work profiles before (attendance policy, everyone's attendance, or payroll) |
 | **Birthday**: day and month, with an optional year | `users.birth_month`, `birth_day`, `birth_year`, new | Those who edit the person's record, and the person (My account → My birthday) | **Day and month:** colleagues, only if the person lets everyone celebrate it. **Year:** only the person and those who edit their record. Never in the team list, a greeting or the audit trail. |
 
@@ -28,30 +28,48 @@ privately, or not at all.
 - **The team list** shows the employee ID under the name, and the search box
   finds it.
 
-**Employee IDs are given automatically** (on by default):
+**Employee IDs are given automatically** (on by default), in the owner's
+pattern: **EKO, the year and month of joining in short, and a number counting
+up within that month.** Someone who joined in April 2021 gets **EKO2104001**,
+the next April 2021 joiner EKO2104002, and the first of May 2021 EKO2105001.
 
-- **New people** get the next ID the moment they are added. Add member shows
-  it in advance ("Automatic: EMP-014"). Type an ID there to use the company's
-  own instead.
-- **People who were there before** (anyone active without an ID) get one when
-  the server starts, on the reminder worker's next pass (every minute), or at
-  once with **Give them IDs now** on Employee details. They are numbered in
-  joining-date order, then by when their account was made, continuing after
-  the highest ID already in use.
-- **The format** follows the IDs already in use: "EMP-" and 3 digits if most
-  are like EMP-012. With none, it is EMP-001. An administrator (Settings
-  permission) can choose another under **Employee details → Change format…**,
-  with a preview of the next ID. Only new IDs follow a new format: IDs already
-  given never change.
+- **The joining date decides the ID,** so a person gets theirs the moment
+  their joining date is saved: on Employee details (the Joining date column),
+  in Add member (which shows the ID in advance: "Automatic: EKO2104003"), or
+  through the attendance profile. Someone without a joining date waits, and
+  Employee details says how many are waiting. A typed ID still wins.
+- **People already in TaskFlow without an ID** get one when the server starts,
+  on the reminder worker's next pass (every minute), or at once with **Give
+  them IDs now**. They are numbered in joining-date order within each month.
+- **IDs already given do not change by themselves** (for example the EMP-001
+  style, or a typed ID). **Renumber existing IDs…** on Employee details
+  (administrators) brings them into the pattern:
+  - it shows every change first (person, joining date, now, new);
+  - IDs that already fit their joining month are kept;
+  - people without a joining date, and people switched off, keep theirs;
+  - nothing changes until you press **Renumber**, and each change is in the
+    audit trail with the old ID.
+- **A later change of joining date** does not change the ID by itself.
+  Renumber brings it in line, if wanted.
+- **Another pattern** can be chosen under **Change format…** (administrators):
+  - EKO{YY}{MM}{NNN}: EKO2104001 (the default);
+  - EKO{YYYY}{MM}{NNN}: EKO202104001;
+  - EKO-{YY}{MM}-{NNN}: EKO-2104-001;
+  - EKO-{NNN}: EKO-001, one running number, no joining date needed;
+  - your own: {YYYY} or {YY} for the year of joining, {MM} for the month,
+    {NNN} for the number (one N per digit), and letters, digits and
+    `. _ / -` around them.
+
+  The dialog previews the next ID and explains a pattern it cannot use.
 - **Switching off** (in the same dialog): new people get an ID only when one is
   typed, and **Fill missing IDs…** (a prefix and a number, previewed first) is
   offered instead.
 - **Never twice:** IDs are handed out under a database lock, so two servers or
-  two people adding someone at the same moment never get the same one.
+  two people at the same moment never get the same one.
 - **Who:** everyone active, administrators too. People who are switched off
   get one if they are switched on again.
-- **The audit trail** records each ID given, by whom (or "automatic"), and
-  every change of format.
+- **The audit trail** records each ID given, by whom (or "automatic"), every
+  renumbering with the old ID, and every change of pattern.
 
 **Rules for every ID:**
 
@@ -199,8 +217,10 @@ the log would still allow `ANNIVERSARY`, which it never writes.
    anniversaries" above), with each person's own choice, default "celebrate
    with colleagues".
 6. **Employee IDs are given automatically, to everyone** (as you asked),
-   including people already in TaskFlow, in joining-date order. People who
-   are switched off are left out unless switched on again.
+   including people already in TaskFlow, in the pattern you asked for: EKO,
+   the year and month of joining in short, and a 3-digit number within the
+   month (EKO2104001). People without a joining date wait for it. IDs given
+   before (such as EMP-001) change only through Renumber, which you confirm.
 7. **Greetings are automatic** (as you asked): birthdays and work
    anniversaries are on by default. If an administrator had already saved
    Settings → Celebrations with greetings off, that choice is kept.
@@ -210,11 +230,10 @@ the log would still allow `ANNIVERSARY`, which it never writes.
 1. **Settings → Email:** make sure email is set up (it already is if account
    emails go out).
 2. **Team → Employee details:**
-   - check the employee IDs. Everyone without one gets one automatically when
-     the update starts, in the format already in use (EMP-001 if nobody has
-     one). To use another format, choose it under **Change format…** first:
-     only IDs given after that follow it;
-   - check joining dates;
+   - check joining dates: each person's employee ID (EKO + year and month of
+     joining + number) is given as soon as their joining date is there;
+   - **Renumber existing IDs…** if older IDs (EMP-001 style or typed) should
+     follow the pattern: check the preview, then press Renumber;
    - enter birthdays, or ask people to add their own in My account.
 3. **Settings → Celebrations:** greetings are already on. Check the time and
    the extra lines, and press **Send a test to me** for a birthday and for a
@@ -249,32 +268,40 @@ the log would still allow `ANNIVERSARY`, which it never writes.
 
   23 of 23 passed.
 
-**Automatic employee IDs** (added later):
+**Automatic employee IDs in the EKO pattern** (added later; replaces the
+first version, which followed the IDs in use):
 
-- **`server/tests/employeeDetails.test.js`, 2 more tests:**
-  - the format from the IDs in use, and the next number;
-  - everyone without an ID gets one in joining order, never twice, even with
-    three passes at once;
-  - new people when added, unless one is typed;
+- **`server/tests/employeeDetails.test.js`, 3 tests:**
+  - the pattern: EKO2104001, the other choices, numbering within each month,
+    patterns refused with a reason;
+  - people from before numbered in joining order within their month;
+    someone without a joining date waits, and gets the ID when it is saved;
+  - a new person: no ID until the joining date, then the next one for that
+    month; a typed ID wins;
+  - three passes at once never give the same ID;
   - an ID cannot be emptied while automatic;
-  - the format: previewed, an administrator setting, only for new IDs;
-  - switching off and on.
-- **A browser walk on the walk-through copy,** 19 of 19:
-  - the six people already there got IDs when the server started;
-  - someone without one is noticed and given one;
-  - Add member shows the next ID and gives it;
-  - changing the format, with a preview;
-  - emptying an ID is refused;
+  - the pattern is an administrator setting, previewed;
+  - switching off and on;
+  - renumbering: previewed without changes, IDs that fit kept, applied once
+    with the old IDs in the audit trail, no ID twice.
+- **`client/tests/employeeIds.test.js`:** a pattern in words.
+- **A browser walk on the walk-through copy,** 20 of 20:
+  - nobody has an ID before a joining date, and the waiting count is shown;
+  - a joining date typed in the table gives EKO2104001 at once;
+  - the next April 2021 joiner gets EKO2104002, November 2023 EKO2311001;
+  - Add member shows the ID from the joining date typed there (EKO2104003)
+    and gives it;
+  - an EMP-005 renumbered to EKO2202001 after the preview;
+  - other patterns previewed, a bad one explained and not saveable;
   - phone width in dark mode;
-  - axe on Employee details and the format dialog.
-
-  It also found that initials on the first Add member colour (#2a78d6) missed
-  the contrast minimum by a hair. Initials now use pure black whenever neither
-  white nor near-black is readable enough.
+  - axe on Employee details, the format dialog and the renumber dialog.
+- **The first version's walk** also found that initials on the first Add
+  member colour (#2a78d6) missed the contrast minimum by a hair. Initials now
+  use pure black whenever neither white nor near-black is readable enough.
 
 **Work anniversaries and automatic greetings** (added later):
 
-- **`server/tests/employeeDetails.test.js`, 2 more tests (11 in all):**
+- **`server/tests/employeeDetails.test.js`, 2 more tests:**
   - greeted once with the years and the extra line;
   - not in the joining year or after leaving;
   - private choices kept; the team-space post only when allowed;

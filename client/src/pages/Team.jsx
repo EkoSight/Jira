@@ -61,7 +61,15 @@ function MemberDialog({ member, onClose, onSaved }) {
   });
   const [details, setDetails] = useState(null);
   const [idFormat, setIdFormat] = useState(null);
-  useEffect(() => { api.get('/users/employee-codes/format').then((r) => setIdFormat(r.format)).catch(() => {}); }, []);
+  // the ID a new person will get depends on the joining month typed here
+  useEffect(() => {
+    if (!isNew) return undefined;
+    const t = setTimeout(() => {
+      api.get('/users/employee-codes/format', form.joining_date ? { joining: form.joining_date } : {}).then((r) => setIdFormat(r.format)).catch(() => {});
+    }, 200);
+    return () => clearTimeout(t);
+  }, [isNew, form.joining_date]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { if (!isNew) api.get('/users/employee-codes/format').then((r) => setIdFormat(r.format)).catch(() => {}); }, [isNew]);
   const canJoining = can('attendance.policy');
   useEffect(() => {
     if (isNew || !(can('user.edit') || canJoining || can('payroll.view') || can('attendance.all'))) return;
@@ -126,8 +134,10 @@ function MemberDialog({ member, onClose, onSaved }) {
         } catch (err) {
           toast.error(`Added, but the birthday or joining date was not saved: ${err.message}`);
         }
+        // the automatic ID follows the joining date, saved just above
+        const code = result.user.employee_code || (await api.get(`/users/${result.user.id}`).then((r) => r.user.employee_code).catch(() => null));
         setCreated(result);
-        toast.success(`${result.user.full_name} added${result.user.employee_code ? ` · employee ID ${result.user.employee_code}` : ''}`);
+        toast.success(`${result.user.full_name} added${code ? ` · employee ID ${code}` : idFormat?.auto && idFormat.uses_joining ? ' · the employee ID follows once the joining date is set' : ''}`);
       } else {
         await api.updateUser(member.id, payload);
         await saveDetails(member.id, {
@@ -207,10 +217,14 @@ function MemberDialog({ member, onClose, onSaved }) {
             <input className="input" value={form.job_title} onChange={set('job_title')} placeholder="Agronomist" />
           </Field>
           <Field label="Employee ID" hint={isNew
-            ? (idFormat?.auto ? `Leave it empty and they get the next one (${idFormat.next}), or type the company's own ID` : 'Optional: the company\'s own id, for example EMP-012')
+            ? (idFormat?.auto
+              ? (idFormat.uses_joining && !form.joining_date
+                ? 'Given automatically from the joining date (below). Or type one.'
+                : `Leave it empty and they get ${idFormat.next}, or type one`)
+              : 'Optional: the company\'s own id, for example EKO2104001')
             : detailsEditable ? `Unique: no two people share one${idFormat?.auto ? '. Everyone has one while IDs are given automatically' : ''}` : 'Set by someone above them on the Team page'}>
             <input className="input" maxLength={40} value={form.employee_code} onChange={set('employee_code')} disabled={!detailsEditable}
-              placeholder={isNew && idFormat?.auto ? `Automatic: ${idFormat.next}` : undefined} />
+              placeholder={isNew && idFormat?.auto ? (idFormat.uses_joining && !form.joining_date ? 'Automatic, from the joining date' : `Automatic: ${idFormat.next}`) : undefined} />
           </Field>
           {(canJoining || details?.joining_date) && (
             <Field label="Joining date" hint={canJoining ? 'Attendance, leave and payroll use it' : undefined}>
