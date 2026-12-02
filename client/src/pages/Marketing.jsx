@@ -86,7 +86,7 @@ function Overview({ goTo }) {
 function NewCampaign({ meta, onClose }) {
   const navigate = useNavigate();
   const toast = useToast();
-  const [form, setForm] = useState({ name: '', audience_id: '', template: '', create_task: true, deadline: '' });
+  const [form, setForm] = useState({ name: '', audience_id: '', format: 'DESIGNED', template: '', create_task: true, deadline: '' });
   const [templates, setTemplates] = useState(null);
   useEffect(() => { api.mkt.get('/templates').then(setTemplates).catch(() => setTemplates({ starters: [], saved: [] })); }, []);
   const all = templates ? [...templates.saved.map((t) => ({ ...t, ref: `t${t.id}` })), ...templates.starters.map((t) => ({ ...t, ref: `s${t.key}` }))] : [];
@@ -96,9 +96,11 @@ function NewCampaign({ meta, onClose }) {
       const { campaign } = await api.mkt.post('/campaigns', {
         name: form.name, audience_id: form.audience_id ? Number(form.audience_id) : null, create_task: form.create_task,
         deadline: form.deadline ? new Date(`${form.deadline}T18:00:00+05:30`).toISOString() : null,
-        ...(t ? {
-          design: t.design, subject: t.subject?.en || null, subject_hi: t.subject?.hi || null, preheader: t.preheader?.en || null, preheader_hi: t.preheader?.hi || null,
-        } : { design: { settings: { header: 'light', ground: 'sand' }, blocks: [] } }),
+        ...(form.format === 'PLAIN'
+          ? { format: 'PLAIN', plain_body: '', design: { settings: { header: 'light', ground: 'sand' }, blocks: [] } }
+          : t ? {
+            design: t.design, subject: t.subject?.en || null, subject_hi: t.subject?.hi || null, preheader: t.preheader?.en || null, preheader_hi: t.preheader?.hi || null,
+          } : { design: { settings: { header: 'light', ground: 'sand' }, blocks: [] } }),
       });
       navigate(`/marketing/campaigns/${campaign.id}`);
     } catch (err) { toast.error(err); }
@@ -112,11 +114,23 @@ function NewCampaign({ meta, onClose }) {
             <option value="">Choose later</option>{meta.audiences.map((a) => <option key={a.id} value={a.id}>{a.name} ({a.subscribed} subscribed)</option>)}
           </select>
         </Field>
-        <Field label="Start from">
-          <select className="select" value={form.template} onChange={(e) => setForm({ ...form, template: e.target.value })}>
-            <option value="">A blank email</option>{all.map((t) => <option key={t.ref} value={t.ref}>{t.name}</option>)}
-          </select>
-        </Field>
+        <div className="mkt-format" role="radiogroup" aria-label="Kind of email">
+          {[['DESIGNED', 'Designed email', 'Sections in the brand: banner, pictures, buttons'],
+            ['PLAIN', 'Normal email', 'Typed like a letter; good for sending documents as attachments']].map(([k, l, d]) => (
+            <label key={k} className="mkt-format-option">
+              <input type="radio" name="new-format" checked={form.format === k} onChange={() => setForm({ ...form, format: k })} />
+              <span><strong>{l}</strong><span className="small muted" style={{ display: 'block' }}>{d}</span></span>
+            </label>
+          ))}
+        </div>
+        {form.format === 'DESIGNED' && (
+          <Field label="Start from">
+            <select className="select" value={form.template} onChange={(e) => setForm({ ...form, template: e.target.value })}>
+              <option value="">A blank email</option>{all.map((t) => <option key={t.ref} value={t.ref}>{t.name}</option>)}
+            </select>
+          </Field>
+        )}
+        <div className="small muted">Any campaign can carry attachments: add them on its Content tab.</div>
         <Field label="Must go out by (optional)"><input className="input" type="date" value={form.deadline} onChange={(e) => setForm({ ...form, deadline: e.target.value })} /></Field>
         <label className="row small"><input type="checkbox" checked={form.create_task} onChange={(e) => setForm({ ...form, create_task: e.target.checked })} /> Make a TaskFlow task for preparing it, assigned to me</label>
       </div>
@@ -150,7 +164,7 @@ function Campaigns({ meta }) {
               <tbody>
                 {list.map((c) => (
                   <tr key={c.id}>
-                    <td><Link to={`/marketing/campaigns/${c.id}`} style={{ fontWeight: 600 }}>{c.name}</Link>{c.is_ab && <span className="badge" style={{ marginLeft: 6 }}>A/B</span>}<div className="small muted truncate" style={{ maxWidth: 320 }}>{c.subject}{c.owner_name ? ` · ${c.owner_name}` : ''}{c.task_ref ? ` · ${c.task_ref}` : ''}</div></td>
+                    <td><Link to={`/marketing/campaigns/${c.id}`} style={{ fontWeight: 600 }}>{c.name}</Link>{c.is_ab && <span className="badge" style={{ marginLeft: 6 }}>A/B</span>}{c.format === 'PLAIN' && <span className="badge" style={{ marginLeft: 6 }}>Normal email</span>}{c.attachment_count > 0 && <span className="badge" style={{ marginLeft: 6 }} title={`${c.attachment_count} attached file${c.attachment_count === 1 ? '' : 's'}`}><Icon name="paperclip" size={11} /> {c.attachment_count}<span className="sr-only"> attached file{c.attachment_count === 1 ? '' : 's'}</span></span>}<div className="small muted truncate" style={{ maxWidth: 320 }}>{c.subject}{c.owner_name ? ` · ${c.owner_name}` : ''}{c.task_ref ? ` · ${c.task_ref}` : ''}</div></td>
                     <td><CampaignBadge status={c.status} /></td>
                     <td className="small">{c.audience_name || 'All subscribed'}</td>
                     <td className="small">{c.started_at ? formatDate(c.started_at, { withTime: true }) : c.scheduled_at ? formatDate(c.scheduled_at, { withTime: true }) : c.deadline ? `Due ${formatDate(c.deadline)}` : '—'}</td>

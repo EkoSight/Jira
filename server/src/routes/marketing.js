@@ -37,6 +37,10 @@ import {
   listWorkflows, saveWorkflow, setWorkflowStatus, submitWorkflow, validateWorkflow,
 } from '../services/marketing/automations.js';
 import { brandFor, personFor, retryFailed, sendTest } from '../services/marketing/queue.js';
+import { renderPlainEmail } from '../lib/emailPlain.js';
+import {
+  ACCEPT, ATTACHMENT_TYPES, MAX_ATTACHMENTS, MAX_ATTACHMENT_BYTES, addAttachment, readAttachment, removeAttachment,
+} from '../services/marketing/attachments.js';
 import { recordEvent } from '../services/marketing/events.js';
 import { listFollowUps } from '../services/marketing/followups.js';
 import {
@@ -92,6 +96,10 @@ router.get('/meta', asyncHandler(async (req, res) => {
     providers: PROVIDER_LIST, provider: providerStatus(), ai: aiAvailable(), tracking_notes: TRACKING_NOTES,
     can: Object.fromEntries(['manage', 'send', 'approve', 'settings', 'export'].map((p) => [p, hasPermission(user, `marketing.${p}`)])),
     public_base: publicBase(),
+    attachments: {
+      max_files: MAX_ATTACHMENTS, max_bytes: MAX_ATTACHMENT_BYTES, accept: ACCEPT,
+      kinds: [...new Set(Object.values(ATTACHMENT_TYPES).map((t) => t.label))],
+    },
   });
 }));
 
@@ -444,18 +452,19 @@ async function sampleContact(contactId) {
   return { id: 0, email: 'sample@example.com', first_name: 'Ramesh', last_name: 'Kumar', organization: 'Kisan FPO', city: 'Indore', state: 'Madhya Pradesh', language: 'en', tags: [], custom: {} };
 }
 
-/** A design as one person would see it — links shown, not tracked. */
-async function preview({ design, subject = '', preheader = '', lang = 'en', contactId = null, festival = '' }) {
+/** A design, or a normal email's words (`plain`), as one person would see it — links shown, not tracked. */
+async function preview({ design, plain = null, subject = '', preheader = '', lang = 'en', contactId = null, festival = '' }) {
   const settings = await marketingSettings();
   const contact = await sampleContact(contactId);
   const person = contact.id ? await personFor(null, contact) : { ...contact, audience_ids: [], account_type: 'NONE' };
   const { date } = localParts(new Date(), settings.timezone);
   const data = { festival, campaign: '', today: date, year: date.slice(0, 4), unsubscribe_url: '#unsubscribe', preferences_url: '#preferences' };
-  const rendered = renderEmail(design, {
+  const options = {
     person: { ...person, language: lang }, lang, data, preheader, subject,
     footer: { company: settings.company, address: settings.postalAddress || '(postal address not set — Settings)', reason: { en: 'you are on our list.', hi: 'आप हमारी सूची में हैं।' } },
     brand: brandFor(settings),
-  });
+  };
+  const rendered = plain !== null ? renderPlainEmail(plain, options) : renderEmail(design, options);
   return { ...rendered, contact: { id: contact.id, email: contact.email, first_name: contact.first_name } };
 }
 
@@ -466,6 +475,15 @@ router.post('/preview', asyncHandler(async (req, res) => {
     lang: z.enum(['en', 'hi']).default('en'), contact_id: z.number().int().positive().nullable().optional(), festival: z.string().max(100).optional(),
   }).parse(req.body);
   res.json(await preview({ design: data.design, subject: data.subject, preheader: data.preheader, lang: data.lang, contactId: data.contact_id, festival: data.festival }));
+}));
+
+/** A normal email's words, unsaved, as one person would see them. */
+router.post('/plain-preview', asyncHandler(async (req, res) => {
+  const data = z.object({
+    body: z.string().max(50_000), subject: z.string().max(500).optional(), preheader: z.string().max(500).optional(),
+    lang: z.enum(['en', 'hi']).default('en'), contact_id: z.number().int().positive().nullable().optional(),
+  }).parse(req.body);
+  res.json(await preview({ plain: data.body, subject: data.subject, preheader: data.preheader, lang: data.lang, contactId: data.contact_id }));
 }));
 
 /** A test of any design — an automation step or an unsaved draft — to staff addresses. */
@@ -507,6 +525,9 @@ const campaignInput = z.object({
   from_email: z.string().max(320).nullable().optional(),
   reply_to: z.string().max(320).nullable().optional(),
   design: z.object({ blocks: z.array(z.any()).max(200) }).passthrough().optional(),
+  format: z.enum(['DESIGNED', 'PLAIN']).optional(),
+  plain_body: z.string().max(50_000).nullable().optional(),
+  plain_body_hi: z.string().max(50_000).nullable().optional(),
   owner_user_id: z.number().int().positive().nullable().optional(),
   task_id: z.number().int().positive().nullable().optional(),
   deadline: z.string().datetime({ offset: true }).nullable().optional(),
@@ -555,8 +576,9 @@ router.post('/campaigns/:id/preview', asyncHandler(async (req, res) => {
   const data = z.object({ lang: z.enum(['en', 'hi']).default('en'), contact_id: z.number().int().positive().nullable().optional(), variant: z.string().regex(/^[A-H]$/).nullable().optional() }).parse(req.body || {});
   const v = data.variant ? campaign.variants.find((x) => x.key === data.variant) : null;
   const subject = data.lang === 'hi' ? (v?.subject_hi || campaign.subject_hi || v?.subject || campaign.subject) : (v?.subject || campaign.subject);
+  const plain = campaign.format === 'PLAIN' ? ((data.lang === 'hi' && campaign.plain_body_hi) || campaign.plain_body || '') : null;
   const out = await preview({
-    design: v?.design || campaign.design, subject: subject || '', preheader: (data.lang === 'hi' ? campaign.preheader_hi : null) || v?.preheader || campaign.preheader || '',
+    design: v?.design || campaign.design, plain, subject: subject || '', preheader: (data.lang === 'hi' ? campaign.preheader_hi : null) || v?.preheader || campaign.preheader || '',
     lang: data.lang, contactId: data.contact_id,
   });
   res.json({ ...out, subject });
@@ -569,10 +591,38 @@ router.post('/campaigns/:id/test', manage, asyncHandler(async (req, res) => {
   res.json(await sendTest({
     content: {
       subject: v?.subject || campaign.subject, subject_hi: v?.subject_hi || campaign.subject_hi, preheader: v?.preheader || campaign.preheader,
-      preheader_hi: campaign.preheader_hi, design: v?.design || campaign.design, from_name: v?.from_name || null,
+      preheader_hi: campaign.preheader_hi, design: (campaign.format !== 'PLAIN' && v?.design) || campaign.design, from_name: v?.from_name || null,
+      format: campaign.format, plain_body: campaign.plain_body, plain_body_hi: campaign.plain_body_hi,
+      // the files as they are now go with the test, so it shows exactly what recipients would get
+      attachment_ids: campaign.attachments.map((a) => a.id),
     },
     emails: data.emails, campaignId: campaign.id, sampleContactId: data.contact_id || null, actor: req.currentUser,
   }));
+}));
+
+// files sent with the campaign: added one at a time as the raw file, removed, or downloaded to check
+const rawFile = (limit, tooLarge) => (req, res, next) => express.raw({ type: () => true, limit })(req, res, (err) => (
+  next(err?.type === 'entity.too.large' ? badRequest(tooLarge) : err)));
+router.post('/campaigns/:id/attachments', manage, rawFile(MAX_ATTACHMENT_BYTES + 1024, 'Attachments can be up to 5 MB together: make the file smaller, or put it on the website and link to it'), asyncHandler(async (req, res) => {
+  const attachment = await addAttachment(id(req.params.id), {
+    buffer: Buffer.isBuffer(req.body) ? req.body : null, filename: String(req.query.filename || '').slice(0, 300),
+  }, req.currentUser);
+  res.status(201).json({ attachment, campaign: await getCampaign(id(req.params.id)) });
+}));
+router.delete('/campaigns/:id/attachments/:attachmentId', manage, asyncHandler(async (req, res) => {
+  await removeAttachment(id(req.params.id), id(req.params.attachmentId));
+  res.json({ campaign: await getCampaign(id(req.params.id)) });
+}));
+router.get('/campaigns/:id/attachments/:attachmentId', asyncHandler(async (req, res) => {
+  const file = await readAttachment(id(req.params.id), id(req.params.attachmentId));
+  res.set({
+    'Content-Type': file.mime,
+    'Content-Disposition': `attachment; filename="${file.filename.replace(/[^\x20-\x7e]+/g, '_').replace(/"/g, '')}"; filename*=UTF-8''${encodeURIComponent(file.filename)}`,
+    'X-Content-Type-Options': 'nosniff',
+    'Content-Security-Policy': "default-src 'none'; sandbox",
+    'Cache-Control': 'private, no-store',
+  });
+  res.send(file.data);
 }));
 
 router.post('/campaigns/:id/submit', manage, asyncHandler(async (req, res) => res.json({ campaign: await submitForReview(id(req.params.id), req.currentUser) })));
@@ -837,7 +887,7 @@ router.get('/dev/outbox', settingsOnly, outboxOnly, asyncHandler(async (req, res
   const list = outbox().filter((m) => !/^(acct|rem)-/.test(String(m.reference || ''))).slice(-50).reverse();
   const { rows } = await query('SELECT id, token, kind FROM mkt_messages WHERE token = ANY($1::text[])', [list.map((m) => m.reference)]);
   const byToken = new Map(rows.map((r) => [r.token, r]));
-  res.json({ messages: list.map(({ raw, ...m }) => ({ ...m, size: raw.length, message_id: byToken.get(m.reference)?.id ?? null, kind: byToken.get(m.reference)?.kind ?? null })) });
+  res.json({ messages: list.map(({ raw, ...m }) => ({ ...m, size: m.size ?? raw?.length ?? 0, message_id: byToken.get(m.reference)?.id ?? null, kind: byToken.get(m.reference)?.kind ?? null })) });
 }));
 router.delete('/dev/outbox', settingsOnly, outboxOnly, (req, res) => { clearOutbox(); res.json({ ok: true }); });
 

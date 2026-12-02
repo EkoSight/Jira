@@ -16,6 +16,8 @@
 import { query, withTransaction } from '../../db/pool.js';
 import { badRequest } from '../../lib/errors.js';
 import { applyMerge, designLinks, renderEmail } from '../../lib/emailRender.js';
+import { plainLinks, renderPlainEmail } from '../../lib/emailPlain.js';
+import { attachmentsToSend } from './attachments.js';
 import { domainOf, isSuppressed, localParts, marketingSettings, newReplyCode, newToken, normalizeEmail, publicBase } from './core.js';
 import { SendError, activeProvider, providerName, providerStatus } from './providers.js';
 
@@ -24,10 +26,9 @@ export const MAX_ATTEMPTS = RETRY_MINUTES.length + 1;
 
 // ---------------------------------------------------------------- links
 
-/** Makes sure every link in a design has a tracking id. Returns Map(url → id). */
-export async function linkIds(client, { campaignId = null, workflowId = null }, design) {
+/** Makes sure every link in a design (or the given list) has a tracking id. Returns Map(url → id). */
+export async function linkIds(client, { campaignId = null, workflowId = null }, design, urls = designLinks(design)) {
   const runner = client || { query };
-  const urls = designLinks(design);
   const map = new Map();
   for (const url of urls) {
     const { rows } = await runner.query(
@@ -146,6 +147,7 @@ export async function contentFor(message, { campaign, workflow }) {
   let content = {
     subject: campaign.subject, subject_hi: campaign.subject_hi, preheader: campaign.preheader, preheader_hi: campaign.preheader_hi,
     design: campaign.design, from_name: null, tracking: true,
+    format: campaign.format || 'DESIGNED', plain_body: campaign.plain_body, plain_body_hi: campaign.plain_body_hi,
   };
   if (message.variant) {
     const { rows } = await query('SELECT * FROM mkt_campaign_variants WHERE campaign_id = $1 AND key = $2', [campaign.id, message.variant]);
@@ -156,7 +158,8 @@ export async function contentFor(message, { campaign, workflow }) {
         subject: v.subject || content.subject,
         subject_hi: v.subject_hi || content.subject_hi,
         preheader: v.preheader || content.preheader,
-        design: v.design || content.design,
+        // a normal email's versions differ in subject, preview text and sender name only
+        design: content.format === 'PLAIN' ? content.design : v.design || content.design,
         from_name: v.from_name || null,
       };
     }
@@ -190,12 +193,16 @@ export async function renderMessage(client, message, { campaign = null, workflow
   if (!content) throw new SendError('The content of this email no longer exists', { transient: false });
   const person = contact ? await personFor(client, contact) : { email: message.email, first_name: content.sample_first_name || null, tags: [], custom: {} };
   const wantsHindi = (person.language || 'en') === 'hi';
+  const plain = content.format === 'PLAIN';
   const lang = message.kind === 'CONFIRMATION'
     ? (message.test_payload?.language || 'en')
-    : wantsHindi && (content.subject_hi || hasHindi(content.design)) ? 'hi' : 'en';
+    : wantsHindi && (content.subject_hi || (plain ? content.plain_body_hi : hasHindi(content.design))) ? 'hi' : 'en';
+  const plainBody = plain ? ((lang === 'hi' && content.plain_body_hi) || content.plain_body || '') : null;
   const base = publicBase();
   const owner = campaign ? { campaignId: campaign.id } : workflow ? { workflowId: workflow.id } : null;
-  const links = owner && content.tracking !== false ? await linkIds(client, owner, content.design) : new Map();
+  const links = owner && content.tracking !== false
+    ? await linkIds(client, owner, content.design, plain ? plainLinks(plainBody) : undefined)
+    : new Map();
   const trackOpens = content.tracking !== false && (campaign ? campaign.track_opens : true) && message.kind !== 'CONFIRMATION';
   const trackClicks = content.tracking !== false && (campaign ? campaign.track_clicks : true) && message.kind !== 'CONFIRMATION';
   const today = localParts(new Date(), settings.timezone).date;
@@ -216,7 +223,7 @@ export async function renderMessage(client, message, { campaign = null, workflow
       ? { en: `you are on our ${audience.name} list${audience.purpose ? ` (${audience.purpose.toLowerCase()})` : ''}.`, hi: `आप हमारी ${audience.name} सूची में हैं।` }
       : { en: 'you subscribed to emails from us.', hi: 'आपने हमारे ईमेल की सदस्यता ली है।' };
 
-  const rendered = renderEmail(content.design, {
+  const options = {
     person, lang, data, preheader: preheader || '', subject: subjectTemplate || '',
     footer: { company: settings.company, address: settings.postalAddress, reason },
     brand: brandFor(settings),
@@ -224,7 +231,8 @@ export async function renderMessage(client, message, { campaign = null, workflow
       openPixel: trackOpens ? `${base}/o/${message.token}.gif` : null,
       href: (url) => (trackClicks && links.has(url) ? `${base}/c/${message.token}/${links.get(url)}` : url),
     },
-  });
+  };
+  const rendered = plain ? renderPlainEmail(plainBody, options) : renderEmail(content.design, options);
   const subject = applyMerge(subjectTemplate || '', { ...person, ...data }, { mode: 'text' })
     .replace(/[\r\n]+/g, ' ').trim() || '(no subject)';
   return { ...rendered, subject: message.kind === 'TEST' ? `[Test] ${subject}` : subject, lang, fromName: content.from_name || null, unsubscribeUrl };
@@ -284,6 +292,15 @@ async function sendOne(message, cache, settings, provider) {
   try {
     const rendered = await renderMessage({ query }, message, { campaign, workflow, audience, contact, settings, enrollment });
     const domain = domainOf(sender.from);
+    // a campaign's files go to every recipient; a test carries the files it was sent with
+    let attachments = [];
+    if (message.kind === 'CAMPAIGN' && campaign) {
+      const key = `files:${campaign.id}`;
+      if (!cache.has(key)) cache.set(key, await attachmentsToSend(campaign.id));
+      attachments = cache.get(key);
+    } else if (message.kind === 'TEST' && message.campaign_id && message.test_payload?.attachment_ids?.length) {
+      attachments = await attachmentsToSend(message.campaign_id, message.test_payload.attachment_ids);
+    }
     const result = await provider.send({
       from: sender.from,
       fromName: rendered.fromName || sender.fromName,
@@ -295,6 +312,7 @@ async function sendOne(message, cache, settings, provider) {
       text: rendered.text,
       reference: message.token,
       domain,
+      attachments,
       headers: message.kind === 'CONFIRMATION' || message.kind === 'TEST' ? {} : {
         'List-Unsubscribe': `<${rendered.unsubscribeUrl}/one-click>`,
         'List-Unsubscribe-Post': 'List-Unsubscribe=One-Click',

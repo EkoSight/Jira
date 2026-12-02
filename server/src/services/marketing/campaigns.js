@@ -17,14 +17,18 @@ import { badRequest, conflict, forbidden, notFound } from '../../lib/errors.js';
 import { hasPermission } from '../../lib/permissions.js';
 import { nextTaskRef } from '../../lib/taskRef.js';
 import { checkDesign } from '../../lib/emailRender.js';
+import { checkPlain } from '../../lib/emailPlain.js';
 import { notify, logActivity as logTaskActivity } from '../activity.js';
 import { instantAtLocal, localParts, marketingSettings, newReplyCode, newToken } from './core.js';
 import { compileRules } from './segments.js';
 import { providerStatus } from './providers.js';
 import { senderAllowed, senderFor } from './queue.js';
+import { MAX_ATTACHMENT_BYTES, copyAttachments, listAttachments } from './attachments.js';
 
 const CONTENT_FIELDS = ['subject', 'subject_hi', 'preheader', 'preheader_hi', 'from_name', 'from_email', 'reply_to', 'design',
   'audience_id', 'segment_id', 'topic_id', 'ab_test', 'track_opens', 'track_clicks'];
+// a normal email (format PLAIN) instead of a block design; part of what is approved
+const PLAIN_FIELDS = ['format', 'plain_body', 'plain_body_hi'];
 const OTHER_FIELDS = ['name', 'owner_user_id', 'task_id', 'deadline', 'follow_up', 'conversion_window_days', 'send_strategy'];
 const VARIANT_KEYS = ['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H'];
 
@@ -46,15 +50,26 @@ export async function getCampaign(id) {
   );
   if (!rows[0]) throw notFound('Campaign not found');
   const { rows: variants } = await query('SELECT * FROM mkt_campaign_variants WHERE campaign_id = $1 ORDER BY key', [id]);
-  return { ...rows[0], variants };
+  return { ...rows[0], variants, attachments: await listAttachments(id) };
 }
 
-/** A hash of everything the approver approves: content, sender and recipients. */
-export function fingerprint(campaign, variants = campaign.variants || []) {
+/**
+ * A hash of everything the approver approves: content, sender, recipients, and
+ * any attached files. A designed campaign without files hashes exactly as it
+ * did before normal emails and attachments existed, so approvals given then
+ * stay valid.
+ */
+export function fingerprint(campaign, variants = campaign.variants || [], attachments = campaign.attachments || []) {
   const essence = {
     ...Object.fromEntries(CONTENT_FIELDS.map((f) => [f, campaign[f] ?? null])),
     variants: variants.map((v) => ({ key: v.key, subject: v.subject, subject_hi: v.subject_hi, preheader: v.preheader, from_name: v.from_name, design: v.design })),
   };
+  if (campaign.format === 'PLAIN') {
+    essence.format = 'PLAIN';
+    essence.plain_body = campaign.plain_body ?? null;
+    essence.plain_body_hi = campaign.plain_body_hi ?? null;
+  }
+  if (attachments.length) essence.attachments = attachments.map((a) => ({ filename: a.filename, sha256: a.sha256 }));
   return crypto.createHash('sha256').update(JSON.stringify(essence)).digest('hex');
 }
 
@@ -62,7 +77,8 @@ export async function listCampaigns({ status = null, search = '', limit = 200 } 
   const { rows } = await query(
     `SELECT c.id, c.name, c.status, c.subject, c.audience_id, a.name AS audience_name, c.owner_user_id, o.full_name AS owner_name,
             c.scheduled_at, c.started_at, c.completed_at, c.deadline, c.recipient_count, c.ab_test IS NOT NULL AS is_ab,
-            c.send_strategy, c.created_at, c.updated_at, c.task_id, tk.ref AS task_ref,
+            c.send_strategy, c.created_at, c.updated_at, c.task_id, tk.ref AS task_ref, c.format,
+            (SELECT COUNT(*)::int FROM mkt_attachments f WHERE f.campaign_id = c.id) AS attachment_count,
             (SELECT COUNT(*)::int FROM mkt_messages m WHERE m.campaign_id = c.id AND m.kind = 'CAMPAIGN' AND m.sent_at IS NOT NULL) AS sent,
             (SELECT COUNT(*)::int FROM mkt_messages m WHERE m.campaign_id = c.id AND m.kind = 'CAMPAIGN' AND m.first_opened_at IS NOT NULL) AS opened,
             (SELECT COUNT(*)::int FROM mkt_messages m WHERE m.campaign_id = c.id AND m.kind = 'CAMPAIGN' AND m.first_clicked_at IS NOT NULL) AS clicked,
@@ -134,7 +150,8 @@ async function saveVariants(client, campaignId, variants) {
 export async function saveCampaign(id, input, actor) {
   return withTransaction(async (client) => {
     const values = {};
-    for (const f of [...CONTENT_FIELDS, ...OTHER_FIELDS]) if (input[f] !== undefined) values[f] = input[f];
+    for (const f of [...CONTENT_FIELDS, ...PLAIN_FIELDS, ...OTHER_FIELDS]) if (input[f] !== undefined) values[f] = input[f];
+    if (values.format !== undefined && !['DESIGNED', 'PLAIN'].includes(values.format)) throw badRequest('Choose a designed email or a normal email');
     if (values.ab_test !== undefined) values.ab_test = cleanAbTest(values.ab_test);
     if (values.send_strategy && !['NOW', 'SCHEDULED', 'OPTIMIZED'].includes(values.send_strategy)) throw badRequest('Unknown way of sending');
     if (values.design !== undefined && (!values.design || !Array.isArray(values.design.blocks))) throw badRequest('The email content is not a design');
@@ -165,7 +182,7 @@ export async function saveCampaign(id, input, actor) {
     const current = currentRows[0];
     if (!current) throw notFound('Campaign not found');
     const { rows: oldVariants } = await client.query('SELECT * FROM mkt_campaign_variants WHERE campaign_id = $1 ORDER BY key', [id]);
-    const touchesContent = CONTENT_FIELDS.some((f) => values[f] !== undefined) || input.variants !== undefined;
+    const touchesContent = [...CONTENT_FIELDS, ...PLAIN_FIELDS].some((f) => values[f] !== undefined) || input.variants !== undefined;
     if (touchesContent && ['SENDING', 'TESTING', 'SENT', 'CANCELLED', 'PAUSED'].includes(current.status)) {
       throw conflict('This campaign has started sending; its content and recipients can no longer change. Duplicate it to send a new version.');
     }
@@ -237,12 +254,19 @@ export async function reviewChecks(campaign) {
   const problems = [];
   const warnings = [];
   const { rows: fields } = await query('SELECT key FROM mkt_fields');
-  const languages = campaign.subject_hi || JSON.stringify(campaign.design).includes('"hi":"') ? ['en', 'hi'] : ['en'];
-  const design = checkDesign(campaign.design, { subject: campaign.subject, subjectHi: campaign.subject_hi, languages, customKeys: fields.map((f) => f.key) });
-  problems.push(...design.problems);
-  warnings.push(...design.warnings);
+  const plain = campaign.format === 'PLAIN';
+  const languages = campaign.subject_hi || (plain ? campaign.plain_body_hi : JSON.stringify(campaign.design).includes('"hi":"')) ? ['en', 'hi'] : ['en'];
+  const content = plain
+    ? checkPlain({ body: campaign.plain_body, bodyHi: campaign.plain_body_hi, subject: campaign.subject || '', subjectHi: campaign.subject_hi, languages, customKeys: fields.map((f) => f.key) })
+    : checkDesign(campaign.design, { subject: campaign.subject, subjectHi: campaign.subject_hi, languages, customKeys: fields.map((f) => f.key) });
+  problems.push(...content.problems);
+  warnings.push(...content.warnings);
+  const files = campaign.attachments || [];
+  const fileBytes = files.reduce((n, a) => n + Number(a.size || 0), 0);
+  if (fileBytes > MAX_ATTACHMENT_BYTES) problems.push('The attachments are larger than 5 MB together: remove one or make them smaller');
+  else if (fileBytes > 2 * 1024 * 1024) warnings.push(`The attachments add ${(fileBytes / (1024 * 1024)).toFixed(1)} MB to every email. Some mailboxes refuse large emails; a link to the file on your website is lighter.`);
   for (const v of campaign.variants || []) {
-    if (v.design) {
+    if (v.design && !plain) {
       const c = checkDesign(v.design, { subject: v.subject || campaign.subject, languages, customKeys: fields.map((f) => f.key) });
       problems.push(...c.problems.map((p) => `Version ${v.key}: ${p}`));
     }
@@ -384,7 +408,8 @@ export async function startCampaign(id) {
     const campaign = rows[0];
     if (!campaign || campaign.status !== 'SCHEDULED') return { started: false };
     const { rows: variants } = await client.query('SELECT * FROM mkt_campaign_variants WHERE campaign_id = $1 ORDER BY key', [id]);
-    if (fingerprint(campaign, variants) !== campaign.approved_fingerprint) {
+    const attachments = await listAttachments(id, client);
+    if (fingerprint(campaign, variants, attachments) !== campaign.approved_fingerprint) {
       await client.query(`UPDATE mkt_campaigns SET status = 'DRAFT', review_note = 'Changed after approval, so it was not sent' WHERE id = $1`, [id]);
       return { started: false, reason: 'changed' };
     }
@@ -545,7 +570,7 @@ export async function duplicateCampaign(id, actor) {
   const campaign = await getCampaign(id);
   const copy = {
     name: `Copy of ${campaign.name}`.slice(0, 200),
-    ...Object.fromEntries(CONTENT_FIELDS.map((f) => [f, campaign[f]])),
+    ...Object.fromEntries([...CONTENT_FIELDS, ...PLAIN_FIELDS].map((f) => [f, campaign[f]])),
     ab_test: campaign.ab_test ? { ...cleanAbTest(campaign.ab_test), winner: null, decided_at: null } : null,
     follow_up: campaign.follow_up,
     conversion_window_days: campaign.conversion_window_days,
@@ -553,7 +578,12 @@ export async function duplicateCampaign(id, actor) {
     owner_user_id: actor.id,
     variants: campaign.variants.map((v) => ({ subject: v.subject, subject_hi: v.subject_hi, preheader: v.preheader, from_name: v.from_name, design: v.design })),
   };
-  return saveCampaign(null, copy, actor);
+  const saved = await saveCampaign(null, copy, actor);
+  if (campaign.attachments.length) {
+    await copyAttachments({ query }, campaign.id, saved.id);
+    return getCampaign(saved.id);
+  }
+  return saved;
 }
 
 /** Campaigns, festivals and seasonal automations for a stretch of days. */

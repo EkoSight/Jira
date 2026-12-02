@@ -111,7 +111,7 @@ function Outbox() {
         <div className="table-wrap"><table className="data"><thead><tr><th>To</th><th>Subject</th><th>At</th><th /></tr></thead>
           <tbody>{list.map((m) => (
             <tr key={`${m.providerMessageId}`}>
-              <td>{m.to}</td><td className="small">{m.subject}</td><td className="small">{formatDate(m.at, { withTime: true })}</td>
+              <td>{m.to}</td><td className="small">{m.subject}{m.attachments?.length ? ` · ${m.attachments.length} file${m.attachments.length === 1 ? '' : 's'}` : ''}</td><td className="small">{formatDate(m.at, { withTime: true })}</td>
               <td><div className="row" style={{ gap: 4 }}>
                 <button type="button" className="btn btn-ghost btn-sm" onClick={() => setOpen(open === m.providerMessageId ? null : m.providerMessageId)}>View</button>
               </div></td>
@@ -123,6 +123,7 @@ function Outbox() {
         return m ? (
           <div className="stack-sm">
             <div className="small dim">Reference {m.reference} · {m.size} bytes</div>
+            {m.attachments?.length > 0 && <div className="small">Attached: {m.attachments.map((a) => `${a.filename} (${a.size} bytes)`).join(', ')}</div>}
             <iframe title="Outbox email" sandbox="" srcDoc={m.html} className="mkt-outbox-frame" />
             <div className="row wrap">
               {['DELIVERED', 'BOUNCE_HARD', 'BOUNCE_SOFT', 'COMPLAINT', 'REPLY'].map((type) => (

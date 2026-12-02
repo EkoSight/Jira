@@ -9,6 +9,8 @@ import { CampaignReport } from '../components/marketing/MarketingReports.jsx';
 import { TemplatePicker } from '../components/marketing/MarketingTemplates.jsx';
 import { formatDate, fromDateTimeLocal, toDateTimeLocal } from '../lib/format.js';
 import { withIds } from '../lib/marketing.js';
+import { plainLinks } from '../lib/plainEmail.js';
+import { CampaignAttachments, PlainEmailEditor } from '../components/marketing/PlainEmail.jsx';
 
 const EDITABLE = ['DRAFT', 'IN_REVIEW', 'APPROVED', 'SCHEDULED'];
 const STARTED = ['SENDING', 'TESTING', 'SENT', 'PAUSED', 'CANCELLED'];
@@ -40,7 +42,7 @@ function Checks({ checks }) {
   );
 }
 
-function VariantEditor({ variant, index, meta, onChange, onRemove, readOnly, baseDesign }) {
+function VariantEditor({ variant, index, meta, onChange, onRemove, readOnly, baseDesign, plain = false }) {
   const [editing, setEditing] = useState(false);
   return (
     <div className="mkt-subcard stack-sm">
@@ -54,11 +56,11 @@ function VariantEditor({ variant, index, meta, onChange, onRemove, readOnly, bas
         <Field label="Preview text"><input className="input" value={variant.preheader || ''} onChange={(e) => onChange({ ...variant, preheader: e.target.value })} disabled={readOnly} /></Field>
         <Field label="Sender name"><input className="input" value={variant.from_name || ''} placeholder="Same as the campaign" onChange={(e) => onChange({ ...variant, from_name: e.target.value })} disabled={readOnly} /></Field>
       </div>
-      <div className="row wrap">
+      {!plain && <div className="row wrap">
         <label className="row small"><input type="checkbox" checked={Boolean(variant.design)} disabled={readOnly}
           onChange={(e) => onChange({ ...variant, design: e.target.checked ? structuredClone(baseDesign) : null })} /> Different content in this version</label>
         {variant.design && <button type="button" className="btn btn-sm" onClick={() => setEditing(true)}><Icon name="edit" size={13} /> Edit this version’s content</button>}
-      </div>
+      </div>}
       {editing && (
         <Modal title={`Version ${VERSION_KEYS[index]} content`} size="mkt-wide" onClose={() => setEditing(false)}
           footer={<button type="button" className="btn btn-primary" onClick={() => setEditing(false)}>Done</button>}>
@@ -181,13 +183,16 @@ export default function MarketingCampaign() {
   };
 
   const designLinks = useMemo(() => {
+    if (draft.format === 'PLAIN') return [...new Set([...plainLinks(draft.plain_body), ...plainLinks(draft.plain_body_hi)])];
     const found = new Set();
     for (const b of draft.design?.blocks || []) {
       if (b.href) found.add(b.href);
       for (const m of JSON.stringify(b.text || '').matchAll(/\]\((https?:[^)\s"]+)\)/g)) found.add(m[1]);
     }
     return [...found].filter((u) => /^https?:/.test(u));
-  }, [draft.design]);
+  }, [draft.design, draft.format, draft.plain_body, draft.plain_body_hi]);
+
+  const filesChanged = (c) => { setCampaign(c); setDraft((d) => ({ ...c, design: d.design })); };
 
   if (error) return <EmptyState title="Campaign not found">{error.message}</EmptyState>;
   if (!campaign || !meta) return <Spinner label="Opening the campaign" />;
@@ -196,6 +201,7 @@ export default function MarketingCampaign() {
   const ab = draft.ab_test;
   const variants = draft.variants || [];
   const isSubmitter = campaign.submitted_by === user.id;
+  const plain = draft.format === 'PLAIN';
   const tabs = [
     ['setup', 'Setup'], ['content', 'Content'], ['ab', ab ? `A/B test (${variants.length})` : 'A/B test'], ['followups', 'Follow-ups'],
     ['review', STARTED.includes(campaign.status) ? 'Sending' : 'Review & send'], ...(STARTED.includes(campaign.status) || campaign.started_at ? [['report', 'Report']] : []),
@@ -287,12 +293,24 @@ export default function MarketingCampaign() {
       {tab === 'content' && (
         <div className="stack">
           <fieldset disabled={readOnly} className="card card-pad stack mkt-fieldset">
+            <div className="mkt-format" role="radiogroup" aria-label="Kind of email">
+              {[['DESIGNED', 'Designed email', 'Sections in the Soil Doctor brand: banner, pictures, buttons. For newsletters and offers.'],
+                ['PLAIN', 'Normal email', 'Words typed like a letter, with no banner. For circulars, price lists and documents sent as attachments.']].map(([k, l, d]) => (
+                <label key={k} className="mkt-format-option">
+                  <input type="radio" name="format" checked={(draft.format || 'DESIGNED') === k} onChange={() => set('format', k)} />
+                  <span><strong>{l}</strong><span className="small muted" style={{ display: 'block' }}>{d}</span></span>
+                </label>
+              ))}
+            </div>
+            {dirty.has('format') && <div className="small muted">The other kind’s content is kept: you can switch back. Only the kind chosen when it is sent goes out.</div>}
             <div className="row-between wrap">
-              <LangSwitch value={subjectLang} onChange={setSubjectLang} hasHindi={Boolean(draft.subject_hi)} />
-              <div className="row wrap">
-                {!readOnly && <button type="button" className="btn btn-sm" onClick={() => setPicking(true)}><Icon name="mail" size={13} /> Use a template</button>}
-                {can('marketing.manage') && <button type="button" className="btn btn-sm" onClick={saveAsTemplate}>Save as template</button>}
-              </div>
+              <LangSwitch value={subjectLang} onChange={setSubjectLang} hasHindi={Boolean(draft.subject_hi || (plain && draft.plain_body_hi))} />
+              {!plain && (
+                <div className="row wrap">
+                  {!readOnly && <button type="button" className="btn btn-sm" onClick={() => setPicking(true)}><Icon name="mail" size={13} /> Use a template</button>}
+                  {can('marketing.manage') && <button type="button" className="btn btn-sm" onClick={saveAsTemplate}>Save as template</button>}
+                </div>
+              )}
             </div>
             <div className="grid-2">
               <Field label={subjectLang === 'hi' ? 'Subject in Hindi' : 'Subject'} hint="Personalize with {{first_name|there}}">
@@ -300,7 +318,7 @@ export default function MarketingCampaign() {
                   <input className="input" dir="auto" aria-label={subjectLang === 'hi' ? 'Subject in Hindi' : 'Subject'} value={(subjectLang === 'hi' ? draft.subject_hi : draft.subject) || ''}
                     onChange={(e) => set(subjectLang === 'hi' ? 'subject_hi' : 'subject', e.target.value)} />
                   <AiAssist available={meta.ai} tasks={subjectLang === 'hi' ? ['translate_hi'] : ['subjects', 'translate_hi']}
-                    text={draft.subject || JSON.stringify((draft.design?.blocks || []).map((b) => b.text?.en || b.text).filter(Boolean)).slice(0, 2000)}
+                    text={draft.subject || (plain ? String(draft.plain_body || '').slice(0, 2000) : JSON.stringify((draft.design?.blocks || []).map((b) => b.text?.en || b.text).filter(Boolean)).slice(0, 2000))}
                     context={draft.name} language={subjectLang}
                     onPick={(s, task) => set(task === 'translate_hi' || subjectLang === 'hi' ? 'subject_hi' : 'subject', s)} />
                 </div>
@@ -315,8 +333,16 @@ export default function MarketingCampaign() {
               </Field>
             </div>
           </fieldset>
-          <EmailBuilder key={builderKey} design={draft.design} meta={meta} readOnly={readOnly} subject={draft.subject} preheader={draft.preheader}
-            aiContext={`${draft.name}. ${draft.subject || ''}`} onChange={(d) => set('design', d)} />
+          {plain ? (
+            <PlainEmailEditor body={draft.plain_body} bodyHi={draft.plain_body_hi} lang={subjectLang} meta={meta} readOnly={readOnly}
+              subject={draft.subject} subjectHi={draft.subject_hi} preheader={subjectLang === 'hi' ? (draft.preheader_hi || draft.preheader) : draft.preheader}
+              onChange={set} />
+          ) : (
+            <EmailBuilder key={builderKey} design={draft.design} meta={meta} readOnly={readOnly} subject={draft.subject} preheader={draft.preheader}
+              aiContext={`${draft.name}. ${draft.subject || ''}`} onChange={(d) => set('design', d)} />
+          )}
+          <CampaignAttachments campaign={campaign} readOnly={readOnly} limits={meta.attachments} onChanged={filesChanged}
+            beforeChange={async () => (dirty.size ? save() : true)} />
         </div>
       )}
 
@@ -328,7 +354,7 @@ export default function MarketingCampaign() {
               if (variants.length < 2) set('variants', [{ subject: draft.subject }, { subject: '' }]);
             } else set('ab_test', null);
           }} /> <strong>Test versions against each other first</strong></label>
-          <div className="small muted">A share of the audience gets each version; after the waiting time the version that did best goes to everyone else. Up to eight versions (multivariate): change the subject, preview text, sender name or the whole content.</div>
+          <div className="small muted">A share of the audience gets each version; after the waiting time the version that did best goes to everyone else. Up to eight versions (multivariate): change the subject, preview text, sender name{plain ? '. In a normal email the message and its attachments are the same in every version.' : ' or the whole content.'}</div>
           {ab && (
             <>
               <div className="grid-3">
@@ -346,7 +372,7 @@ export default function MarketingCampaign() {
               </div>
               {ab.metric === 'OPENS' && <div className="mkt-callout is-warning small">Opens are inflated by Apple Mail Privacy Protection; clicks are a more reliable measure.</div>}
               {variants.map((v, i) => (
-                <VariantEditor key={i} variant={v} index={i} meta={meta} readOnly={readOnly} baseDesign={cleanDesign(draft.design)}
+                <VariantEditor key={i} variant={v} index={i} meta={meta} readOnly={readOnly} baseDesign={cleanDesign(draft.design)} plain={plain}
                   onChange={(nv) => set('variants', variants.map((x, j) => (j === i ? nv : x)))}
                   onRemove={() => set('variants', variants.filter((_, j) => j !== i))} />
               ))}
@@ -404,7 +430,7 @@ export default function MarketingCampaign() {
           {can('marketing.manage') && campaign.status !== 'CANCELLED' && (
             <div className="card card-pad stack-sm">
               <h3>Send a test</h3>
-              <div className="small muted">Goes only to the addresses you give, marked [Test], and is not counted in the results. Its unsubscribe link changes nothing.</div>
+              <div className="small muted">Goes only to the addresses you give, marked [Test], and is not counted in the results. Its unsubscribe link changes nothing.{campaign.attachments?.length ? ` It carries the ${campaign.attachments.length} attached file${campaign.attachments.length === 1 ? '' : 's'}.` : ''}</div>
               <div className="grid-3">
                 <Field label="To (comma-separated)"><input className="input" value={testTo} onChange={(e) => setTestTo(e.target.value)} /></Field>
                 <Field label="Personalize as contact id (optional)"><input className="input" value={testContact} onChange={(e) => setTestContact(e.target.value.replace(/\D/g, ''))} /></Field>

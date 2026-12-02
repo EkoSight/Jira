@@ -619,9 +619,14 @@ permission. See `docs/EMAIL_MARKETING.md` for how the module works.
 | POST | `/marketing/design-check` | view — `{ design, subject?, subject_hi?, languages? }` → `{ problems, warnings }`, the brand and sending checks |
 | GET, POST | `/marketing/assets` | view / manage — POST body is the image (`image/*`, ≤2 MB, `?filename`) |
 | POST | `/marketing/preview` | view — `{ design, subject, preheader, lang, contact_id }` → `{ html, text }` |
+| POST | `/marketing/plain-preview` | view — a normal email's words, unsaved: `{ body, subject, preheader, lang, contact_id }` → `{ html, text }` |
 | POST | `/marketing/test` | manage — a test of any design to ≤10 addresses |
 | GET, POST | `/marketing/campaigns` | view / manage |
 | GET, PATCH | `/marketing/campaigns/:id` | view / manage — content can't change once sending; a change after review returns it to draft |
+| | | Campaign fields include `format` (`DESIGNED` \| `PLAIN`), `plain_body`, `plain_body_hi`; the campaign returns `attachments` (`id, filename, mime, size, sha256`) |
+| POST | `/marketing/campaigns/:id/attachments?filename=` | manage — the body is the file itself (≤5 files, 5 MB together; PDF, Word, Excel, .pptx, CSV, text, JPG/PNG/GIF, checked from its content). → `{ attachment, campaign }`. Returns an approved or waiting campaign to draft; 409 once sending started |
+| DELETE | `/marketing/campaigns/:id/attachments/:attachmentId` | manage — → `{ campaign }`; returns it to draft as above; 409 once sending started |
+| GET | `/marketing/campaigns/:id/attachments/:attachmentId` | view — the file, as a download |
 | GET | `/marketing/campaigns/:id/checks` | view — problems, warnings, recipients now, sender |
 | POST | `/marketing/campaigns/:id/preview`, `/test` | view / manage |
 | POST | `/marketing/campaigns/:id/submit` | manage |
