@@ -11,7 +11,7 @@ import { useAuth, useToast } from '../state/AppState.jsx';
 import { Badge, Field, Modal, Spinner, Who } from './ui.jsx';
 import { BirthdayFields } from './Celebrations.jsx';
 import { birthdayBody, birthdayWords } from '../lib/birthdays.js';
-import { monthWords, patternWords, usesJoining } from '../lib/employeeIds.js';
+import { monthWords, patternWords, usesDept, usesJoining } from '../lib/employeeIds.js';
 
 const roleLabel = (role) => ({ super_admin: 'Super admin', admin: 'Admin', manager: 'Manager', member: 'Member', viewer: 'Viewer' }[role] || role);
 
@@ -88,7 +88,7 @@ function IdFormatDialog({ format, onClose, onDone }) {
   const known = format.choices.some((c) => c.template === template);
   useEffect(() => {
     const t = setTimeout(() => {
-      api.get('/users/employee-codes/format', { template, joining: format.next_for })
+      api.get('/users/employee-codes/format', { template, joining: format.next_for, department_id: format.next_department?.id })
         .then((r) => setPreview({ next: r.format.next, error: null }))
         .catch((err) => setPreview({ next: null, error: err.message }));
     }, 250);
@@ -119,22 +119,22 @@ function IdFormatDialog({ format, onClose, onDone }) {
             </label>
           ))}
           <label className="row small" style={{ gap: 6 }}>
-            <input type="radio" name="id-pattern" checked={!known} onChange={() => setTemplate(known ? 'EKO{YY}{MM}-{NN}' : template)} />
+            <input type="radio" name="id-pattern" checked={!known} onChange={() => setTemplate(known ? 'EKO{DEPT}{YY}{MM}-{NN}' : template)} />
             <span>Your own pattern</span>
           </label>
         </fieldset>
         {!known && (
-          <Field label="Pattern to use" hint="{YYYY} or {YY} for the year of joining, {MM} for the month, {NNN} for the number (one N per digit). Letters, digits and . _ / - around them.">
+          <Field label="Pattern to use" hint="{DEPT} for the department's code, {YYYY} or {YY} for the year of joining, {MM} for the month, {NNN} for the number (one N per digit). Letters, digits and . _ / - around them.">
             <input className="input" maxLength={30} value={template} onChange={(e) => setTemplate(e.target.value)} />
           </Field>
         )}
         <div className="small" aria-live="polite">
           {preview.next
-            ? <>{patternWords(template)}. Someone joining in {monthWords(format.next_for)} gets <strong>{preview.next}</strong>.</>
+            ? <>{patternWords(template)}. Someone joining {usesDept(template) && format.next_department ? `${format.next_department.name} ` : ''}in {monthWords(format.next_for)} gets <strong>{preview.next}</strong>.</>
             : <span className="field-error">{preview.error || 'That pattern cannot make an ID.'}</span>}
         </div>
         <div className="small muted">
-          {usesJoining(template) ? 'People get their ID once their joining date is saved. ' : ''}
+          {usesJoining(template) || usesDept(template) ? `People get their ID once their ${[usesJoining(template) && 'joining date', usesDept(template) && 'department'].filter(Boolean).join(' and ')} ${usesJoining(template) && usesDept(template) ? 'are' : 'is'} saved. Moving department later keeps the ID. ` : ''}
           IDs already given do not change when the pattern does: use <strong>Renumber existing IDs…</strong> on Employee details for that, with a preview first.
         </div>
       </div>
@@ -142,41 +142,57 @@ function IdFormatDialog({ format, onClose, onDone }) {
   );
 }
 
-/** Brings existing IDs into the pattern: the changes first, applied only when confirmed. */
+/** Brings existing IDs into the pattern: the changes first (each can be unticked), applied only when confirmed. */
 function RenumberDialog({ format, onClose, onDone }) {
   const toast = useToast();
   const [plan, setPlan] = useState(null);
+  const [ticked, setTicked] = useState(null);
   const [busy, setBusy] = useState(false);
-  useEffect(() => { api.post('/users/employee-codes/renumber', {}).then(setPlan).catch((err) => { toast.error(err); onClose(); }); }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  // the new numbers are worked out again for the people ticked, so what is shown is what is applied
+  useEffect(() => {
+    api.post('/users/employee-codes/renumber', ticked ? { ids: [...ticked] } : {})
+      .then((r) => { setPlan(r); if (!ticked) setTicked(new Set(r.candidates.map((c) => c.id))); })
+      .catch((err) => { toast.error(err); onClose(); });
+  }, [ticked]); // eslint-disable-line react-hooks/exhaustive-deps
   const apply = async () => {
     setBusy(true);
     try {
-      const r = await api.post('/users/employee-codes/renumber', { apply: true });
+      const r = await api.post('/users/employee-codes/renumber', { apply: true, ids: [...ticked] });
       toast.success(`${r.applied} employee ID${r.applied === 1 ? '' : 's'} renumbered`);
       onDone();
     } catch (err) { toast.error(err); } finally { setBusy(false); }
   };
-  const n = plan?.changes.length || 0;
+  const toChange = new Map((plan?.changes || []).map((c) => [c.id, c.to]));
+  const n = toChange.size;
+  const toggle = (id) => setTicked((cur) => { const next = new Set(cur); if (next.has(id)) next.delete(id); else next.add(id); return next; });
   return (
     <Modal title="Renumber existing IDs" onClose={onClose} size="lg"
       footer={<>
         <button type="button" className="btn" onClick={onClose}>Cancel</button>
         <button type="button" className="btn btn-primary" disabled={busy || !n} onClick={apply}>{busy ? 'Renumbering…' : `Renumber ${n} ID${n === 1 ? '' : 's'}`}</button>
       </>}>
-      {!plan ? <Spinner label="Working out the new IDs" /> : (
+      {!plan || !ticked ? <Spinner label="Working out the new IDs" /> : (
         <div className="stack-sm">
           <div className="small">
             Brings existing IDs into the pattern <code>{format.template}</code> ({patternWords(format.template)}), in joining-date order.
-            {' '}{plan.unchanged} ID{plan.unchanged === 1 ? '' : 's'} already fit and stay as they are. Nothing changes until you press Renumber; every change is kept in the audit trail with the old ID.
+            {' '}{plan.unchanged} ID{plan.unchanged === 1 ? '' : 's'} already fit and stay as they are. Untick anyone who should keep their ID (for example after moving department).
+            {' '}Nothing changes until you press Renumber; every change is kept in the audit trail with the old ID.
           </div>
-          {plan.waiting.length > 0 && <div className="callout is-warning small">{plan.waiting.length} {plan.waiting.length === 1 ? 'person needs' : 'people need'} a joining date before an ID in the pattern can be given; until then nothing changes for them: {plan.waiting.map((w) => w.full_name).join(', ')}.</div>}
-          {n === 0 ? <div className="small muted">Every ID already fits the pattern.</div> : (
+          {plan.waiting.length > 0 && <div className="callout is-warning small">{plan.waiting.length} {plan.waiting.length === 1 ? 'person needs' : 'people need'} a joining date or a department before an ID in the pattern can be given; until then nothing changes for them: {plan.waiting.map((w) => `${w.full_name} (${w.needs})`).join(', ')}.</div>}
+          {plan.candidates.length === 0 ? <div className="small muted">Every ID already fits the pattern.</div> : (
             <div className="table-wrap">
-              <table className="data small">
-                <thead><tr><th>Person</th><th>Joined</th><th>Now</th><th>New</th></tr></thead>
+              <table className="data small renumber-table">
+                <thead><tr><th scope="col"><span className="sr-only">Change</span></th><th>Person</th><th>Department</th><th>Joined</th><th>Now</th><th>New</th></tr></thead>
                 <tbody>
-                  {plan.changes.map((c) => (
-                    <tr key={c.id}><td><Who id={c.id} name={c.full_name} size={18} /></td><td className="tnum">{c.joining_date || '—'}</td><td>{c.from || <span className="muted">none</span>}</td><td><strong>{c.to}</strong></td></tr>
+                  {plan.candidates.map((c) => (
+                    <tr key={c.id}>
+                      <td><input type="checkbox" aria-label={`Renumber ${c.full_name}`} checked={ticked.has(c.id)} onChange={() => toggle(c.id)} /></td>
+                      <td><Who id={c.id} name={c.full_name} size={18} /></td>
+                      <td>{c.department || '—'}</td>
+                      <td className="tnum">{c.joining_date || '—'}</td>
+                      <td>{c.from || <span className="muted">none</span>}</td>
+                      <td>{toChange.has(c.id) ? <strong>{toChange.get(c.id)}</strong> : <span className="muted">keeps {c.from || 'none'}</span>}</td>
+                    </tr>
                   ))}
                 </tbody>
               </table>
@@ -266,7 +282,7 @@ export default function EmployeeDetails() {
         <div className="row wrap small id-format" style={{ gap: 8, alignItems: 'center' }}>
           <Badge tone={format.auto ? 'good' : 'neutral'}>{format.auto ? 'Automatic IDs' : 'IDs typed by hand'}</Badge>
           <span>{format.auto
-            ? <>Every employee gets an ID automatically: <code>{format.template}</code>, {patternWords(format.template)}. Someone joining in {monthWords(format.next_for)} gets <strong>{format.next}</strong>.</>
+            ? <>Every employee gets an ID automatically: <code>{format.template}</code>, {patternWords(format.template)}. Someone joining {format.uses_department && format.next_department ? `${format.next_department.name} ` : ''}in {monthWords(format.next_for)} gets <strong>{format.next}</strong>.</>
             : <>New people get an ID only when one is typed.</>}</span>
           {can('settings.manage') && <button type="button" className="btn btn-sm btn-ghost" onClick={() => setFormatting(true)}>Change format…</button>}
           {can('settings.manage') && format.not_in_pattern > 0 && <button type="button" className="btn btn-sm btn-ghost" onClick={() => setRenumbering(true)}>Renumber existing IDs… ({format.not_in_pattern})</button>}
@@ -278,10 +294,15 @@ export default function EmployeeDetails() {
           {can('user.edit') && <button type="button" className="btn btn-sm btn-primary" disabled={giving} onClick={giveNow}>{giving ? 'Giving IDs…' : 'Give them IDs now'}</button>}
         </div>
       )}
-      {format?.auto && format.waiting > 0 && (
+      {format?.auto && format.waiting_joining > 0 && (
         <div className="callout is-quiet small">
-          {format.waiting} {format.waiting === 1 ? 'person is' : 'people are'} waiting for a joining date before getting an ID{canJoining ? ': add it in the Joining date column, and the ID follows at once' : '; whoever sets the attendance policy adds it'}.
+          {format.waiting_joining} {format.waiting_joining === 1 ? 'person is' : 'people are'} waiting for a joining date before getting an ID{canJoining ? ': add it in the Joining date column, and the ID follows at once' : '; whoever sets the attendance policy adds it'}.
           {canJoining && counts.joining > 0 && missing !== 'joining' && <> <button type="button" className="btn btn-sm btn-ghost" onClick={() => setMissing('joining')}>Show them</button></>}
+        </div>
+      )}
+      {format?.auto && format.waiting_department > 0 && (
+        <div className="callout is-quiet small">
+          {format.waiting_department} {format.waiting_department === 1 ? 'person is' : 'people are'} waiting for a department before getting an ID: choose it with Edit on the People tab, and the ID follows at once.
         </div>
       )}
       <div className="small muted">

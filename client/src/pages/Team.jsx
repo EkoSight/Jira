@@ -29,6 +29,12 @@ export const canManageAccount = (viewer, target) => viewer?.role === 'super_admi
 const isAdmin = (u) => u?.role === 'admin' || u?.role === 'super_admin';
 const roleLabel = (role) => ({ super_admin: 'Super admin', admin: 'Admin', manager: 'Manager', member: 'Member', viewer: 'Viewer' }[role] || role);
 
+/** What a new person still needs before their automatic employee ID can be shown: "joining date", "department", or null. */
+const idNeedsHere = (fmt, form) => {
+  const missing = [fmt?.uses_department && !form.department_id && 'department', fmt?.uses_joining && !form.joining_date && 'joining date'].filter(Boolean);
+  return missing.length ? missing.join(' and ') : null;
+};
+
 function MemberDialog({ member, onClose, onSaved }) {
   const { can, user } = useAuth();
   const { departments } = useRefData();
@@ -65,10 +71,10 @@ function MemberDialog({ member, onClose, onSaved }) {
   useEffect(() => {
     if (!isNew) return undefined;
     const t = setTimeout(() => {
-      api.get('/users/employee-codes/format', form.joining_date ? { joining: form.joining_date } : {}).then((r) => setIdFormat(r.format)).catch(() => {});
+      api.get('/users/employee-codes/format', { joining: form.joining_date || undefined, department_id: form.department_id || undefined }).then((r) => setIdFormat(r.format)).catch(() => {});
     }, 200);
     return () => clearTimeout(t);
-  }, [isNew, form.joining_date]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [isNew, form.joining_date, form.department_id]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { if (!isNew) api.get('/users/employee-codes/format').then((r) => setIdFormat(r.format)).catch(() => {}); }, [isNew]);
   const canJoining = can('attendance.policy');
   useEffect(() => {
@@ -218,13 +224,13 @@ function MemberDialog({ member, onClose, onSaved }) {
           </Field>
           <Field label="Employee ID" hint={isNew
             ? (idFormat?.auto
-              ? (idFormat.uses_joining && !form.joining_date
-                ? 'Given automatically from the joining date (below). Or type one.'
+              ? (idNeedsHere(idFormat, form)
+                ? `Given automatically once the ${idNeedsHere(idFormat, form)} ${idNeedsHere(idFormat, form).includes(' and ') ? 'are' : 'is'} chosen. Or type one.`
                 : `Leave it empty and they get ${idFormat.next}, or type one`)
               : 'Optional: the company\'s own id, for example EKO2104001')
             : detailsEditable ? `Unique: no two people share one${idFormat?.auto ? '. Everyone has one while IDs are given automatically' : ''}` : 'Set by someone above them on the Team page'}>
             <input className="input" maxLength={40} value={form.employee_code} onChange={set('employee_code')} disabled={!detailsEditable}
-              placeholder={isNew && idFormat?.auto ? (idFormat.uses_joining && !form.joining_date ? 'Automatic, from the joining date' : `Automatic: ${idFormat.next}`) : undefined} />
+              placeholder={isNew && idFormat?.auto ? (idNeedsHere(idFormat, form) ? `Automatic, once the ${idNeedsHere(idFormat, form)} ${idNeedsHere(idFormat, form).includes(' and ') ? 'are' : 'is'} set` : `Automatic: ${idFormat.next}`) : undefined} />
           </Field>
           {(canJoining || details?.joining_date) && (
             <Field label="Joining date" hint={canJoining ? 'Attendance, leave and payroll use it' : undefined}>

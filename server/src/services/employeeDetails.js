@@ -13,11 +13,11 @@
  *
  * Employee ids are given automatically (Settings: employeeIds.auto, on by
  * default): a new person gets the next one when they are added (or when
- * their joining date is saved), and anyone active without one gets one on
- * the next pass of the reminder worker or when the server starts, in
- * joining-date order. The pattern is the owner's, EKO + year and month of
- * joining in short + a number within the month (EKO2104001), unless an
- * administrator chooses another. Existing ids change only through
+ * their joining date or department is saved), and anyone active without one
+ * gets one on the next pass of the reminder worker or when the server starts,
+ * in joining-date order. The pattern is the owner's, EKO + department + year
+ * and month of joining in short + a number within that department and month
+ * (EKOOPS2104001), unless an administrator chooses another. Existing ids change only through
  * "Renumber", previewed and confirmed. Ids are issued under a database lock,
  * so two at once never get the same one.
  */
@@ -69,20 +69,22 @@ export function cleanBirthday({ month, day, year } = {}, { thisYear = new Date()
 // ---------------------------------------------------------------- automatic employee ids
 
 /**
- * The owner's format: EKO, the year and month of joining in short (21 and 04
- * for April 2021), and a number counting up within that month: EKO2104001,
- * EKO2104002, then EKO2105001 for May. A pattern can be chosen instead:
- * {YYYY} or {YY} for the year of joining, {MM} for the month, and {NNN} for
- * the number (as many N as digits).
+ * The owner's format: EKO, the department's code, the year and month of
+ * joining in short (21 and 04 for April 2021), and a number counting up within
+ * that department and month: EKOOPS2104001, EKOOPS2104002, EKOSAL2104001.
+ * A pattern can be chosen instead: {DEPT} for the department's code, {YYYY}
+ * or {YY} for the year of joining, {MM} for the month, and {NNN} for the
+ * number (as many N as digits).
  */
-export const DEFAULT_TEMPLATE = 'EKO{YY}{MM}{NNN}';
+export const DEFAULT_TEMPLATE = 'EKO{DEPT}{YY}{MM}{NNN}';
 export const TEMPLATE_CHOICES = [
-  { template: 'EKO{YY}{MM}{NNN}', label: 'EKO, year and month of joining (short), number' },
-  { template: 'EKO{YYYY}{MM}{NNN}', label: 'EKO, full year and month of joining, number' },
-  { template: 'EKO-{YY}{MM}-{NNN}', label: 'The same with dashes' },
+  { template: 'EKO{DEPT}{YY}{MM}{NNN}', label: 'EKO, department, year and month of joining (short), number' },
+  { template: 'EKO-{DEPT}-{YY}{MM}-{NNN}', label: 'The same with dashes' },
+  { template: 'EKO{YY}{MM}{NNN}', label: 'EKO, year and month of joining (short), number: no department' },
+  { template: 'EKO{DEPT}{YYYY}{MM}{NNN}', label: 'EKO, department, full year and month of joining, number' },
   { template: 'EKO-{NNN}', label: 'EKO and one running number' },
 ];
-const TOKEN = /\{(YYYY|YY|MM|N{1,8})\}/g;
+const TOKEN = /\{(DEPT|YYYY|YY|MM|N{1,8})\}/g;
 const escapeRe = (v) => String(v).replace(/[.*+?^${}()|[\]\\/-]/g, '\\$&');
 
 /** A pattern as stored. Throws with words when it could not make valid ids. */
@@ -91,18 +93,30 @@ export function cleanTemplate(value) {
   if (!t) throw badRequest('Write the pattern, for example EKO{YY}{MM}{NNN}');
   if (t.length > 30) throw badRequest('The pattern is at most 30 characters');
   if ((t.match(/\{N{1,8}\}/g) || []).length !== 1) throw badRequest('The pattern needs exactly one number that counts up, such as {NNN} (one N for each digit)');
-  if (/[{}]/.test(t.replace(TOKEN, ''))) throw badRequest('Only {YYYY}, {YY}, {MM} and {NNN} can go in braces');
+  if (/[{}]/.test(t.replace(TOKEN, ''))) throw badRequest('Only {DEPT}, {YYYY}, {YY}, {MM} and {NNN} can go in braces');
   if (!CODE_RE.test(t.replace(TOKEN, '0'))) throw badRequest('Apart from the parts in braces, use letters, digits, spaces and . _ / -, starting with a letter or digit');
   return t;
 }
 
-/** Whether ids in this pattern need the joining date. */
+/** Whether ids in this pattern need the joining date, or the department. */
 export const usesJoining = (template) => /\{(YYYY|YY|MM)\}/.test(template);
+export const usesDept = (template) => /\{DEPT\}/.test(template);
 
-/** The fixed text before and after the number, for someone joining on this date (YYYY-MM-DD). */
-export function idParts(template, joining) {
+/** A department's code as it goes in an id: its key, in capitals, letters and digits only. */
+export const deptCode = (key) => String(key || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+
+/** What a person still needs before an id in this pattern can be given, or null. */
+export function idNeeds(template, { joining_date: joining, dept_key: dept } = {}) {
+  if (usesJoining(template) && !joining) return 'a joining date';
+  if (usesDept(template) && !deptCode(dept)) return 'a department';
+  return null;
+}
+
+/** The fixed text before and after the number, for someone joining on this date (YYYY-MM-DD) in this department. */
+export function idParts(template, joining, dept = '') {
   const [y = '', m = ''] = String(joining || '').split('-');
-  const fill = (text) => text.replace(/\{YYYY\}/g, y).replace(/\{YY\}/g, y.slice(2)).replace(/\{MM\}/g, m);
+  const d = deptCode(dept);
+  const fill = (text) => text.replace(/\{DEPT\}/g, d).replace(/\{YYYY\}/g, y).replace(/\{YY\}/g, y.slice(2)).replace(/\{MM\}/g, m);
   const [, before, n, after] = template.match(/^(.*?)\{(N{1,8})\}(.*)$/);
   return { before: fill(before), digits: n.length, after: fill(after) };
 }
@@ -153,28 +167,39 @@ async function idSettings() {
 
 /**
  * How ids are given and what comes next: { auto, template, choices, uses_joining,
- * next (for someone joining on `joining`, or this month), missing, waiting
- * (without an id because their joining date is missing), not_in_pattern }.
+ * uses_department, next (for someone joining on `joining`, or this month, in
+ * `departmentId`, or the first department), next_for, next_department,
+ * missing, waiting (without an id because a joining date or department is
+ * missing), waiting_joining, waiting_department, not_in_pattern }.
  * `preview` shows a pattern not saved yet.
  */
-export async function employeeIdFormat(runner = { query }, { preview = null, joining = null } = {}) {
+export async function employeeIdFormat(runner = { query }, { preview = null, joining = null, departmentId = null } = {}) {
   const s = await idSettings();
   const template = preview ? cleanTemplate(preview) : s.template;
   const codes = await allCodes(runner);
   const on = /^\d{4}-\d{2}-\d{2}$/.test(String(joining || '')) ? joining : todayIst();
-  const { rows } = await runner.query(
-    `SELECT u.employee_code, to_char(p.joining_date, 'YYYY-MM-DD') AS joining_date
-       FROM users u LEFT JOIN employee_work_profiles p ON p.user_id = u.id WHERE u.is_active`,
+  const { rows: [dept] } = await runner.query(
+    `SELECT id, key, name FROM departments WHERE ($1::int IS NULL OR id = $1) ORDER BY (id = $1) DESC NULLS LAST, position, id LIMIT 1`,
+    [Number(departmentId) || null],
   );
-  const needs = usesJoining(template);
+  const { rows } = await runner.query(
+    `SELECT u.employee_code, to_char(p.joining_date, 'YYYY-MM-DD') AS joining_date, d.key AS dept_key
+       FROM users u LEFT JOIN employee_work_profiles p ON p.user_id = u.id LEFT JOIN departments d ON d.id = u.department_id
+      WHERE u.is_active`,
+  );
   const missing = rows.filter((r) => !r.employee_code);
+  const needs = missing.map((r) => idNeeds(template, r)).filter(Boolean);
+  const parts = idParts(template, on, dept?.key);
   return {
-    auto: s.auto, template, chosen: s.chosen, choices: TEMPLATE_CHOICES, uses_joining: needs,
-    next: formatCode(idParts(template, on), nextNumber(codes, idParts(template, on).before, s.start, idParts(template, on).after)),
-    next_for: on,
+    auto: s.auto, template, chosen: s.chosen, choices: TEMPLATE_CHOICES,
+    uses_joining: usesJoining(template), uses_department: usesDept(template),
+    next: formatCode(parts, nextNumber(codes, parts.before, s.start, parts.after)),
+    next_for: on, next_department: dept ? { id: dept.id, key: deptCode(dept.key), name: dept.name } : null,
     missing: missing.length,
-    waiting: needs ? missing.filter((r) => !r.joining_date).length : 0,
-    not_in_pattern: rows.filter((r) => r.employee_code && (!needs || r.joining_date) && !fits(r.employee_code, idParts(template, r.joining_date))).length,
+    waiting: needs.length,
+    waiting_joining: needs.filter((n) => n === 'a joining date').length,
+    waiting_department: needs.filter((n) => n === 'a department').length,
+    not_in_pattern: rows.filter((r) => r.employee_code && !idNeeds(template, r) && !fits(r.employee_code, idParts(template, r.joining_date, r.dept_key))).length,
   };
 }
 
@@ -191,8 +216,8 @@ export async function assignMissingEmployeeCodes({ actorId = null, source = 'aut
     const s = await idSettings();
     if (!s.auto) return { assigned: [], waiting: [] };
     const { rows } = await client.query(
-      `SELECT u.id, u.full_name, to_char(p.joining_date, 'YYYY-MM-DD') AS joining_date
-         FROM users u LEFT JOIN employee_work_profiles p ON p.user_id = u.id
+      `SELECT u.id, u.full_name, to_char(p.joining_date, 'YYYY-MM-DD') AS joining_date, d.key AS dept_key
+         FROM users u LEFT JOIN employee_work_profiles p ON p.user_id = u.id LEFT JOIN departments d ON d.id = u.department_id
         WHERE u.is_active AND (u.employee_code IS NULL OR u.employee_code = '')
           AND ($1::int[] IS NULL OR u.id = ANY($1::int[]))
         ORDER BY p.joining_date NULLS LAST, u.created_at, u.id`,
@@ -203,8 +228,9 @@ export async function assignMissingEmployeeCodes({ actorId = null, source = 'aut
     const assigned = [];
     const waiting = [];
     for (const person of rows) {
-      if (usesJoining(s.template) && !person.joining_date) { waiting.push({ id: person.id, full_name: person.full_name }); continue; }
-      const code = take(idParts(s.template, person.joining_date));
+      const need = idNeeds(s.template, person);
+      if (need) { waiting.push({ id: person.id, full_name: person.full_name, needs: need }); continue; }
+      const code = take(idParts(s.template, person.joining_date, person.dept_key));
       if (code.length > 40) continue;
       await client.query('UPDATE users SET employee_code = $2, updated_at = now() WHERE id = $1', [person.id, code]);
       await audit(client, {
@@ -219,34 +245,42 @@ export async function assignMissingEmployeeCodes({ actorId = null, source = 'aut
 
 /**
  * Brings existing ids into the pattern: everyone active whose id does not
- * have the pattern's shape for their joining month gets a new one, in
- * joining-date order. Ids that already fit are kept; people without a
- * joining date (when the pattern needs it) and people switched off keep
- * theirs. Previewed first; applied only when asked; each change audited with
- * the old id.
+ * have the pattern's shape for their department and joining month is a
+ * candidate, in joining-date order. Ids that already fit are kept; people
+ * missing a joining date or department (when the pattern needs them) and
+ * people switched off keep theirs. `ids` limits the change to some of the
+ * candidates (the others keep their ids, and the new numbers are worked out
+ * around them). Previewed first; applied only when asked; each change audited
+ * with the old id.
  */
-export async function renumberEmployeeCodes(actor, { apply = false } = {}) {
+export async function renumberEmployeeCodes(actor, { apply = false, ids = null } = {}) {
   return withTransaction(async (client) => {
     await client.query(`SELECT pg_advisory_xact_lock(hashtext('taskflow.employee_codes'))`);
     const s = await idSettings();
     const { rows } = await client.query(
-      `SELECT u.id, u.full_name, u.is_active, u.employee_code, to_char(p.joining_date, 'YYYY-MM-DD') AS joining_date
-         FROM users u LEFT JOIN employee_work_profiles p ON p.user_id = u.id
+      `SELECT u.id, u.full_name, u.is_active, u.employee_code, to_char(p.joining_date, 'YYYY-MM-DD') AS joining_date,
+              d.key AS dept_key, d.name AS department_name
+         FROM users u LEFT JOIN employee_work_profiles p ON p.user_id = u.id LEFT JOIN departments d ON d.id = u.department_id
         ORDER BY p.joining_date NULLS LAST, u.created_at, u.id`,
     );
-    const needs = usesJoining(s.template);
+    const chosen = Array.isArray(ids) ? new Set(ids.map(Number)) : null;
+    const candidates = [];
     const change = [];
     const keep = [];
     const waiting = [];
     for (const r of rows) {
       if (!r.is_active) { if (r.employee_code) keep.push(r.employee_code); continue; }
-      if (needs && !r.joining_date) { waiting.push({ id: r.id, full_name: r.full_name, code: r.employee_code || null }); if (r.employee_code) keep.push(r.employee_code); continue; }
-      if (r.employee_code && fits(r.employee_code, idParts(s.template, r.joining_date))) { keep.push(r.employee_code); continue; }
+      const need = idNeeds(s.template, r);
+      if (need) { waiting.push({ id: r.id, full_name: r.full_name, code: r.employee_code || null, needs: need }); if (r.employee_code) keep.push(r.employee_code); continue; }
+      if (r.employee_code && fits(r.employee_code, idParts(s.template, r.joining_date, r.dept_key))) { keep.push(r.employee_code); continue; }
+      candidates.push({ id: r.id, full_name: r.full_name, joining_date: r.joining_date, department: r.department_name || null, from: r.employee_code || null });
+      if (chosen && !chosen.has(r.id)) { if (r.employee_code) keep.push(r.employee_code); continue; }
       change.push(r);
     }
     const take = numberer(keep, s.start);
-    const plan = change.map((r) => ({ id: r.id, full_name: r.full_name, joining_date: r.joining_date, from: r.employee_code || null, to: take(idParts(s.template, r.joining_date)) }));
-    if (!apply) return { changes: plan, unchanged: keep.length, waiting, applied: 0 };
+    const plan = change.map((r) => ({ id: r.id, full_name: r.full_name, joining_date: r.joining_date, department: r.department_name || null, from: r.employee_code || null, to: take(idParts(s.template, r.joining_date, r.dept_key)) }));
+    const unchanged = keep.length;
+    if (!apply) return { candidates, changes: plan, unchanged, waiting, applied: 0 };
     if (plan.length) await client.query('UPDATE users SET employee_code = NULL WHERE id = ANY($1::int[])', [plan.map((p) => p.id)]);
     for (const item of plan) {
       await client.query('UPDATE users SET employee_code = $2, updated_at = now() WHERE id = $1', [item.id, item.to]);
@@ -255,7 +289,7 @@ export async function renumberEmployeeCodes(actor, { apply = false } = {}) {
         before: { employee_code: item.from }, after: { employee_code: item.to }, source: 'team_page', reason: `Brought into the pattern ${s.template}`,
       });
     }
-    return { changes: plan, unchanged: keep.length, waiting, applied: plan.length };
+    return { candidates, changes: plan, unchanged, waiting, applied: plan.length };
   });
 }
 

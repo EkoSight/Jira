@@ -15,7 +15,7 @@ privately, or not at all.
 
 | Detail | Where it lives | Who can change it | Who can see it |
 |---|---|---|---|
-| **Employee ID** (for example EKO2104001) | `users.employee_code`, new | Anyone with "Edit team member profiles", for people below their own role. Nobody sets their own. | Everyone who can see the team |
+| **Employee ID** (for example EKOOPS2104001) | `users.employee_code`, new | Anyone with "Edit team member profiles", for people below their own role. Nobody sets their own. | Everyone who can see the team |
 | **Joining date** | `employee_work_profiles.joining_date`, **existing**: attendance, leave and payroll already use it | Those with "Set working hours, holidays… and attendance policy", as before | The same people who could see work profiles before (attendance policy, everyone's attendance, or payroll) |
 | **Birthday**: day and month, with an optional year | `users.birth_month`, `birth_day`, `birth_year`, new | Those who edit the person's record, and the person (My account → My birthday) | **Day and month:** colleagues, only if the person lets everyone celebrate it. **Year:** only the person and those who edit their record. Never in the team list, a greeting or the audit trail. |
 
@@ -29,36 +29,48 @@ privately, or not at all.
   finds it.
 
 **Employee IDs are given automatically** (on by default), in the owner's
-pattern: **EKO, the year and month of joining in short, and a number counting
-up within that month.** Someone who joined in April 2021 gets **EKO2104001**,
-the next April 2021 joiner EKO2104002, and the first of May 2021 EKO2105001.
+pattern: **EKO, the department's code, the year and month of joining in
+short, and a number counting up within that department and month.** Someone
+in Operations (OPS) who joined in April 2021 gets **EKOOPS2104001**, the next
+Operations April 2021 joiner EKOOPS2104002, and the first Sales (SAL) April
+2021 joiner EKOSAL2104001. The department's code is its key (the one in task
+references such as OPS-11), in capitals.
 
-- **The joining date decides the ID,** so a person gets theirs the moment
-  their joining date is saved: on Employee details (the Joining date column),
-  in Add member (which shows the ID in advance: "Automatic: EKO2104003"), or
-  through the attendance profile. Someone without a joining date waits, and
-  Employee details says how many are waiting. A typed ID still wins.
+- **The joining date and the department decide the ID,** so a person gets
+  theirs the moment both are saved: on Employee details (the Joining date
+  column), in Add member (which shows the ID in advance: "Automatic:
+  EKOOPS2104003"), through the attendance profile, or when a department is
+  chosen with Edit. Someone missing either waits, and Employee details says
+  how many are waiting for a joining date and for a department. A typed ID
+  still wins.
 - **People already in TaskFlow without an ID** get one when the server starts,
   on the reminder worker's next pass (every minute), or at once with **Give
-  them IDs now**. They are numbered in joining-date order within each month.
+  them IDs now**. They are numbered in joining-date order within each
+  department and month.
+- **Moving department, or a corrected joining date, keeps the ID.** An ID never
+  changes by itself.
 - **IDs already given do not change by themselves** (for example the EMP-001
-  style, or a typed ID). **Renumber existing IDs…** on Employee details
-  (administrators) brings them into the pattern:
-  - it shows every change first (person, joining date, now, new);
-  - IDs that already fit their joining month are kept;
-  - people without a joining date, and people switched off, keep theirs;
+  style, a typed ID, or an EKO ID from before a department move).
+  **Renumber existing IDs…** on Employee details (administrators) brings them
+  into the pattern:
+  - it lists everyone whose ID does not fit their department and joining
+    month: person, department, joining date, ID now, new ID;
+  - untick anyone who should keep their ID (for example after moving
+    department); the new numbers are worked out again around them, so what is
+    shown is what is applied;
+  - IDs that already fit are kept; people missing a joining date or
+    department, and people switched off, keep theirs;
   - nothing changes until you press **Renumber**, and each change is in the
     audit trail with the old ID.
-- **A later change of joining date** does not change the ID by itself.
-  Renumber brings it in line, if wanted.
 - **Another pattern** can be chosen under **Change format…** (administrators):
-  - EKO{YY}{MM}{NNN}: EKO2104001 (the default);
-  - EKO{YYYY}{MM}{NNN}: EKO202104001;
-  - EKO-{YY}{MM}-{NNN}: EKO-2104-001;
-  - EKO-{NNN}: EKO-001, one running number, no joining date needed;
-  - your own: {YYYY} or {YY} for the year of joining, {MM} for the month,
-    {NNN} for the number (one N per digit), and letters, digits and
-    `. _ / -` around them.
+  - EKO{DEPT}{YY}{MM}{NNN}: EKOOPS2104001 (the default);
+  - EKO-{DEPT}-{YY}{MM}-{NNN}: EKO-OPS-2104-001;
+  - EKO{YY}{MM}{NNN}: EKO2104001, without the department;
+  - EKO{DEPT}{YYYY}{MM}{NNN}: EKOOPS202104001;
+  - EKO-{NNN}: EKO-001, one running number;
+  - your own: {DEPT} for the department's code, {YYYY} or {YY} for the year of
+    joining, {MM} for the month, {NNN} for the number (one N per digit), and
+    letters, digits and `. _ / -` around them.
 
   The dialog previews the next ID and explains a pattern it cannot use.
 - **Switching off** (in the same dialog): new people get an ID only when one is
@@ -218,9 +230,11 @@ the log would still allow `ANNIVERSARY`, which it never writes.
    with colleagues".
 6. **Employee IDs are given automatically, to everyone** (as you asked),
    including people already in TaskFlow, in the pattern you asked for: EKO,
-   the year and month of joining in short, and a 3-digit number within the
-   month (EKO2104001). People without a joining date wait for it. IDs given
-   before (such as EMP-001) change only through Renumber, which you confirm.
+   the department's code, the year and month of joining in short, and a
+   3-digit number within that department and month (EKOOPS2104001). People
+   without a joining date or a department wait for it. Moving department keeps
+   the ID. IDs given before (such as EMP-001) change only through Renumber,
+   which you confirm person by person.
 7. **Greetings are automatic** (as you asked): birthdays and work
    anniversaries are on by default. If an administrator had already saved
    Settings → Celebrations with greetings off, that choice is kept.
@@ -230,8 +244,9 @@ the log would still allow `ANNIVERSARY`, which it never writes.
 1. **Settings → Email:** make sure email is set up (it already is if account
    emails go out).
 2. **Team → Employee details:**
-   - check joining dates: each person's employee ID (EKO + year and month of
-     joining + number) is given as soon as their joining date is there;
+   - check joining dates and departments: each person's employee ID (EKO +
+     department + year and month of joining + number) is given as soon as
+     both are there;
    - **Renumber existing IDs…** if older IDs (EMP-001 style or typed) should
      follow the pattern: check the preview, then press Renumber;
    - enter birthdays, or ask people to add their own in My account.
@@ -268,31 +283,38 @@ the log would still allow `ANNIVERSARY`, which it never writes.
 
   23 of 23 passed.
 
-**Automatic employee IDs in the EKO pattern** (added later; replaces the
-first version, which followed the IDs in use):
+**Automatic employee IDs in the EKO pattern, with the department** (added
+later; replaces the first version, which followed the IDs in use):
 
 - **`server/tests/employeeDetails.test.js`, 3 tests:**
-  - the pattern: EKO2104001, the other choices, numbering within each month,
-    patterns refused with a reason;
-  - people from before numbered in joining order within their month;
-    someone without a joining date waits, and gets the ID when it is saved;
-  - a new person: no ID until the joining date, then the next one for that
-    month; a typed ID wins;
+  - the pattern: EKOOPS2104001, the department code in capitals, the other
+    choices, numbering within each department and month, patterns refused
+    with a reason, what a person still needs;
+  - people from before numbered in joining order within their department and
+    month; someone without a joining date or a department waits, and gets the
+    ID when it is saved;
+  - a new person: no ID until the joining date, then the next one; a typed ID
+    wins; moving department keeps the ID;
   - three passes at once never give the same ID;
   - an ID cannot be emptied while automatic;
   - the pattern is an administrator setting, previewed;
   - switching off and on;
-  - renumbering: previewed without changes, IDs that fit kept, applied once
-    with the old IDs in the audit trail, no ID twice.
+  - renumbering: previewed without changes, IDs that fit kept, some people
+    only (the others keep theirs, numbers worked out around them), then the
+    rest, with the old IDs in the audit trail, no ID twice.
 - **`client/tests/employeeIds.test.js`:** a pattern in words.
-- **A browser walk on the walk-through copy,** 20 of 20:
+- **A browser walk on the walk-through copy,** 23 of 23:
   - nobody has an ID before a joining date, and the waiting count is shown;
-  - a joining date typed in the table gives EKO2104001 at once;
-  - the next April 2021 joiner gets EKO2104002, November 2023 EKO2311001;
-  - Add member shows the ID from the joining date typed there (EKO2104003)
-    and gives it;
-  - an EMP-005 renumbered to EKO2202001 after the preview;
-  - other patterns previewed, a bad one explained and not saveable;
+  - a joining date typed in the table gives EKOPRG2104001 at once;
+  - the next Programmes April 2021 joiner gets EKOPRG2104002, Operations
+    November 2023 EKOOPS2311001;
+  - someone without a department is shown waiting, then gets EKOPRG2104003
+    when a department is chosen;
+  - Add member says it needs the department and joining date, then shows
+    EKOPRG2104004 and gives it;
+  - renumbering two EMP IDs, one unticked: she keeps hers, he gets
+    EKOSAL2202001;
+  - the dashed pattern previewed, a bad one explained and not saveable;
   - phone width in dark mode;
   - axe on Employee details, the format dialog and the renumber dialog.
 - **The first version's walk** also found that initials on the first Add

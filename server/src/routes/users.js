@@ -211,7 +211,8 @@ router.get(
   asyncHandler(async (req, res) => {
     const preview = req.query.template !== undefined ? String(req.query.template).slice(0, 60) : null;
     const joining = typeof req.query.joining === 'string' ? req.query.joining.slice(0, 10) : null;
-    res.json({ format: await employeeIdFormat(undefined, { preview, joining }) });
+    const departmentId = Number(req.query.department_id) || null;
+    res.json({ format: await employeeIdFormat(undefined, { preview, joining, departmentId }) });
   }),
 );
 
@@ -232,8 +233,8 @@ router.post(
   '/employee-codes/renumber',
   requirePermission('settings.manage'),
   asyncHandler(async (req, res) => {
-    const { apply } = z.object({ apply: z.boolean().optional() }).parse(req.body || {});
-    res.json(await renumberEmployeeCodes(req.currentUser, { apply: apply === true }));
+    const { apply, ids } = z.object({ apply: z.boolean().optional(), ids: z.array(z.number().int().positive()).max(5000).optional() }).parse(req.body || {});
+    res.json(await renumberEmployeeCodes(req.currentUser, { apply: apply === true, ids: ids ?? null }));
   }),
 );
 
@@ -423,6 +424,8 @@ router.patch(
 
     params.push(id);
     await query(`UPDATE users SET ${fields.join(', ')}, updated_at = now() WHERE id = $${params.length}`, params);
+    // an employee id that waited for the department (or for being switched on again) is given now
+    if (data.department_id || data.is_active === true) await assignMissingEmployeeCodes({ actorId: req.currentUser.id, source: 'team_page', onlyIds: [id] });
 
     const { rows } = await query(`${SELECT_USER} WHERE u.id = $1`, [id]);
     if (touchesPermissions || data.is_active !== undefined) {

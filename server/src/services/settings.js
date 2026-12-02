@@ -597,7 +597,7 @@ export const DEFAULT_SETTINGS = {
   },
   // Employee ids (docs/EMPLOYEE_DETAILS.md): given automatically to new people
   // and to anyone without one. template null = the owner's pattern,
-  // EKO{YY}{MM}{NNN} (EKO2104001), until an administrator chooses another.
+  // EKO{DEPT}{YY}{MM}{NNN} (EKOOPS2104001), until an administrator chooses another.
   employeeIds: { auto: true, template: null, start: 1 },
   projects: { enabled: true },
   // To-dos and the notebook (docs/TODOS.md). Off hides every surface; the data is kept.
