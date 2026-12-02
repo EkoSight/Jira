@@ -1,7 +1,7 @@
 import { Router } from 'express';
 import { z } from 'zod';
 import { query } from '../db/pool.js';
-import { asyncHandler, notFound, badRequest, forbidden } from '../lib/errors.js';
+import { asyncHandler, notFound, badRequest, conflict, forbidden } from '../lib/errors.js';
 import { hashPassword } from '../lib/password.js';
 import {
   PERMISSIONS, PERMISSION_GROUPS, PERMISSION_KEYS, ROLES, ROLE_LABELS, ROLE_PERMISSIONS, SUPER_ADMIN_ONLY, canAssignRole, canGrantPermission,
@@ -14,6 +14,7 @@ import { accessStatus, claimFirstSuperAdmin } from '../services/access.js';
 import { chatRoute } from '../services/taskReminders.js';
 import { CHOICE_WORDS, channelPref, emailChannel } from '../services/reminderChannels.js';
 import { clearUndeliverable } from '../services/reminderEmail.js';
+import { cleanEmployeeCode, employeeDetailsList, fillEmployeeCodes, saveEmployeeDetails } from '../services/employeeDetails.js';
 import {
   accountEmailsOf, cancelResetRequests, emailReadiness, newTempPassword, sendAccountEmail,
 } from '../services/accountEmail.js';
@@ -64,7 +65,7 @@ const SELECT_USER = `
   SELECT u.id, u.full_name, u.email, u.role, u.department_id, u.job_title, u.phone,
          u.avatar_color, u.photo_version, u.weekly_capacity_hours, u.max_concurrent_tasks,
          u.extra_permissions, u.revoked_permissions, u.is_active, u.must_change_password, u.temp_password_expires_at,
-         u.external_user_id, u.last_login_at, u.last_activity_at, u.created_at,
+         u.external_user_id, u.employee_code, u.last_login_at, u.last_activity_at, u.created_at,
          d.name AS department_name, d.color AS department_color
     FROM users u
     LEFT JOIN departments d ON d.id = u.department_id
@@ -87,6 +88,8 @@ const userInput = z.object({
   is_active: z.boolean().optional(),
   external_user_id: z.string().max(120).nullable().optional(),
   password: z.string().min(8).optional(),
+  // the company's employee id; set here when adding someone, else on Employee details
+  employee_code: z.string().max(60).nullable().optional(),
 });
 
 router.get('/permissions/catalogue', (req, res) => {
@@ -166,6 +169,49 @@ router.get(
   }),
 );
 
+// ---------------------------------------------------------------- employee details (docs/EMPLOYEE_DETAILS.md)
+
+router.get(
+  '/employee-details',
+  requirePermission('user.edit', 'attendance.policy', 'attendance.all', 'payroll.view'),
+  asyncHandler(async (req, res) => {
+    res.json({ people: await employeeDetailsList(req.currentUser, { includeInactive: req.query.inactive === '1' }) });
+  }),
+);
+
+router.put(
+  '/:id/employee-details',
+  requirePermission('user.edit'),
+  asyncHandler(async (req, res) => {
+    const body = z.object({
+      employee_code: z.string().max(60).nullable().optional(),
+      birthday: z.object({
+        month: z.number().int().nullable().optional(),
+        day: z.number().int().nullable().optional(),
+        year: z.number().int().nullable().optional(),
+      }).nullable().optional(),
+    }).parse(req.body || {});
+    const result = await saveEmployeeDetails(req.currentUser, Number(req.params.id), body);
+    const [row] = (await employeeDetailsList(req.currentUser, { includeInactive: true })).filter((p) => p.id === Number(req.params.id));
+    res.json({ ...result, person: row || null });
+  }),
+);
+
+router.post(
+  '/employee-codes/fill',
+  requirePermission('user.edit'),
+  asyncHandler(async (req, res) => {
+    const body = z.object({
+      prefix: z.string().max(20).optional(),
+      digits: z.number().int().min(1).max(8).optional(),
+      start: z.number().int().min(0).max(99999999).optional(),
+      order: z.enum(['JOINING', 'NAME']).optional(),
+      apply: z.boolean().optional(),
+    }).parse(req.body || {});
+    res.json(await fillEmployeeCodes(req.currentUser, body));
+  }),
+);
+
 router.get(
   '/:id',
   requirePermission('user.view'),
@@ -190,6 +236,12 @@ router.post(
       throw forbidden('You cannot assign roles or permission overrides');
     }
     assertMayGrant(req.currentUser, { role: data.role, extra: data.extra_permissions });
+    // an employee id given now must be free (checked before anyone is created)
+    const employeeCode = cleanEmployeeCode(data.employee_code);
+    if (employeeCode) {
+      const { rows: holder } = await query('SELECT full_name FROM users WHERE lower(employee_code) = lower($1)', [employeeCode]);
+      if (holder[0]) throw conflict(`${employeeCode} is already ${holder[0].full_name}'s employee ID`);
+    }
 
     // a password the administrator typed is theirs to pass on; otherwise TaskFlow issues a temporary one
     const emailDetails = req.body?.email_details === true;
@@ -198,9 +250,9 @@ router.post(
       `INSERT INTO users
          (full_name, email, password_hash, role, department_id, job_title, phone, avatar_color,
           weekly_capacity_hours, max_concurrent_tasks, extra_permissions, revoked_permissions,
-          external_user_id, must_change_password, temp_password_expires_at)
+          external_user_id, must_change_password, temp_password_expires_at, employee_code)
        VALUES ($1,$2,$3,$4,$5,$6,$7,COALESCE($8,'#3b82f6'),COALESCE($9,40),COALESCE($10,8),
-               COALESCE($11::text[],'{}'::text[]),COALESCE($12::text[],'{}'::text[]),$13,$14,$15)
+               COALESCE($11::text[],'{}'::text[]),COALESCE($12::text[],'{}'::text[]),$13,$14,$15,$16)
        RETURNING id`,
       [
         data.full_name,
@@ -218,6 +270,7 @@ router.post(
         data.external_user_id ?? null,
         !data.password,
         issued ? issued.expiresAt : null,
+        employeeCode,
       ],
     );
 

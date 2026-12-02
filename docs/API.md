@@ -113,6 +113,9 @@ deadline is visible at review time.
 | GET | `/users/:id` | `user.view` |
 | POST | `/users` | `user.create`; a role, or extra permissions, needs `user.permissions` and a role below the actor's (any, for a super admin). `email_details: true` emails the sign-in details (docs/ACCOUNT_EMAILS.md). The reply: `user`; `temporary_password` only when TaskFlow issued one and it was not emailed; `temporary_password_expires_at`; `email: { sent, status: SENT/FAILED/NOT_SET_UP, reason, to }` when asked. A password typed in `password` is never emailed |
 | GET | `/users/account-email-status` | `user.create` or `user.edit` — `{ ready, reason, expiry_hours }` for the tick boxes |
+| GET | `/users/employee-details?inactive=1` | `user.edit`, `attendance.policy`, `attendance.all` or `payroll.view` — everyone's employee ID, birthday (day and month; the year only for people you may edit), birthday choice and, with attendance policy, everyone's attendance or payroll, the joining date; `can_edit` per person. See `EMPLOYEE_DETAILS.md` |
+| PUT | `/users/:id/employee-details` | `user.edit`, for someone below you (never yourself) — `{ employee_code?, birthday?: { month, day, year? } }`. 409 when the employee ID is someone else's (case does not matter); 400 for a date that does not exist. Audited without the year. The joining date is `PUT /attendance/profiles/:userId` |
+| POST | `/users/employee-codes/fill` | `user.edit` — `{ prefix, digits, start, order: JOINING/NAME, apply? }`: employee IDs for everyone without one, never reusing one. Without `apply` a preview; with it, filled and audited |
 | GET | `/users/:id/reminder-reach` | `user.edit` — how reminders reach the person: `chat { connected, why }`, `email { ready, why, bounced, bounced_at, bounced_reason, soft_bounces }`, their choices |
 | POST | `/users/:id/clear-email-bounce` | `user.edit`, yourself or someone below you — "Clear the bounce" once the address is fixed: reminder emails resume. Audited (`EMAIL_BOUNCE_CLEARED`) |
 | POST | `/users/:id/resend-sign-in` | `user.edit`, the person below the actor, active, and not yet chosen their own password — a new temporary password, emailed; the earlier one stops working. 400 when email is not set up (nothing changes). The reply as for a reset |
@@ -1119,6 +1122,21 @@ Under `/reminders`. Mode, timing and records: `settings.manage`, except where ma
 | GET | `/coverage?refresh=1` | today's coverage check (stored; `refresh` recomputes); `/coverage/history` the last 30. A summary delivered by email counts; new reasons `EMAIL_BOUNCED`, `REACHES_NOBODY`; `email_ready`, `email_reason` |
 | GET | `/audit?days=14` | read only — per person: summaries sent, emailed, bell only, skipped, failed (old skipped-as-sent rows read as skipped), reminders sent, by email, seen, failed, would send |
 | POST | `/test` | `{ task_id, kind }` — a sample reminder to yourself, labelled TEST |
+
+## Celebrations (birthdays)
+
+See `EMPLOYEE_DETAILS.md`.
+
+| Method | Route | Permission |
+|---|---|---|
+| GET | `/celebrations` | signed in — `{ today, birthdays_today: [{ id, full_name, department_name, month, day, mine, can_wish, wished }], upcoming: [{ …, date, in_days, words }], is_my_birthday, my_wishes }`: people who let everyone celebrate (and yourself), next 7 days; never a year |
+| POST | `/celebrations/:userId/wish` | signed in — `{ message }` (≤ 280): on the day, to someone who lets everyone celebrate; one a year, sending again changes it; the first notifies them |
+| GET / PUT | `/celebrations/me` | signed in, yourself — `{ birthday: { month, day, year? } \| null, visibility: EVERYONE / ME_ONLY / NONE }`; GET also `choices` |
+| GET / PUT | `/celebrations/settings` | `settings.manage` — `{ enabled, time, until, email, chat, announce, message }`; GET also whether email and Chat are ready. Audited |
+| POST | `/celebrations/test` | `settings.manage` — your own greeting now, labelled TEST: `{ bell, email, chat, skipped }` |
+| GET | `/celebrations/log?limit=` | `settings.manage` — what went out, by person and channel, with delivery |
+
+`POST /users` also takes `employee_code`. `GET /users` includes `employee_code` (never a birthday).
 
 ## Black marks: fairness
 

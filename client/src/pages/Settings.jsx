@@ -15,6 +15,7 @@ import GoogleChatSettings, { ChatPreferencesCard } from '../components/GoogleCha
 import PipelineStageSettings from '../components/PipelineStageSettings.jsx';
 import WorkspaceSettings from '../components/WorkspaceSettings.jsx';
 import MyReminders from '../components/workspace/MyReminders.jsx';
+import { CelebrationSettings, MyBirthday } from '../components/Celebrations.jsx';
 import ReminderSettings from '../components/ReminderSettings.jsx';
 import { FollowUpReminderDefaults } from '../components/sales/FollowUpSettings.jsx';
 import { PhoneAppCard } from '../components/sales/PhoneCall.jsx';
@@ -743,6 +744,7 @@ const TABS = [
   ['workspace', 'Workspace', 'settings.manage'],
   ['branding', 'Branding', 'settings.manage'],
   ['email', 'Email', 'settings.manage'],
+  ['celebrations', 'Celebrations', 'settings.manage'],
   ['account', 'My account'],
 ];
 
@@ -776,6 +778,7 @@ function AccountTab() {
       <LookSettings />
       <PhoneAppCard />
       <MyReminders />
+      <MyBirthday />
       <section className="card">
         <div className="card-head"><h2>Task reminders sent to me</h2><span className="small muted">The last 14 days: what was meant to reach you, and what happened</span></div>
         <div className="card-pad"><DeliveryLog /></div>
@@ -849,6 +852,7 @@ export default function Settings() {
       {tab === 'workspace' && <WorkspaceSettings />}
       {tab === 'branding' && <BrandingSettings />}
       {tab === 'email' && <EmailSettings />}
+      {tab === 'celebrations' && <CelebrationSettings />}
       {tab === 'account' && <AccountTab />}
     </div>
   );

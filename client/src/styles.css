@@ -4704,3 +4704,12 @@ button.mkt-tcard:hover, button.mkt-tcard.is-selected { border-color: #073F2A; bo
 .perm-tag.is-removed { background: var(--warning-wash); color: var(--warning-text); }
 .perm-tag.is-added { background: var(--brand-wash); color: var(--brand); }
 .callout.is-warning { border-left-color: var(--warning); background: var(--warning-wash); color: var(--ink); }
+
+/* ---------------------------------------------------------- celebrations and employee details */
+.celebrations-card { margin-bottom: 12px; border-color: var(--brand-wash); background: linear-gradient(135deg, var(--brand-wash), var(--surface) 60%); }
+.celebrations-title { margin: 0; font-size: 16px; display: flex; gap: 8px; align-items: center; }
+.celebration-me { display: flex; flex-direction: column; gap: 6px; padding: 10px 12px; border-radius: var(--radius-sm); background: var(--surface); border: 1px solid var(--border); }
+.plain-fieldset { border: 0; margin: 0; padding: 0; }
+.employee-table td { vertical-align: top; position: relative; }
+.employee-table tr.is-dirty td { background: var(--warning-wash); }
+.birthday-fields .select, .birthday-fields .input { min-width: 0; }
