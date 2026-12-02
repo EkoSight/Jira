@@ -10,6 +10,7 @@ import { Spinner } from '../components/ui.jsx';
 import Dashboard from './Dashboard.jsx';
 import MyWorkspace from './MyWorkspace.jsx';
 import ChatConnectBanner from '../components/workspace/ChatConnectBanner.jsx';
+import { CelebrationsCard } from '../components/Celebrations.jsx';
 
 export default function Home() {
   const { user } = useAuth();
@@ -24,7 +25,7 @@ export default function Home() {
   if (failed) return <Dashboard />;
   if (!ws) return <Spinner label="Opening your home" />;
   if (ws.home.workspace) {
-    return <><ChatConnectBanner /><MyWorkspace initial={ws} onHomeChange={(isHome) => { if (!isHome) setWs({ ...ws, home: { ...ws.home, workspace: false } }); }} /></>;
+    return <><ChatConnectBanner /><CelebrationsCard /><MyWorkspace initial={ws} onHomeChange={(isHome) => { if (!isHome) setWs({ ...ws, home: { ...ws.home, workspace: false } }); }} /></>;
   }
-  return <><ChatConnectBanner /><Dashboard offerWorkspace /></>;
+  return <><ChatConnectBanner /><CelebrationsCard /><Dashboard offerWorkspace /></>;
 }

@@ -57,7 +57,9 @@ the gap named. **Not built** = not in this release.
 | Preview, test emails | Server-rendered preview on computer or phone width, as any contact; test sends marked [Test] that never count in results | Built |
 | Inbox previews across mail apps | — | Not built |
 | Content checks | Empty subject, buttons without links, unknown merge tags, missing alt text, insecure links, missing Hindi, spammy subjects — and the brand rules: no emoji, example figures replaced, Deep Green never twice in a row, gold used sparingly | Built |
-| Brand control | Every email, whatever made it, is sent in the Soil Doctor brand: logo, palette, Manrope, pill buttons and footer are fixed; other colours move to the nearest brand colour | Built (beyond Mailchimp) |
+| Brand control | Every designed email, whatever made it, is sent in the Soil Doctor brand: logo, palette, Manrope, pill buttons and footer are fixed; other colours move to the nearest brand colour | Built (beyond Mailchimp) |
+| Plain-text / simple emails | A **normal email**: words typed like a letter, no banner or sections, with bold, italic, links and lists, merge tags, English and Hindi, and the same footer (section 11) | Built |
+| Attachments | Up to 5 files, 5 MB together, sent to every recipient: PDF, Word, Excel, PowerPoint (.pptx), CSV, text and pictures; checked to be what they say, without macros or scripts; part of what is approved (section 11) | Built (Mailchimp has no attachments) |
 
 ### Sending
 
@@ -79,6 +81,7 @@ the gap named. **Not built** = not in this release.
 | Customer journeys (visual builder) | Trigger, then steps: send, wait, if/else (two branches), actions, end; add a step anywhere; loops are refused | Built |
 | Triggers | Joins an audience, tag added, form submitted, festival (confirmed dates only), a date field (birthdays), clicked/opened/ignored a campaign, inactivity, TaskFlow events (new lead, became customer, deal stage, deal won, deal lost, task finished), manual | Built |
 | Actions | Tag, untag, add to / remove from audience, create a follow-up task, notify the owner, set a field, set language | Built |
+| Stop when they reply | Someone who replies to any email of an automation leaves it at once; a step of theirs still waiting in the queue is not sent, and the reply makes a follow-up task instead. On for every automation made from now on; automations made before it (migration 045) keep going until it is ticked, which needs a pause and a new approval | Built |
 | Add people by hand | **People in it → Add people** on a running automation adds everyone in a segment, an audience or with a tag. A preview shows first how many will be added and who is left out: already in it (or been through one that cannot be repeated), cannot be emailed, or not subscribed to the automation's audience. At most 500 at a time; nobody is added twice | Built |
 | Pre-built journeys | Welcome series, lead nurturing, festival greetings, re-engagement, new customer onboarding | Built |
 | E-commerce triggers (abandoned cart, purchase) | Conversions can be reported by the website; no shop integration | Not built |
@@ -284,6 +287,9 @@ Out-of-office and delivery notices are not counted. A reply that just says
 "unsubscribe" or "stop" unsubscribes the person from everything. People can
 also mark a reply received by phone or WhatsApp on the contact.
 
+A reply to an automation email also takes the person off that automation when
+it has **Stop when they reply** ticked (the automation's "Who and from" tab).
+
 ### 3.7 Website conversions
 
 When someone clicks a link, TaskFlow adds `tf_ref=<code>` (and UTM tags if the
@@ -423,9 +429,12 @@ Apple Mail address and check placement (inbox vs spam), images, Hindi
 rendering and the one-click unsubscribe in Gmail's header.
 
 **Limits:** imports up to 50,000 rows / 15 MB per file; images up to 2 MB;
+attachments up to 5 files and 5 MB together per campaign;
 uploaded templates up to 8 MB as a file and 900 KB once prepared; up
 to 8 A/B versions; segments up to 60 conditions, 4 levels deep; the outbox keeps
-the last 500 messages in memory and is empty after a restart.
+the last 500 messages in memory (whole messages only for the newest 40 MB, so
+large attachments cannot fill the memory; older ones keep their details) and is
+empty after a restart.
 
 ---
 
@@ -524,3 +533,122 @@ The brand values are in `server/src/lib/brand.js`. If the logo changes, render
 new PNGs into `server/src/assets/brand/` with the same file names (two lockups
 — ink and paper — at 4× of 150 px wide, the mark at 96 and 192 px, the strata
 dot, the pulse line and the watermark).
+
+## 11. Normal emails and attachments
+
+Some messages should look like an email a person wrote, not a newsletter: a
+circular, a price list sent to dealers, a document someone asked for. A
+campaign can be a **normal email**, and any campaign (normal or designed) can
+carry **attachments**.
+
+### Writing a normal email
+
+**New campaign → Normal email**, or on an existing campaign **Content → Normal
+email**. Switching keeps the other kind's content, so you can switch back; only
+the kind chosen when it is sent goes out.
+
+- **The words** are typed in a box, with buttons for **bold**, *italic*, a
+  link, a list, and *Personalize…* for merge tags (`{{first_name|Sir or
+  Madam}}`). The same small formatting language works anywhere: `**bold**`,
+  `*italic*`, `[words](https://link)`, lines starting with `- ` for a list. A
+  web address typed on its own becomes a link.
+- **Hindi:** the English/हिन्दी switch changes the subject, preview text and
+  message together. Hindi readers get the Hindi message when there is one, and
+  the English one otherwise.
+- **Preview** shows it exactly as it is sent, on computer or phone width, as a
+  made-up sample person or any contact.
+- **The footer is always added** below a thin line, small and grey: the
+  company's name and postal address, why the person gets the email, and the
+  *Unsubscribe* and *Update your preferences* links. The one-click unsubscribe
+  header is sent too. These are required by law and by Gmail and Yahoo for
+  bulk senders, so they cannot be removed.
+- **Tracking** follows the campaign's Setup tab: opens (a hidden picture) and
+  clicks (links go through TaskFlow) as for designed emails.
+- **What differs from a designed email:** no Soil Doctor banner, sections,
+  buttons or pictures in the body, and no templates. A/B tests can try
+  different subjects, preview text and sender names; the message and files are
+  the same in every version.
+
+### Attachments
+
+On the campaign's **Content** tab, under **Attachments**: *Attach files* or
+drop them in. Files are saved as soon as they are added.
+
+- **Allowed:** PDF, Word (.docx, .doc), Excel (.xlsx, .xls), PowerPoint
+  (.pptx), CSV, text, and pictures (JPG, PNG, GIF).
+- **Limits:** up to **5 files** and **5 MB together**. Every recipient
+  downloads them, and many mail servers refuse larger emails. Above 2 MB the
+  review checks suggest linking to the file on the website instead.
+- **Checked from the file itself,** not just its name. A file is refused when:
+  - it is not what its name says (a picture named `.pdf`);
+  - it is an archive, a program or a web page (`.zip`, `.exe`, `.html`);
+  - it is a document with macros, or a PDF with scripts or files inside it.
+
+  Mail servers block these, and they are how viruses travel. The check reads
+  the file's own markers: it is a basic safety net, not a virus scanner.
+- **Names** are kept as typed (Hindi included), without folders or characters
+  that mail programs reject, up to 100 bytes.
+- **Approval covers the files.** Adding or removing one sends an approved or
+  waiting campaign back to draft. The approver can download each file to check
+  it.
+- **Test emails** carry the files as they are at that moment.
+- **Once sending starts** the files cannot change, and they are kept with the
+  campaign, so what went out can always be seen and downloaded. *Duplicate*
+  copies them to the new draft.
+- **Every provider** gets the same files: Amazon SES and SMTP in the message
+  itself (`multipart/mixed`), Brevo as its `attachment` list.
+
+### Data (migration 046, additive only)
+
+- **`mkt_campaigns.format`:** `DESIGNED` (the default, so every existing
+  campaign stays exactly as it was) or `PLAIN`, with a CHECK.
+- **`mkt_campaigns.plain_body`, `plain_body_hi`:** the words, nullable.
+- **New table `mkt_attachments`:** one row per file, with its bytes, name,
+  type, size and SHA-256.
+
+**Approvals given before this change stay valid:** a designed campaign without
+files is fingerprinted exactly as before (tested).
+
+**Rollback:** the previous version ignores the new columns and table.
+- **Normal emails and campaigns with files that have not started:** their
+  approval no longer matches in the previous version, so they go back to draft
+  instead of sending.
+- **A normal email or a campaign with files that is sending:** the emails
+  still queued would go out with the empty design and no files.
+
+So finish or cancel those campaigns before rolling back.
+
+### What was tested
+
+- **`server/tests/marketingAttachments.test.js`, 9 tests:**
+  - the message with files (multipart/mixed, read back byte for byte, Hindi
+    file names, line lengths); without files it is unchanged;
+  - which files are accepted and refused, and why;
+  - the normal email: escaping, footer, tracked links, Hindi, checks;
+  - old approvals stay valid; files and words are approved;
+  - Brevo's request;
+  - the whole flow through the outbox: upload, refusal, download, approval
+    reset, test send, sending to three made-up dealers with exactly the
+    approved files, nothing changeable after sending;
+  - duplicate, the 5-file and 5 MB limits, the size warning;
+  - a designed campaign with a file;
+  - the new columns.
+- **`client/tests/plainEmail.test.js`:** sizes, the checks before upload, links
+  and the formatting buttons.
+- **The existing email marketing tests** pass unchanged.
+- **A browser walk** on the walk-through copy (made-up people, development
+  outbox only), 31 of 31 checks:
+  - a new normal email, written with the toolbar;
+  - a real PDF and a CSV attached, a program refused;
+  - preview, test send, approval by a second person with the download checked;
+  - sending to three dealers with the worker;
+  - the received email at phone width;
+  - the list badges, the duplicate, removing a file;
+  - phone width in dark mode;
+  - axe (WCAG A/AA) on the new-campaign dialog and the Content tab.
+
+**Not verified:** delivery through Amazon SES, Brevo or SMTP with real
+attachments (no credentials here); how Gmail, Outlook and Apple Mail show the
+files and the plain layout. Before the first real send, send a test to one
+address at each and open the files.
+

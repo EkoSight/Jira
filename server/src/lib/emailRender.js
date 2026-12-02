@@ -11,7 +11,9 @@
  * Paper ground, footer), the type (Manrope; Source Serif 4 italic for quotes),
  * the pill buttons and rounded cards come from lib/brand.js, and any colour in
  * a design or in custom HTML is moved to the nearest brand colour. Older
- * designs are drawn the same way, so everything that goes out is on-brand.
+ * designs are drawn the same way, so every designed email is on-brand. (A
+ * campaign can instead be a normal email, a plain letter with the same
+ * footer: lib/emailPlain.js.)
  *
  * Nothing a contact typed can change the email's structure: text is escaped
  * first, formatting is applied to the template, and merge values go in last,

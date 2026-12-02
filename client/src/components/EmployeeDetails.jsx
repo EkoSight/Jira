@@ -1,0 +1,188 @@
+/**
+ * Team → Employee details: everyone's employee ID, joining date and birthday
+ * in one table, edited in place, and "Fill missing IDs" (previewed first).
+ *
+ * The joining date is the one attendance, leave and payroll already use, so it
+ * is changed only by those with the attendance policy permission, as before.
+ */
+import { useEffect, useMemo, useState } from 'react';
+import { api } from '../api/client.js';
+import { useAuth, useToast } from '../state/AppState.jsx';
+import { Badge, Field, Modal, Spinner, Who } from './ui.jsx';
+import { BirthdayFields } from './Celebrations.jsx';
+import { birthdayBody, birthdayWords } from '../lib/birthdays.js';
+
+const roleLabel = (role) => ({ super_admin: 'Super admin', admin: 'Admin', manager: 'Manager', member: 'Member', viewer: 'Viewer' }[role] || role);
+
+const VIS = { EVERYONE: 'celebrated', ME_ONLY: 'private greeting', NONE: 'no greetings' };
+const formOf = (p) => ({
+  employee_code: p.employee_code || '',
+  joining_date: p.joining_date ? String(p.joining_date).slice(0, 10) : '',
+  birthday: { month: p.birth_month || '', day: p.birth_day || '', year: p.birth_year || '' },
+});
+const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+
+function FillIds({ onClose, onDone }) {
+  const toast = useToast();
+  const [opts, setOpts] = useState({ prefix: 'EMP-', digits: 3, start: 1, order: 'JOINING' });
+  const [preview, setPreview] = useState(null);
+  const [busy, setBusy] = useState(false);
+  const run = async (apply) => {
+    setBusy(true);
+    try {
+      const r = await api.post('/users/employee-codes/fill', { ...opts, digits: Number(opts.digits), start: Number(opts.start), apply });
+      if (apply) { toast.success(`${r.applied} employee ID${r.applied === 1 ? '' : 's'} filled in`); onDone(); } else setPreview(r.preview);
+    } catch (err) { toast.error(err); } finally { setBusy(false); }
+  };
+  const example = `${opts.prefix}${String(Number(opts.start) || 0).padStart(Number(opts.digits) || 1, '0')}`;
+  const ready = preview?.filter((p) => p.code) || [];
+  return (
+    <Modal title="Fill missing employee IDs" onClose={onClose} size="lg"
+      footer={<>
+        <button type="button" className="btn" onClick={onClose}>Cancel</button>
+        <button type="button" className="btn" disabled={busy} onClick={() => run(false)}>Preview</button>
+        <button type="button" className="btn btn-primary" disabled={busy || !ready.length} onClick={() => run(true)}>Fill {ready.length || ''} ID{ready.length === 1 ? '' : 's'}</button>
+      </>}>
+      <div className="stack-sm">
+        <div className="small muted">Only people without an employee ID get one. IDs already in use are skipped, so nobody shares an ID. Nothing changes until you press Fill.</div>
+        <div className="grid-2">
+          <Field label="Prefix"><input className="input" maxLength={20} value={opts.prefix} onChange={(e) => { setOpts({ ...opts, prefix: e.target.value }); setPreview(null); }} /></Field>
+          <Field label="Digits"><input className="input" type="number" min={1} max={8} value={opts.digits} onChange={(e) => { setOpts({ ...opts, digits: e.target.value }); setPreview(null); }} /></Field>
+          <Field label="Start at"><input className="input" type="number" min={0} value={opts.start} onChange={(e) => { setOpts({ ...opts, start: e.target.value }); setPreview(null); }} /></Field>
+          <Field label="In order of">
+            <select className="select" value={opts.order} onChange={(e) => { setOpts({ ...opts, order: e.target.value }); setPreview(null); }}>
+              <option value="JOINING">Joining date (earliest first)</option>
+              <option value="NAME">Name</option>
+            </select>
+          </Field>
+        </div>
+        <div className="small">The first will look like <strong>{example}</strong>.</div>
+        {preview && (
+          preview.length === 0 ? <div className="small muted">Everyone already has an employee ID.</div> : (
+            <div className="table-wrap">
+              <table className="data small">
+                <thead><tr><th>Person</th><th>Joined</th><th>New employee ID</th></tr></thead>
+                <tbody>
+                  {preview.map((p) => (
+                    <tr key={p.id}><td><Who id={p.id} name={p.full_name} size={18} /></td><td className="tnum">{p.joining_date ? String(p.joining_date).slice(0, 10) : '—'}</td><td>{p.code ? <strong>{p.code}</strong> : <span className="muted">{p.reason}</span>}</td></tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )
+        )}
+      </div>
+    </Modal>
+  );
+}
+
+export default function EmployeeDetails() {
+  const { can } = useAuth();
+  const toast = useToast();
+  const [people, setPeople] = useState(null);
+  const [forms, setForms] = useState({});
+  const [saving, setSaving] = useState(null);
+  const [search, setSearch] = useState('');
+  const [missing, setMissing] = useState('');
+  const [filling, setFilling] = useState(false);
+  const canJoining = can('attendance.policy');
+  const load = () => api.get('/users/employee-details').then((r) => {
+    setPeople(r.people);
+    setForms(Object.fromEntries(r.people.map((p) => [p.id, formOf(p)])));
+  }).catch((err) => { toast.error(err); setPeople([]); });
+  useEffect(() => { load(); }, []); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const shown = useMemo(() => (people || []).filter((p) => {
+    const q = search.trim().toLowerCase();
+    if (q && !`${p.full_name} ${p.employee_code || ''} ${p.department_name || ''}`.toLowerCase().includes(q)) return false;
+    if (missing === 'code' && p.employee_code) return false;
+    if (missing === 'birthday' && p.birth_month) return false;
+    if (missing === 'joining' && p.joining_date) return false;
+    return true;
+  }), [people, search, missing]);
+  if (!people) return <Spinner label="Loading employee details" />;
+
+  const counts = {
+    code: people.filter((p) => !p.employee_code).length,
+    birthday: people.filter((p) => !p.birth_month).length,
+    joining: people.filter((p) => !p.joining_date).length,
+  };
+  const save = async (p) => {
+    const f = forms[p.id];
+    const before = formOf(p);
+    if (Boolean(f.birthday.month) !== Boolean(f.birthday.day)) return toast.error('Choose both the day and the month of the birthday');
+    setSaving(p.id);
+    try {
+      const body = {};
+      if (f.employee_code !== before.employee_code) body.employee_code = f.employee_code.trim() || null;
+      if (!same(birthdayBody(f.birthday), birthdayBody(before.birthday))) body.birthday = birthdayBody(f.birthday);
+      if (Object.keys(body).length) await api.put(`/users/${p.id}/employee-details`, body);
+      if (canJoining && f.joining_date !== before.joining_date) await api.put(`/attendance/profiles/${p.id}`, { joining_date: f.joining_date || null });
+      toast.success(`${p.full_name}: saved`);
+      await load();
+    } catch (err) { toast.error(err); } finally { setSaving(null); }
+  };
+
+  return (
+    <div className="stack-sm">
+      <div className="row wrap" style={{ gap: 8, alignItems: 'center' }}>
+        <input className="input" type="search" placeholder="Find a person or employee ID" aria-label="Find a person or employee ID" value={search} onChange={(e) => setSearch(e.target.value)} style={{ maxWidth: 260 }} />
+        <select className="select" aria-label="Show" value={missing} onChange={(e) => setMissing(e.target.value)} style={{ maxWidth: 230 }}>
+          <option value="">Everyone ({people.length})</option>
+          <option value="code">Without an employee ID ({counts.code})</option>
+          <option value="birthday">Without a birthday ({counts.birthday})</option>
+          {canJoining && <option value="joining">Without a joining date ({counts.joining})</option>}
+        </select>
+        {can('user.edit') && counts.code > 0 && <button type="button" className="btn btn-sm" onClick={() => setFilling(true)}>Fill missing IDs…</button>}
+      </div>
+      <div className="small muted">
+        The joining date is the one attendance, leave and payroll use{canJoining ? '' : '; only someone who sets the attendance policy can change it'}.
+        Birthdays show the year only to you and the person; colleagues see the day and month, and only if the person lets everyone celebrate.
+      </div>
+      <div className="table-wrap">
+        <table className="data employee-table">
+          <thead><tr><th>Person</th><th>Employee ID</th><th>Joining date</th><th>Birthday</th><th aria-label="Save" /></tr></thead>
+          <tbody>
+            {shown.map((p) => {
+              const f = forms[p.id] || formOf(p);
+              const dirty = !same(f, formOf(p));
+              const set = (patch) => setForms((all) => ({ ...all, [p.id]: { ...f, ...patch } }));
+              return (
+                <tr key={p.id} className={dirty ? 'is-dirty' : ''}>
+                  <td>
+                    <Who id={p.id} name={p.full_name} size={22} />
+                    <div className="small muted">{[roleLabel(p.role), p.department_name, p.job_title].filter(Boolean).join(' · ')}{!p.is_active ? ' · switched off' : ''}</div>
+                  </td>
+                  <td>
+                    {p.can_edit
+                      ? <input className="input" aria-label={`Employee ID for ${p.full_name}`} maxLength={40} value={f.employee_code} onChange={(e) => set({ employee_code: e.target.value })} style={{ width: 130 }} />
+                      : <span>{p.employee_code || '—'}</span>}
+                  </td>
+                  <td>
+                    {canJoining
+                      ? <input className="input" type="date" aria-label={`Joining date for ${p.full_name}`} value={f.joining_date} onChange={(e) => set({ joining_date: e.target.value })} style={{ width: 160 }} />
+                      : <span className="tnum">{p.joining_date ? String(p.joining_date).slice(0, 10) : '—'}</span>}
+                  </td>
+                  <td>
+                    {p.can_edit
+                      ? <BirthdayFields value={f.birthday} onChange={(b) => set({ birthday: b })} idPrefix={`bd-${p.id}`} />
+                      : <span>{birthdayWords({ month: p.birth_month, day: p.birth_day, year: p.birth_year }, { withYear: true }) || '—'}</span>}
+                    {p.birth_month && <div><Badge tone={p.birthday_visibility === 'EVERYONE' ? 'good' : 'neutral'}>{VIS[p.birthday_visibility]}</Badge></div>}
+                  </td>
+                  <td>
+                    {(p.can_edit || canJoining) && (
+                      <button type="button" className="btn btn-sm btn-primary" disabled={!dirty || saving === p.id} onClick={() => save(p)}>
+                        {saving === p.id ? 'Saving…' : 'Save'}<span className="sr-only"> {p.full_name}</span>
+                      </button>
+                    )}
+                  </td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      </div>
+      {filling && <FillIds onClose={() => setFilling(false)} onDone={() => { setFilling(false); load(); }} />}
+    </div>
+  );
+}

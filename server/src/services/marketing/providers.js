@@ -34,6 +34,7 @@ export class SendError extends Error {
 // ---------------------------------------------------------------- the outbox (log)
 
 const OUTBOX = [];
+const OUTBOX_RAW_BYTES = 40 * 1024 * 1024;
 export const outbox = () => OUTBOX;
 export const clearOutbox = () => { OUTBOX.length = 0; };
 // tests can make the next sends fail, to exercise retries
@@ -52,8 +53,20 @@ const logProvider = {
     }
     const { raw, messageId } = buildMime({ ...message, messageId: `<${crypto.randomUUID()}@outbox.taskflow>` });
     const providerMessageId = messageId.slice(1, -1);
-    OUTBOX.push({ ...message, raw, providerMessageId, at: new Date().toISOString() });
+    // files are kept as their names and fingerprints, not their bytes
+    const attachments = (message.attachments || []).map((a) => ({
+      filename: a.filename, contentType: a.contentType, size: a.content.length,
+      sha256: crypto.createHash('sha256').update(a.content).digest('hex'),
+    }));
+    OUTBOX.push({ ...message, attachments, raw, size: raw.length, providerMessageId, at: new Date().toISOString() });
     if (OUTBOX.length > 500) OUTBOX.shift();
+    // the whole message is kept for the newest ones only, so large files cannot fill the memory
+    let bytes = 0;
+    for (let i = OUTBOX.length - 1; i >= 0; i -= 1) {
+      if (!OUTBOX[i].raw) continue;
+      bytes += OUTBOX[i].raw.length;
+      if (bytes > OUTBOX_RAW_BYTES && i < OUTBOX.length - 1) OUTBOX[i].raw = null;
+    }
     return { providerMessageId };
   },
 };
@@ -171,6 +184,9 @@ const brevoProvider = {
       textContent: message.text,
       headers: { ...message.headers, 'X-TaskFlow-Ref': message.reference },
       tags: [`tf-${message.reference}`.slice(0, 100)],
+      ...(message.attachments?.length
+        ? { attachment: message.attachments.map((a) => ({ name: a.filename, content: Buffer.from(a.content).toString('base64') })) }
+        : {}),
     };
     let res;
     try {
@@ -190,6 +206,8 @@ const brevoProvider = {
 };
 
 const PROVIDERS = { log: logProvider, smtp: smtpProvider, ses: sesProvider, brevo: brevoProvider };
+/** One provider by name, so tests can check what it would hand over (with a stand-in fetch). */
+export const providerByName = (name) => PROVIDERS[name] || null;
 
 /** The provider in use. In production nothing is chosen for you. */
 export function providerName() {

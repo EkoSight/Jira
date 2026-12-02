@@ -122,11 +122,13 @@ function footerWhy(items) {
  * person gets it and where to change it. No unsubscribe link, no marketing
  * footer: this is a work reminder, changed in My reminders.
  */
-export async function renderShell({ subject, heading, intro = null, cards = [], bodyHtml = '', bodyText = '', button = null, why, label = null }) {
+export async function renderShell({ subject, heading, intro = null, cards = [], bodyHtml = '', bodyText = '', button = null, why, label = null, prefs = null }) {
   const branding = await currentBranding();
   const appName = branding.appName || 'TaskFlow';
   const whyText = String(why || '').replace(/TaskFlow/g, appName);
-  const prefsUrl = app(MY_REMINDERS_PATH);
+  // where the person changes this: My reminders, unless the email says otherwise
+  const prefsUrl = prefs?.url || app(MY_REMINDERS_PATH);
+  const prefsLabel = prefs?.label || 'Change how you get reminders';
   const card = (c) => `<tr><td style="padding:14px 16px;border:1px solid #dfe6e2;border-radius:10px;background:#fbfdfc">
 ${c.title ? `<p style="margin:0 0 8px;font-size:15px;line-height:1.35;font-weight:700;color:#111827">${esc(c.title)}</p>` : ''}
 ${c.lines.map((l) => `<p style="margin:0 0 4px;font-size:14px;line-height:1.45;color:#1f2933">${esc(l)}</p>`).join('\n')}
@@ -146,7 +148,7 @@ ${bodyHtml}
 ${button ? `<p style="margin:18px 0 0"><a href="${esc(button.url)}" style="display:inline-block;background:${GREEN};color:#ffffff;text-decoration:none;font-weight:600;padding:11px 20px;border-radius:8px">${esc(button.label)}</a></p>` : ''}
 <hr style="border:none;border-top:1px solid #e4e9e6;margin:22px 0 14px">
 <p style="margin:0 0 6px;font-size:12px;line-height:1.5;color:#52606d">${esc(whyText)}</p>
-<p style="margin:0 0 6px;font-size:12px;line-height:1.5"><a href="${esc(prefsUrl)}" style="color:${GREEN}">Change how you get reminders</a></p>
+<p style="margin:0 0 6px;font-size:12px;line-height:1.5"><a href="${esc(prefsUrl)}" style="color:${GREEN}">${esc(prefsLabel)}</a></p>
 <p style="margin:0;font-size:12px;color:#7b8794">${esc(appName)}</p>
 </td></tr></table></td></tr></table></body></html>`;
   const text = [
@@ -158,7 +160,7 @@ ${button ? `<p style="margin:18px 0 0"><a href="${esc(button.url)}" style="displ
     ...(button ? [`${button.label}: ${button.url}`, ''] : []),
     '--',
     whyText,
-    `Change how you get reminders: ${prefsUrl}`,
+    `${prefsLabel}: ${prefsUrl}`,
     appName,
   ].join('\n');
   return { subject, html, text };
@@ -286,7 +288,10 @@ export async function sendEmailOutbox(now = new Date(), { limit = 50, onlyIds = 
   const c = await deadlineClock(now, settings);
   for (const row of rows.sort((a, b) => Number(a.id) - Number(b.id))) {
     const cancel = async (why) => { await finishRow(row.id, { status: 'CANCELLED', error: why, now }); out.cancelled += 1; };
-    if (!channel.ready) { await cancel(`Email is not set up (${channel.reason})`); continue; }
+    // a greeting needs only the system sender; reminders also need reminder emails switched on
+    if (row.kind === 'GREETING' ? !channel.readiness.ready : !channel.ready) {
+      await cancel(`Email is not set up (${row.kind === 'GREETING' ? channel.readiness.reason : channel.reason})`); continue;
+    }
     if (['REMINDER', 'SUMMARY'].includes(row.kind) && s.mode === 'OFF') { await cancel('Task reminders are switched off'); continue; }
     const { rows: [user] } = await query(
       'SELECT id, full_name, email, is_active, email_undeliverable_at, email_undeliverable_reason FROM users WHERE id = $1',
@@ -304,6 +309,12 @@ export async function sendEmailOutbox(now = new Date(), { limit = 50, onlyIds = 
         const { cards, test } = await reminderCards(row, c);
         if (!cards.length) { await cancel('Every task in it was finished or changed before it went'); continue; }
         content = await renderReminderEmail(cards, { test });
+      } else if (row.kind === 'GREETING') {
+        const p = row.payload || {};
+        content = await renderShell({
+          subject: p.subject, heading: p.heading, intro: p.intro, bodyHtml: p.html || '', bodyText: p.text || '',
+          button: p.button || null, why: p.why, label: p.test ? 'TEST' : null, prefs: p.prefs || null,
+        });
       } else if (row.kind === 'SUMMARY') {
         content = await renderSummaryEmail(row.payload || {});
       } else {

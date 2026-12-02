@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import { api } from '../api/client.js';
 import { useAuth, useRefData, useToast } from '../state/AppState.jsx';
 import { Avatar, Badge, ConfirmButton, EmptyState, Field, Icon, Modal, Spinner } from '../components/ui.jsx';
@@ -9,6 +9,9 @@ import { WORKLOAD_STATUS, loadSummary, relativeTime } from '../lib/format.js';
 import { AwayBadge, TeamCalendar } from '../components/Availability.jsx';
 import { EmailTick, ResetPasswordDialog, SignInPanel, SignInResult, useEmailReadiness } from '../components/AccountEmails.jsx';
 import PermissionPicker from '../components/PermissionPicker.jsx';
+import EmployeeDetails from '../components/EmployeeDetails.jsx';
+import { BirthdayFields } from '../components/Celebrations.jsx';
+import { birthdayBody, birthdayWords } from '../lib/birthdays.js';
 
 const ROLE_NOTE = {
   super_admin: 'The founders: every permission, always. Not part of attendance, check-in, reminders or the standup',
@@ -51,7 +54,27 @@ function MemberDialog({ member, onClose, onSaved }) {
     extra_permissions: member?.extra_permissions || [],
     revoked_permissions: member?.revoked_permissions || [],
     external_user_id: member?.external_user_id || '',
+    // employee details (Employee details on the Team page has them for everyone)
+    employee_code: member?.employee_code || '',
+    birthday: { month: '', day: '', year: '' },
+    joining_date: '',
   });
+  const [details, setDetails] = useState(null);
+  const canJoining = can('attendance.policy');
+  useEffect(() => {
+    if (isNew || !(can('user.edit') || canJoining || can('payroll.view') || can('attendance.all'))) return;
+    api.get('/users/employee-details', { inactive: 1 }).then((r) => {
+      const row = r.people.find((p) => p.id === member.id);
+      if (!row) return;
+      setDetails(row);
+      setForm((c) => ({
+        ...c,
+        employee_code: row.employee_code || '',
+        birthday: { month: row.birth_month || '', day: row.birth_day || '', year: row.birth_year || '' },
+        joining_date: row.joining_date ? String(row.joining_date).slice(0, 10) : '',
+      }));
+    }).catch(() => {});
+  }, [isNew, member?.id]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
     api.permissionCatalogue().then(setCatalogue).catch(() => {});
@@ -84,12 +107,32 @@ function MemberDialog({ member, onClose, onSaved }) {
       // the role only when it can and did change: an unchanged form never asks for more
       if (!isNew && (!accessEditable || form.role === member.role)) delete payload.role;
 
+      if (Boolean(form.birthday.month) !== Boolean(form.birthday.day)) throw new Error('Choose both the day and the month of the birthday');
+      // the employee id, birthday and joining date, saved beside the profile
+      const saveDetails = async (id, before) => {
+        const body = {};
+        const code = form.employee_code.trim() || null;
+        if (detailsEditable && code !== (before.employee_code || null)) body.employee_code = code;
+        if (detailsEditable && JSON.stringify(birthdayBody(form.birthday)) !== JSON.stringify(birthdayBody(before.birthday))) body.birthday = birthdayBody(form.birthday);
+        if (Object.keys(body).length) await api.put(`/users/${id}/employee-details`, body);
+        if (canJoining && form.joining_date !== (before.joining_date || '')) await api.put(`/attendance/profiles/${id}`, { joining_date: form.joining_date || null });
+      };
       if (isNew) {
-        const result = await api.createUser({ ...payload, email_details: Boolean(readiness?.ready && emailIt) });
+        const result = await api.createUser({ ...payload, employee_code: form.employee_code.trim() || null, email_details: Boolean(readiness?.ready && emailIt) });
+        try {
+          await saveDetails(result.user.id, { employee_code: form.employee_code.trim() || null, birthday: {}, joining_date: '' });
+        } catch (err) {
+          toast.error(`Added, but the birthday or joining date was not saved: ${err.message}`);
+        }
         setCreated(result);
         toast.success(`${result.user.full_name} added`);
       } else {
         await api.updateUser(member.id, payload);
+        await saveDetails(member.id, {
+          employee_code: details ? details.employee_code : member.employee_code,
+          birthday: details ? { month: details.birth_month, day: details.birth_day, year: details.birth_year } : {},
+          joining_date: details?.joining_date ? String(details.joining_date).slice(0, 10) : '',
+        });
         toast.success('Saved');
         onClose();
       }
@@ -115,6 +158,8 @@ function MemberDialog({ member, onClose, onSaved }) {
 
   // their own account, or someone at or above the viewer: profile only
   const accessEditable = isNew || (member.id !== user?.id && canManageAccount(user, member));
+  // the employee id and birthday: for those who edit people below them
+  const detailsEditable = isNew ? can('user.edit') : Boolean(details?.can_edit);
   const superAdmin = form.role === 'super_admin';
   const roles = [...new Set([...(catalogue.assignableRoles || []), form.role])].filter(Boolean);
   const grantable = new Set(catalogue.grantable || Object.keys(catalogue.permissions || {}));
@@ -159,6 +204,23 @@ function MemberDialog({ member, onClose, onSaved }) {
           <Field label="Job title">
             <input className="input" value={form.job_title} onChange={set('job_title')} placeholder="Agronomist" />
           </Field>
+          <Field label="Employee ID" hint={isNew ? 'Optional: the company\'s own id, for example EMP-012' : detailsEditable ? 'Unique: no two people share one' : 'Set by someone above them on the Team page'}>
+            <input className="input" maxLength={40} value={form.employee_code} onChange={set('employee_code')} disabled={!detailsEditable} />
+          </Field>
+          {(canJoining || details?.joining_date) && (
+            <Field label="Joining date" hint={canJoining ? 'Attendance, leave and payroll use it' : undefined}>
+              <input className="input" type="date" value={form.joining_date} onChange={set('joining_date')} disabled={!canJoining} />
+            </Field>
+          )}
+          {(detailsEditable || details?.birth_month) && (
+            <div className="grid-span-2">
+              <Field label="Birthday" hint="For greetings on the day. The year is optional and never shown to colleagues; the person chooses how it is celebrated in My account.">
+                {detailsEditable
+                  ? <BirthdayFields value={form.birthday} onChange={(b) => setForm((c) => ({ ...c, birthday: b }))} idPrefix="member-bd" />
+                  : <span>{birthdayWords({ month: details?.birth_month, day: details?.birth_day }) || '—'}</span>}
+              </Field>
+            </div>
+          )}
           <Field
             label="Role"
             hint={!accessEditable && !isNew
@@ -263,6 +325,10 @@ export default function Team() {
   const [editing, setEditing] = useState(undefined);
   const [search, setSearch] = useState('');
   const [showInactive, setShowInactive] = useState(false);
+  const [params, setParams] = useSearchParams();
+  const detailsAllowed = can('user.edit') || can('attendance.policy') || can('attendance.all') || can('payroll.view');
+  const view = detailsAllowed && params.get('view') === 'details' ? 'details' : 'people';
+  const setView = (v) => setParams(v === 'details' ? { view: 'details' } : {}, { replace: true });
 
   const load = () => {
     setLoading(true);
@@ -302,7 +368,8 @@ export default function Team() {
     (m) =>
       !search ||
       m.full_name.toLowerCase().includes(search.toLowerCase()) ||
-      m.email.toLowerCase().includes(search.toLowerCase()),
+      m.email.toLowerCase().includes(search.toLowerCase()) ||
+      String(m.employee_code || '').toLowerCase().includes(search.toLowerCase()),
   );
 
   return (
@@ -319,6 +386,14 @@ export default function Team() {
         )}
       </div>
 
+      {detailsAllowed && (
+        <div className="tabs" role="tablist" aria-label="Team views">
+          <button type="button" role="tab" aria-selected={view === 'people'} className={`tab ${view === 'people' ? 'active' : ''}`} onClick={() => setView('people')}>People</button>
+          <button type="button" role="tab" aria-selected={view === 'details'} className={`tab ${view === 'details' ? 'active' : ''}`} onClick={() => setView('details')}>Employee details</button>
+        </div>
+      )}
+
+      {view === 'details' ? <EmployeeDetails /> : <>
       <TeamCalendar />
 
       <div className="filters">
@@ -361,7 +436,7 @@ export default function Team() {
                             <AwayBadge entry={member.away_today} compact />
                           </div>
                           <div className="small muted">
-                            {member.job_title || 'No title'} · {member.department_name || 'No department'}
+                            {member.employee_code ? `${member.employee_code} · ` : ''}{member.job_title || 'No title'} · {member.department_name || 'No department'}
                           </div>
                         </div>
                       </div>
@@ -443,6 +518,7 @@ export default function Team() {
           </table>
         </div>
       )}
+      </>}
 
       {resetting && <ResetPasswordDialog member={resetting} onClose={() => { setResetting(null); load(); }} />}
 

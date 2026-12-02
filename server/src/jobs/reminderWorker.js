@@ -12,6 +12,7 @@ import { query } from '../db/pool.js';
 import { followUpFailedChats, hhmm, reminderSettings, replanSweep, sendDueTaskReminders } from '../services/taskReminders.js';
 import { queueBacklogReviews } from '../services/taskSummaries.js';
 import { followUpFailedEmails, queueEmailSummaries, sendEmailOutbox } from '../services/reminderEmail.js';
+import { sendBirthdayGreetings } from '../services/celebrations.js';
 import { coverageReport } from '../services/coverage.js';
 import { deadlineClock } from '../services/deadlines.js';
 import { planSweep, sendDueOccurrences } from '../services/workspace/reminders.js';
@@ -49,6 +50,8 @@ export async function runReminderTick({ now = new Date(), force = false } = {}) 
   await step('fallbacks', () => followUpFailedChats(now), out);
   await step('backlog', () => queueBacklogReviews(now), out);
   await step('emailSummaries', () => queueEmailSummaries(now), out);
+  // birthday greetings (off until an administrator switches them on), before the email pass sends them
+  await step('birthdays', () => sendBirthdayGreetings(now), out);
   await step('emailed', () => sendEmailOutbox(now), out);
   await step('emailFallbacks', () => followUpFailedEmails(now), out);
   const c = await deadlineClock(now);

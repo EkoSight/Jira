@@ -578,6 +578,18 @@ export const DEFAULT_SETTINGS = {
     // "Forgot password?" on the sign-in page
     forgotPassword: true,
   },
+  // Birthday greetings (docs/EMPLOYEE_DETAILS.md): off until an administrator
+  // switches them on. Each person chooses how their own birthday is celebrated.
+  celebrations: {
+    enabled: false,
+    time: '09:45',
+    until: '20:00',
+    email: true,
+    chat: true,
+    // a post in the person's team space in Google Chat
+    announce: false,
+    message: '',
+  },
   projects: { enabled: true },
   // To-dos and the notebook (docs/TODOS.md). Off hides every surface; the data is kept.
   todos: { enabled: true },
