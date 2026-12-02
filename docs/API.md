@@ -1137,12 +1137,12 @@ See `EMPLOYEE_DETAILS.md`.
 
 | Method | Route | Permission |
 |---|---|---|
-| GET | `/celebrations` | signed in — `{ today, birthdays_today: [{ id, full_name, department_name, month, day, mine, can_wish, wished }], upcoming: [{ …, date, in_days, words }], is_my_birthday, my_wishes }`: people who let everyone celebrate (and yourself), next 7 days; never a year |
-| POST | `/celebrations/:userId/wish` | signed in — `{ message }` (≤ 280): on the day, to someone who lets everyone celebrate; one a year, sending again changes it; the first notifies them |
-| GET / PUT | `/celebrations/me` | signed in, yourself — `{ birthday: { month, day, year? } \| null, visibility: EVERYONE / ME_ONLY / NONE }`; GET also `choices` |
-| GET / PUT | `/celebrations/settings` | `settings.manage` — `{ enabled, time, until, email, chat, announce, message }`; GET also whether email and Chat are ready. Audited |
-| POST | `/celebrations/test` | `settings.manage` — your own greeting now, labelled TEST: `{ bell, email, chat, skipped }` |
-| GET | `/celebrations/log?limit=` | `settings.manage` — what went out, by person and channel, with delivery |
+| GET | `/celebrations` | signed in — `{ today, birthdays_today: [{ id, full_name, department_name, month, day, mine, can_wish, wished }], upcoming: [{ …, date, in_days, words }], is_my_birthday, my_wishes, anniversaries_today: [{ id, full_name, department_name, years, mine, can_wish, wished }], anniversaries_upcoming: [{ …, date, in_days, years, words }], is_my_anniversary, my_years, my_anniversary_wishes }`: people who let everyone celebrate (and yourself), next 7 days; never a year of birth or a joining date. Anniversaries only while switched on |
+| POST | `/celebrations/:userId/wish` | signed in — `{ message, kind?: BIRTHDAY (default) / ANNIVERSARY }` (≤ 280): on the day, to someone who lets everyone celebrate; one a year each, sending again changes it; the first notifies them |
+| GET / PUT | `/celebrations/me` | signed in, yourself — `{ birthday: { month, day, year? } \| null, visibility, anniversary_visibility }` (each EVERYONE / ME_ONLY / NONE); GET also `choices` and `anniversary: { joining_date, visibility, celebrated }` (your own joining date, to you only) |
+| GET / PUT | `/celebrations/settings` | `settings.manage` — `{ enabled, time, until, email, chat, announce, message, anniversaries, anniversaryMessage }`; `enabled` and `anniversaries` are true by default (greetings are automatic). GET also whether email and Chat are ready. Audited |
+| POST | `/celebrations/test` | `settings.manage` — `{ kind?: BIRTHDAY / ANNIVERSARY }`: your own greeting now, labelled TEST: `{ bell, email, chat, skipped }` |
+| GET | `/celebrations/log?limit=` | `settings.manage` — what went out, by person, kind (BIRTHDAY / ANNIVERSARY) and channel, with delivery |
 
 `POST /users` also takes `employee_code`. `GET /users` includes `employee_code` (never a birthday).
 

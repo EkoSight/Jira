@@ -19,3 +19,18 @@ export function birthdayBody({ month, day, year }) {
   if (!month || !day) return { month: null, day: null, year: null };
   return { month: Number(month), day: Number(day), year: year ? Number(year) : null };
 }
+
+/** "1 year", "5 years". */
+export const yearsWords = (n) => `${n} ${Number(n) === 1 ? 'year' : 'years'}`;
+
+/** "14 September 2021" from YYYY-MM-DD, and the work anniversary it gives: { day words, next year, years then }. */
+export function anniversaryOf(joiningDate, today) {
+  const m = String(joiningDate || '').match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if (!m) return null;
+  const [jy, jm, jd] = [Number(m[1]), Number(m[2]), Number(m[3])];
+  const [ty, tm, td] = String(today).split('-').map(Number);
+  const passed = tm > jm || (tm === jm && td > jd);
+  const year = passed ? ty + 1 : ty;
+  return { joined: `${jd} ${MONTHS[jm - 1]} ${jy}`, day: `${jd} ${MONTHS[jm - 1]}`, year, years: year - jy };
+}
+

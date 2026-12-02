@@ -578,10 +578,11 @@ export const DEFAULT_SETTINGS = {
     // "Forgot password?" on the sign-in page
     forgotPassword: true,
   },
-  // Birthday greetings (docs/EMPLOYEE_DETAILS.md): off until an administrator
-  // switches them on. Each person chooses how their own birthday is celebrated.
+  // Birthday and work anniversary greetings (docs/EMPLOYEE_DETAILS.md): on by
+  // default, as the owner asked; an administrator can switch either off. Each
+  // person chooses how their own is celebrated (or not at all) in My account.
   celebrations: {
-    enabled: false,
+    enabled: true,
     time: '09:45',
     until: '20:00',
     email: true,
@@ -589,6 +590,10 @@ export const DEFAULT_SETTINGS = {
     // a post in the person's team space in Google Chat
     announce: false,
     message: '',
+    // work anniversaries, from the joining date: colleagues see the day and the
+    // years of people who let everyone celebrate
+    anniversaries: true,
+    anniversaryMessage: '',
   },
   // Employee ids (docs/EMPLOYEE_DETAILS.md): given automatically to new people
   // and to anyone without one. prefix null = follow the ids already in use

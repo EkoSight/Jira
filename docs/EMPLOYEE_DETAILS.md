@@ -1,9 +1,15 @@
-# Employee details and birthdays
+# Employee details, birthdays and work anniversaries
 
 Each person's **employee ID**, **joining date** and **birthday**, managed on the
-Team page. On someone's birthday, TaskFlow greets them by email, in Google
-Chat and in the bell, and colleagues can celebrate it on their home page.
-Nothing is sent until an administrator switches greetings on.
+Team page. On someone's birthday and on their work anniversary, TaskFlow greets
+them by email, in Google Chat and in the bell, and colleagues can celebrate it
+on their home page.
+
+**Greetings are automatic:** they are on by default, as the owner asked, and go
+out on the day without anyone doing anything. An administrator can switch
+birthdays or work anniversaries off in Settings → Celebrations, and each person
+chooses in My account whether theirs is celebrated with colleagues, greeted
+privately, or not at all.
 
 ## Employee details
 
@@ -75,7 +81,8 @@ In **My account → My birthday** (and shown on Employee details):
 
 **Settings → Celebrations** (administrators):
 
-- **On or off.** Off until switched on, with a confirmation.
+- **On or off.** On by default (greetings are automatic). Switching them off
+  and on again is recorded in the audit trail.
 - **The greeting time,** India time (default 09:45). A greeting the server
   could not send then still goes until the "late" limit (default 20:00).
   After that it is recorded as missed.
@@ -138,6 +145,46 @@ Nothing existing changes. The joining date is not copied or moved.
 Greetings already queued in the outboxes would still be delivered. To stop
 them, switch greetings off first and let the outboxes empty.
 
+## Work anniversaries
+
+From each person's **joining date**: the one attendance, leave and payroll
+already use (`employee_work_profiles.joining_date`). Nothing is copied.
+
+- **Automatic,** like birthdays: on by default, at the same time of day, on
+  the same channels (the bell, email, Google Chat, and the team-space post when
+  that is on). **Settings → Celebrations → Work anniversaries** switches them
+  off, sets an extra line ("Lunch is on us today.") and sends a test.
+- **Who:** active people completing one year or more, who have not left (an
+  exit date in the past). Nobody in the year they join. People who joined on
+  29 February are celebrated on 28 February in other years.
+- **The greeting:**
+
+  > 🎉 **Happy work anniversary, Mona!**
+  > 4 years at EkoSight today. Thank you for everything you do.
+  > *(the extra line, if set)*
+
+  The email's footer links to **Change your work anniversary settings**.
+- **Each person's choice,** in **My account → My work anniversary** (which also
+  shows them their own joining date): celebrate with colleagues (the default),
+  a private greeting, or no greetings. Only HR changes the joining date.
+- **The home page:** today's work anniversaries ("Mona Sample · 4 years with us
+  today") with **Congratulate** (one message each a year; sending again changes
+  it), and those in the next 7 days with the years. Colleagues see the day and
+  the number of years, which together show when the person joined; the API
+  does not send the joining date itself to colleagues.
+- **Once:** one log row per person, year and channel, kept apart from
+  birthdays, so someone whose birthday is the same day gets both.
+
+**Data (migration 047, additive only):**
+
+- `users.anniversary_visibility`, default `EVERYONE`, with a CHECK;
+- `celebration_log.kind` also allows `ANNIVERSARY` (the CHECK widened,
+  `BIRTHDAY` kept);
+- a new table `anniversary_wishes`.
+
+Rollback: the previous version ignores the column and the table. Its CHECK on
+the log would still allow `ANNIVERSARY`, which it never writes.
+
 ## Decisions for the owner (defaults used)
 
 1. **Birthdays are celebrated with colleagues by default.** Each person can
@@ -148,11 +195,15 @@ them, switch greetings off first and let the outboxes empty.
 3. **Greeting time 09:45.** Late greetings go until 20:00.
 4. **People can enter their own birthday** in My account. HR can also enter
    or correct it.
-5. **Work anniversaries** (from the joining date) are not celebrated yet. They
-   can be added the same way.
+5. **Work anniversaries** are celebrated the same way (see "Work
+   anniversaries" above), with each person's own choice, default "celebrate
+   with colleagues".
 6. **Employee IDs are given automatically, to everyone** (as you asked),
    including people already in TaskFlow, in joining-date order. People who
    are switched off are left out unless switched on again.
+7. **Greetings are automatic** (as you asked): birthdays and work
+   anniversaries are on by default. If an administrator had already saved
+   Settings → Celebrations with greetings off, that choice is kept.
 
 ## What an administrator must do on the live site
 
@@ -165,9 +216,10 @@ them, switch greetings off first and let the outboxes empty.
      only IDs given after that follow it;
    - check joining dates;
    - enter birthdays, or ask people to add their own in My account.
-3. **Settings → Celebrations:** set the time and the extra line, and press
-   **Send a test to me**.
-4. **Switch greetings on.**
+3. **Settings → Celebrations:** greetings are already on. Check the time and
+   the extra lines, and press **Send a test to me** for a birthday and for a
+   work anniversary. If greetings show as off there, someone saved them off
+   before this update: switch them on.
 
 ## What was tested
 
@@ -219,6 +271,33 @@ them, switch greetings off first and let the outboxes empty.
   It also found that initials on the first Add member colour (#2a78d6) missed
   the contrast minimum by a hair. Initials now use pure black whenever neither
   white nor near-black is readable enough.
+
+**Work anniversaries and automatic greetings** (added later):
+
+- **`server/tests/employeeDetails.test.js`, 2 more tests (11 in all):**
+  - greeted once with the years and the extra line;
+  - not in the joining year or after leaving;
+  - private choices kept; the team-space post only when allowed;
+  - a birthday on the same day still greeted;
+  - 29 February joiners on 28 February;
+  - the home page only while on, and only who lets everyone celebrate;
+  - congratulations once a year; My account shows the person's own joining
+    date and saves their choice;
+  - the anniversary test greeting.
+- **A browser walk** on the walk-through copy with the workers running
+  (made-up people, the development outbox only), 27 of 27:
+  - automatic: nothing switched on by hand, and both already on in Settings;
+  - the extra line and a test;
+  - the worker greeting a work anniversary (bell and email) and a birthday,
+    and nobody in their joining year;
+  - a colleague's home card with today's and coming anniversaries, and
+    congratulations;
+  - the person's own card at phone width in dark mode;
+  - My work anniversary, made private;
+  - the log; switching work anniversaries off and on again;
+  - axe (WCAG A/AA) on every new screen. It found the small grey notes in
+    the home card too faint on its tinted rows in dark mode (4.45:1); they now
+    use the stronger text colour there.
 
 **Not verified:** delivery through a real email service or Google Chat on the
 live site.

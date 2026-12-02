@@ -4708,6 +4708,7 @@ button.mkt-tcard:hover, button.mkt-tcard.is-selected { border-color: #073F2A; bo
 /* ---------------------------------------------------------- celebrations and employee details */
 .celebrations-card { margin-bottom: 12px; border-color: var(--brand-wash); background: linear-gradient(135deg, var(--brand-wash), var(--surface) 60%); }
 .celebrations-title { margin: 0; font-size: 16px; display: flex; gap: 8px; align-items: center; }
+.celebrations-card .muted { color: var(--ink-2); } /* the faint grey misses 4.5:1 on its tinted ground and striped rows in dark mode */
 .celebration-me { display: flex; flex-direction: column; gap: 6px; padding: 10px 12px; border-radius: var(--radius-sm); background: var(--surface); border: 1px solid var(--border); }
 .plain-fieldset { border: 0; margin: 0; padding: 0; }
 .employee-table td { vertical-align: top; position: relative; }

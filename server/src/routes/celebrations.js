@@ -29,11 +29,11 @@ router.get('/', asyncHandler(async (req, res) => {
 
 /** A wish to a colleague on their birthday (one a year each; sending again changes it). */
 router.post('/:userId/wish', asyncHandler(async (req, res) => {
-  const { message } = z.object({ message: z.string().max(400) }).parse(req.body || {});
+  const { message, kind } = z.object({ message: z.string().max(400), kind: z.enum(['BIRTHDAY', 'ANNIVERSARY']).default('BIRTHDAY') }).parse(req.body || {});
   const key = `wish:${req.currentUser.id}`;
   if (wishLimit.blocked(key)) throw badRequest('Too many wishes for now. Try again later.');
   wishLimit.hit(key);
-  res.json(await sendWish(req.currentUser, Number(req.params.userId), message));
+  res.json(await sendWish(req.currentUser, Number(req.params.userId), message, { kind }));
 }));
 
 /** My birthday and how it is celebrated. */
@@ -45,6 +45,7 @@ router.put('/me', asyncHandler(async (req, res) => {
   const body = z.object({
     birthday: z.object({ month: z.number().int().nullable().optional(), day: z.number().int().nullable().optional(), year: z.number().int().nullable().optional() }).nullable().optional(),
     visibility: z.enum(['EVERYONE', 'ME_ONLY', 'NONE']).optional(),
+    anniversary_visibility: z.enum(['EVERYONE', 'ME_ONLY', 'NONE']).optional(),
   }).parse(req.body || {});
   res.json(await saveMyBirthday(req.currentUser, body));
 }));
@@ -71,6 +72,8 @@ router.put('/settings', manage, asyncHandler(async (req, res) => {
     chat: z.boolean().optional(),
     announce: z.boolean().optional(),
     message: z.string().max(300).optional(),
+    anniversaries: z.boolean().optional(),
+    anniversaryMessage: z.string().max(300).optional(),
   }).parse(req.body || {});
   const all = await getSettings();
   const before = all.celebrations || {};
@@ -79,7 +82,10 @@ router.put('/settings', manage, asyncHandler(async (req, res) => {
   await updateSetting('celebrations', next, req.currentUser.id);
   await audit(null, {
     entityType: 'CELEBRATIONS', entityId: 1, actorId: req.currentUser.id, action: 'SETTINGS_CHANGED', before, after: next,
-    reason: body.enabled !== undefined && body.enabled !== (before.enabled === true) ? (body.enabled ? 'Birthday greetings switched on' : 'Birthday greetings switched off') : null,
+    reason: [
+      body.enabled !== undefined && body.enabled !== (before.enabled === true) ? (body.enabled ? 'Birthday greetings switched on' : 'Birthday greetings switched off') : null,
+      body.anniversaries !== undefined && body.anniversaries !== (before.anniversaries === true) ? (body.anniversaries ? 'Work anniversaries switched on' : 'Work anniversaries switched off') : null,
+    ].filter(Boolean).join('; ') || null,
   });
   res.json({ celebrations: celebrationSettings(await getSettings()) });
 }));
@@ -89,7 +95,8 @@ router.post('/test', manage, asyncHandler(async (req, res) => {
   const key = `test:${req.currentUser.id}`;
   if (testLimit.blocked(key)) throw badRequest(`Too many tests. Try again in ${testLimit.waitMinutes(key)} minutes.`);
   testLimit.hit(key);
-  res.json(await sendTestGreeting(req.currentUser));
+  const kind = req.body?.kind === 'ANNIVERSARY' ? 'ANNIVERSARY' : 'BIRTHDAY';
+  res.json(await sendTestGreeting(req.currentUser, { kind }));
 }));
 
 router.get('/log', manage, asyncHandler(async (req, res) => {

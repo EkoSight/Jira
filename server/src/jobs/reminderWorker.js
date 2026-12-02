@@ -12,7 +12,7 @@ import { query } from '../db/pool.js';
 import { followUpFailedChats, hhmm, reminderSettings, replanSweep, sendDueTaskReminders } from '../services/taskReminders.js';
 import { queueBacklogReviews } from '../services/taskSummaries.js';
 import { followUpFailedEmails, queueEmailSummaries, sendEmailOutbox } from '../services/reminderEmail.js';
-import { sendBirthdayGreetings } from '../services/celebrations.js';
+import { sendAnniversaryGreetings, sendBirthdayGreetings } from '../services/celebrations.js';
 import { assignMissingEmployeeCodes } from '../services/employeeDetails.js';
 import { coverageReport } from '../services/coverage.js';
 import { deadlineClock } from '../services/deadlines.js';
@@ -53,8 +53,10 @@ export async function runReminderTick({ now = new Date(), force = false } = {}) 
   await step('emailSummaries', () => queueEmailSummaries(now), out);
   // employee ids for anyone without one (while ids are given automatically)
   await step('employeeIds', () => assignMissingEmployeeCodes(), out);
-  // birthday greetings (off until an administrator switches them on), before the email pass sends them
+  // birthday greetings (automatic unless an administrator switched them off), before the email pass sends them
   await step('birthdays', () => sendBirthdayGreetings(now), out);
+  // work anniversaries (the same)
+  await step('anniversaries', () => sendAnniversaryGreetings(now), out);
   await step('emailed', () => sendEmailOutbox(now), out);
   await step('emailFallbacks', () => followUpFailedEmails(now), out);
   const c = await deadlineClock(now);

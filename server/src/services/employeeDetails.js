@@ -276,12 +276,16 @@ export async function saveEmployeeDetails(actor, targetId, body) {
 }
 
 /** The person's own birthday and how it is celebrated (My account). */
-export async function saveMyBirthday(user, { birthday, visibility }) {
+export async function saveMyBirthday(user, { birthday, visibility, anniversary_visibility: anniversary }) {
   const next = {};
   if (birthday !== undefined) Object.assign(next, cleanBirthday(birthday || {}));
   if (visibility !== undefined) {
     if (!VISIBILITY.includes(visibility)) throw badRequest('Choose how your birthday is celebrated');
     next.birthday_visibility = visibility;
+  }
+  if (anniversary !== undefined) {
+    if (!VISIBILITY.includes(anniversary)) throw badRequest('Choose how your work anniversary is celebrated');
+    next.anniversary_visibility = anniversary;
   }
   if (!Object.keys(next).length) throw badRequest('Nothing to change');
   const keys = Object.keys(next);
@@ -289,18 +293,31 @@ export async function saveMyBirthday(user, { birthday, visibility }) {
     await client.query(`UPDATE users SET ${keys.map((k, i) => `${k} = $${i + 2}`).join(', ')}, updated_at = now() WHERE id = $1`, [user.id, ...keys.map((k) => next[k])]);
     await audit(client, {
       entityType: 'EMPLOYEE_DETAILS', entityId: user.id, subjectUserId: user.id, actorId: user.id, action: 'BIRTHDAY_SET_BY_SELF',
-      after: { birthday_set: birthday === undefined ? undefined : Boolean(next.birth_month), visibility: next.birthday_visibility }, source: 'my_account',
+      after: { birthday_set: birthday === undefined ? undefined : Boolean(next.birth_month), visibility: next.birthday_visibility, anniversary_visibility: next.anniversary_visibility }, source: 'my_account',
     });
   });
   return myBirthday(user.id);
 }
 
+/** My birthday, and my work anniversary from my joining date (which only HR changes); how each is celebrated. */
 export async function myBirthday(userId) {
-  const { rows: [r] } = await query('SELECT birth_month, birth_day, birth_year, birthday_visibility FROM users WHERE id = $1', [userId]);
+  const { rows: [r] } = await query(
+    `SELECT u.birth_month, u.birth_day, u.birth_year, u.birthday_visibility, u.anniversary_visibility,
+            to_char(p.joining_date, 'YYYY-MM-DD') AS joining_date
+       FROM users u LEFT JOIN employee_work_profiles p ON p.user_id = u.id WHERE u.id = $1`,
+    [userId],
+  );
+  const all = await getSettings();
   return {
     birthday: r?.birth_month ? { month: r.birth_month, day: r.birth_day, year: r.birth_year } : null,
     visibility: r?.birthday_visibility || 'EVERYONE',
     choices: VISIBILITY.map((v) => ({ value: v, label: VISIBILITY_WORDS[v] })),
+    anniversary: {
+      // the person's own joining date, shown to them only
+      joining_date: r?.joining_date || null,
+      visibility: r?.anniversary_visibility || 'EVERYONE',
+      celebrated: all.celebrations?.anniversaries !== false,
+    },
   };
 }
 

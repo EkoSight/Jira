@@ -11,10 +11,14 @@
  *     shown only to the person and those who edit their record, never in the
  *     team list;
  *   - each person's choice: everyone / me only / none;
- *   - greetings: off until switched on; once per person per year per channel;
+ *   - greetings: automatic (on by default), nothing while switched off; once
+ *     per person per year per channel;
  *     the bell, email (own address) and Chat; the team space only when allowed;
  *     29 February on 28 February in a common year; a missed one recorded;
- *   - celebrating: today's and upcoming birthdays, wishes once a year.
+ *   - celebrating: today's and upcoming birthdays, wishes once a year;
+ *   - work anniversaries: automatic too, off when switched off; once with the years; not in
+ *     the joining year or after leaving; private choices kept; on the home
+ *     page with congratulations; a birthday on the same day still greeted.
  *
  * Made-up people (example.com); email goes to the outbox stand-in; Google Chat
  * is a stand-in that records what it was given.
@@ -32,7 +36,9 @@ import { updateSetting, getSettings } from '../src/services/settings.js';
 import { outbox, clearOutbox } from '../src/services/marketing/providers.js';
 import { deliverOutbox } from '../src/services/googleChat.js';
 import { sendEmailOutbox } from '../src/services/reminderEmail.js';
-import { sendBirthdayGreetings, birthdayKeysFor, nextOccurrence } from '../src/services/celebrations.js';
+import {
+  anniversaryWords, sendAnniversaryGreetings, sendBirthdayGreetings, birthdayKeysFor, nextOccurrence,
+} from '../src/services/celebrations.js';
 import {
   assignMissingEmployeeCodes, cleanBirthday, cleanEmployeeCode, formatCode, inferFormat, nextNumber,
 } from '../src/services/employeeDetails.js';
@@ -300,7 +306,7 @@ test('celebrating at work: today and the next week, of those who let everyone ce
   assert.equal(ok(await call('GET', '/celebrations', { token: tokens.mgr })).birthdays_today[0].wished, true);
 });
 
-test('greetings: off until switched on, then once per person and channel; private choices kept; own address only', async (t) => {
+test('greetings: automatic (on by default), nothing while switched off, once per person and channel; private choices kept; own address only', async (t) => {
   if (skip(t)) return;
   const D = '2027-03-15';
   await setBirthday('isha', 3, 15, 1994, 'EVERYONE');
@@ -308,8 +314,13 @@ test('greetings: off until switched on, then once per person and channel; privat
   await setBirthday('kiran', 3, 15, null, 'NONE');
   await setBirthday('late', 1, 1);
   await setBirthday('leap', 1, 2);
-  // off by default: nothing at all
+  // automatic: on with nobody having switched anything on
   await celebrations({});
+  const defaults = ok(await call('GET', '/celebrations/settings', { token: tokens.admin })).celebrations;
+  assert.equal(defaults.enabled, true, 'birthday greetings are on by default');
+  assert.equal(defaults.anniversaries, true, 'work anniversaries are on by default');
+  // switched off by an administrator: nothing at all
+  ok(await call('PUT', '/celebrations/settings', { token: tokens.admin, body: { enabled: false } }));
   assert.match((await sendBirthdayGreetings(IST(D, '10:00'))).why, /switched off/);
   assert.equal((await query('SELECT COUNT(*)::int AS n FROM celebration_log WHERE year = 2027')).rows[0].n, 0);
   // on, with the team-space post
@@ -392,3 +403,112 @@ test('"Send a test to me" goes only to the administrator, labelled TEST; setting
   assert.ok(log.some((l) => l.test && l.channel === 'EMAIL'));
   assert.equal((await call('PUT', '/celebrations/settings', { token: tokens.admin, body: { time: '18:00', until: '09:00' } })).status, 400);
 });
+
+const setJoining = (key, date, exit = null) => query(
+  `INSERT INTO employee_work_profiles (user_id, joining_date, exit_date) VALUES ($1, $2, $3)
+   ON CONFLICT (user_id) DO UPDATE SET joining_date = EXCLUDED.joining_date, exit_date = EXCLUDED.exit_date`,
+  [ids[key], date, exit],
+);
+const anniversaryChoice = (key, v) => query('UPDATE users SET anniversary_visibility = $2 WHERE id = $1', [ids[key], v]);
+
+test('work anniversaries: nothing while switched off; once with the years; not in the joining year or after leaving; private choices kept', async (t) => {
+  if (skip(t)) return;
+  const D = '2028-09-14';
+  await setJoining('isha', '2021-09-14');
+  await setJoining('raj', '2025-09-14');
+  await setJoining('kiran', '2019-09-14');
+  await setJoining('leap', '2028-09-14');            // joins today: nothing yet
+  await setJoining('late', '2020-09-14', '2026-03-31'); // has left
+  await anniversaryChoice('isha', 'EVERYONE');
+  await anniversaryChoice('raj', 'ME_ONLY');
+  await anniversaryChoice('kiran', 'NONE');
+  // Isha's birthday is the same day: both greetings go
+  await setBirthday('isha', 9, 14, null, 'EVERYONE');
+  ok(await call('PUT', '/celebrations/settings', { token: tokens.admin, body: { enabled: true, announce: true, anniversaries: false } }));
+  assert.match((await sendAnniversaryGreetings(IST(D, '10:00'))).why, /Work anniversaries are switched off/);
+  assert.equal((await query(`SELECT COUNT(*)::int AS n FROM celebration_log WHERE kind = 'ANNIVERSARY'`)).rows[0].n, 0, 'off: nothing');
+
+  ok(await call('PUT', '/celebrations/settings', { token: tokens.admin, body: { anniversaries: true, anniversaryMessage: 'Lunch is on us.' } }));
+  assert.equal((await sendBirthdayGreetings(IST(D, '10:00'))).greeted, 1, 'Isha\'s birthday');
+  const first = await sendAnniversaryGreetings(IST(D, '10:00'));
+  assert.equal(first.greeted, 2, 'Isha (7 years) and Raj (3 years); Kiran chose none, Leap joined today, Late has left');
+  assert.equal((await sendAnniversaryGreetings(IST(D, '10:05'))).greeted, 0, 'once');
+  const bell = (await query(`SELECT title, body FROM notifications WHERE user_id = $1 AND type = 'anniversary'`, [ids.isha])).rows;
+  assert.deepEqual(bell.map((b) => b.title), ['Happy work anniversary, Isha! 🎉']);
+  assert.match(bell[0].body, /^7 years at .+ today\. Thank you for everything you do\.\nLunch is on us\.$/);
+  assert.equal((await query(`SELECT COUNT(*)::int AS n FROM notifications WHERE user_id = $1 AND type = 'birthday' AND title LIKE 'Happy birthday%'`, [ids.isha])).rows[0].n >= 1, true, 'her birthday greeting still went');
+  const log = (await query(`SELECT user_id, channel FROM celebration_log WHERE kind = 'ANNIVERSARY' AND year = 2028 AND NOT test ORDER BY user_id, channel`)).rows;
+  const of = (k) => log.filter((l) => l.user_id === ids[k]).map((l) => l.channel).sort();
+  assert.deepEqual(of('isha'), ['BELL', 'CHAT', 'EMAIL', 'SPACE']);
+  assert.deepEqual(of('raj'), ['BELL', 'CHAT', 'EMAIL'], 'a private greeting: no team post');
+  for (const k of ['kiran', 'leap', 'late']) assert.deepEqual(of(k), [], k);
+  // the email: own address, the settings link
+  await sendEmailOutbox(IST(D, '10:06'));
+  const mail = greetingMails(ids.isha_email).find((m) => /work anniversary/.test(m.subject));
+  assert.equal(mail.subject, 'Happy work anniversary, Isha! 🎉');
+  assert.match(mail.text, /Change your work anniversary settings: .*tab=account#my-anniversary/);
+  // the team space post
+  await deliverOutbox({ limit: 50 });
+  assert.ok(chatSent.some((c) => c.space === 'spaces/team-ops' && /\*Isha Sample\* completes 7 years at .+ today!/.test(c.message.text)));
+  assert.ok(!chatSent.some((c) => c.space === 'spaces/team-ops' && /Raj Sample\* completes/.test(c.message.text)));
+  // 29 February joiners on 28 February in a common year; 1 year is singular
+  assert.match(anniversaryWords({ name: 'Sample', org: 'Org', appName: 'TaskFlow', years: 1 }).body, /^1 year at Org today/);
+  await setJoining('leap', '2024-02-29');
+  await anniversaryChoice('leap', 'EVERYONE');
+  await sendAnniversaryGreetings(IST('2027-02-28', '10:00'));
+  assert.equal((await query(`SELECT COUNT(*)::int AS n FROM notifications WHERE user_id = $1 AND type = 'anniversary' AND title LIKE 'Happy work anniversary%'`, [ids.leap])).rows[0].n, 1);
+});
+
+test('work anniversaries on the home page: only while switched on, only who lets everyone celebrate; congratulations once a year', async (t) => {
+  if (skip(t)) return;
+  const today = localDate(new Date(), 'Asia/Kolkata');
+  const [y, m, d] = today.split('-').map(Number);
+  const pad = (n) => String(n).padStart(2, '0');
+  const inTwo = new Date(Date.parse(`${today}T00:00:00Z`) + 2 * 86_400_000).toISOString().slice(0, 10).split('-').map(Number);
+  // avoid 29 February so the dates exist in the joining years used
+  if (m === 2 && d === 29) { t.skip('29 February'); return; }
+  await setJoining('isha', `${y - 4}-${pad(m)}-${pad(d)}`);
+  await setJoining('raj', `${y - 2}-${pad(m)}-${pad(d)}`);
+  await setJoining('kiran', `${y - 1}-${pad(inTwo[1])}-${pad(inTwo[2])}`);
+  await anniversaryChoice('isha', 'EVERYONE');
+  await anniversaryChoice('raj', 'ME_ONLY');
+  await anniversaryChoice('kiran', 'EVERYONE');
+  ok(await call('PUT', '/celebrations/settings', { token: tokens.admin, body: { anniversaries: false } }));
+  const off = ok(await call('GET', '/celebrations', { token: tokens.mgr }));
+  assert.deepEqual(off.anniversaries_today, [], 'switched off: nobody sees joining dates');
+  assert.deepEqual(off.anniversaries_upcoming, []);
+  assert.equal((await call('POST', `/celebrations/${ids.isha}/wish`, { token: tokens.mgr, body: { message: 'Congrats!', kind: 'ANNIVERSARY' } })).status, 404);
+
+  ok(await call('PUT', '/celebrations/settings', { token: tokens.admin, body: { anniversaries: true } }));
+  const seen = ok(await call('GET', '/celebrations', { token: tokens.mgr }));
+  assert.deepEqual(seen.anniversaries_today.map((p) => [p.id, p.years]), [[ids.isha, 4]], 'only who lets everyone celebrate');
+  const soon = seen.anniversaries_upcoming.find((p) => p.id === ids.kiran);
+  assert.equal(soon.in_days, 2);
+  assert.equal(soon.years, 1);
+  assert.ok(!JSON.stringify(seen).includes(`${y - 4}-`), 'the joining date itself is not sent');
+  const rajView = ok(await call('GET', '/celebrations', { token: tokens.raj }));
+  assert.ok(rajView.anniversaries_today.some((p) => p.id === ids.raj && p.mine && !p.can_wish), 'his own private one, to him');
+  // congratulations
+  ok(await call('POST', `/celebrations/${ids.isha}/wish`, { token: tokens.mgr, body: { message: 'Four great years!', kind: 'ANNIVERSARY' } }));
+  ok(await call('POST', `/celebrations/${ids.isha}/wish`, { token: tokens.mgr, body: { message: 'Four great years, thank you!', kind: 'ANNIVERSARY' } }));
+  assert.equal((await query(`SELECT COUNT(*)::int AS n FROM notifications WHERE user_id = $1 AND type = 'anniversary_wish'`, [ids.isha])).rows[0].n, 1);
+  assert.equal((await call('POST', `/celebrations/${ids.raj}/wish`, { token: tokens.mgr, body: { message: 'Hi', kind: 'ANNIVERSARY' } })).status, 404, 'not a private one');
+  assert.equal((await call('POST', `/celebrations/${ids.kiran}/wish`, { token: tokens.mgr, body: { message: 'Early', kind: 'ANNIVERSARY' } })).status, 400, 'on the day only');
+  const ishaView = ok(await call('GET', '/celebrations', { token: tokens.isha }));
+  assert.equal(ishaView.is_my_anniversary, true);
+  assert.equal(ishaView.my_years, 4);
+  assert.deepEqual(ishaView.my_anniversary_wishes.map((w) => w.message), ['Four great years, thank you!']);
+  // My account: her own joining date and choice
+  const me = ok(await call('GET', '/celebrations/me', { token: tokens.isha }));
+  assert.equal(me.anniversary.joining_date, `${y - 4}-${pad(m)}-${pad(d)}`);
+  assert.equal(me.anniversary.celebrated, true);
+  ok(await call('PUT', '/celebrations/me', { token: tokens.isha, body: { anniversary_visibility: 'ME_ONLY' } }));
+  assert.deepEqual(ok(await call('GET', '/celebrations', { token: tokens.mgr })).anniversaries_today, [], 'her choice holds at once');
+  // the anniversary test greeting
+  const r = ok(await call('POST', '/celebrations/test', { token: tokens.admin, body: { kind: 'ANNIVERSARY' } }));
+  assert.equal(r.bell, true);
+  const testBell = (await query(`SELECT title FROM notifications WHERE user_id = $1 AND type = 'anniversary' ORDER BY id DESC LIMIT 1`, [ids.admin])).rows[0];
+  assert.match(testBell.title, /^TEST · Happy work anniversary, Admin!/);
+  ok(await call('PUT', '/celebrations/settings', { token: tokens.admin, body: { anniversaries: false } }));
+});
+
