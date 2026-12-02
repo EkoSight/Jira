@@ -81,6 +81,7 @@ the gap named. **Not built** = not in this release.
 | Customer journeys (visual builder) | Trigger, then steps: send, wait, if/else (two branches), actions, end; add a step anywhere; loops are refused | Built |
 | Triggers | Joins an audience, tag added, form submitted, festival (confirmed dates only), a date field (birthdays), clicked/opened/ignored a campaign, inactivity, TaskFlow events (new lead, became customer, deal stage, deal won, deal lost, task finished), manual | Built |
 | Actions | Tag, untag, add to / remove from audience, create a follow-up task, notify the owner, set a field, set language | Built |
+| Stop when they reply | Someone who replies to any email of an automation leaves it at once; a step of theirs still waiting in the queue is not sent, and the reply makes a follow-up task instead. On for every automation made from now on; automations made before it (migration 045) keep going until it is ticked, which needs a pause and a new approval | Built |
 | Pre-built journeys | Welcome series, lead nurturing, festival greetings, re-engagement, new customer onboarding | Built |
 | E-commerce triggers (abandoned cart, purchase) | Conversions can be reported by the website; no shop integration | Not built |
 | Webhook/API trigger | — | Not built |
@@ -284,6 +285,9 @@ Choose one:
 Out-of-office and delivery notices are not counted. A reply that just says
 "unsubscribe" or "stop" unsubscribes the person from everything. People can
 also mark a reply received by phone or WhatsApp on the contact.
+
+A reply to an automation email also takes the person off that automation when
+it has **Stop when they reply** ticked (the automation's "Who and from" tab).
 
 ### 3.7 Website conversions
 

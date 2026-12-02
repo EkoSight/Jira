@@ -13,6 +13,12 @@
  * Each person goes through a given run once: a run has a key (the festival,
  * the event, "once"), and the database refuses a second enrollment with the
  * same key. People who unsubscribe, bounce or complain leave at their next step.
+ *
+ * With exit_on_reply (on for every automation made since migration 045), a
+ * person who replies to any email of their run leaves it at once: the rest of
+ * the path is not followed and an email of theirs still waiting in the queue
+ * is not sent. A reply is a conversation starting; the follow-up task the reply
+ * makes is where it continues, not the next automated email.
  */
 
 import crypto from 'node:crypto';
@@ -37,6 +43,8 @@ export function workflowFingerprint(w) {
   return crypto.createHash('sha256').update(JSON.stringify({
     trigger: w.trigger, graph: w.graph, audience_id: w.audience_id ?? null, topic_id: w.topic_id ?? null,
     from_name: w.from_name ?? null, from_email: w.from_email ?? null, reply_to: w.reply_to ?? null, allow_reentry: Boolean(w.allow_reentry),
+    // only when on, so automations approved before the setting existed keep their approval
+    ...(w.exit_on_reply ? { exit_on_reply: true } : {}),
   })).digest('hex');
 }
 
@@ -107,17 +115,19 @@ export async function getWorkflow(id) {
     `SELECT workflow_node,
             COUNT(*) FILTER (WHERE sent_at IS NOT NULL)::int AS sent,
             COUNT(*) FILTER (WHERE first_opened_at IS NOT NULL)::int AS opened,
-            COUNT(*) FILTER (WHERE first_clicked_at IS NOT NULL)::int AS clicked
+            COUNT(*) FILTER (WHERE first_clicked_at IS NOT NULL)::int AS clicked,
+            COUNT(*) FILTER (WHERE replied_at IS NOT NULL)::int AS replied
        FROM mkt_messages WHERE workflow_id = $1 GROUP BY workflow_node`,
     [id],
   );
   return { ...rows[0], step_stats: Object.fromEntries(steps.map((s) => [s.workflow_node, s])) };
 }
 
-const EDITABLE = ['name', 'description', 'audience_id', 'topic_id', 'trigger', 'graph', 'allow_reentry', 'from_name', 'from_email', 'reply_to', 'owner_user_id'];
+const EDITABLE = ['name', 'description', 'audience_id', 'topic_id', 'trigger', 'graph', 'allow_reentry', 'exit_on_reply', 'from_name', 'from_email', 'reply_to', 'owner_user_id'];
 
 export async function saveWorkflow(id, input, actor) {
   const values = Object.fromEntries(EDITABLE.filter((k) => input[k] !== undefined).map((k) => [k, input[k]]));
+  if (values.exit_on_reply !== undefined) values.exit_on_reply = Boolean(values.exit_on_reply);
   if (!id) {
     if (!String(values.name || '').trim()) throw badRequest('Give the automation a name');
     const insert = { trigger: { type: 'MANUAL' }, ...values, created_by: actor.id, owner_user_id: values.owner_user_id || actor.id };
@@ -129,7 +139,7 @@ export async function saveWorkflow(id, input, actor) {
     return getWorkflow(rows[0].id);
   }
   const current = await getWorkflow(id);
-  if (current.status === 'ACTIVE' && ['trigger', 'graph', 'audience_id', 'topic_id', 'from_email', 'from_name', 'reply_to', 'allow_reentry'].some((k) => values[k] !== undefined)) {
+  if (current.status === 'ACTIVE' && ['trigger', 'graph', 'audience_id', 'topic_id', 'from_email', 'from_name', 'reply_to', 'allow_reentry', 'exit_on_reply'].some((k) => values[k] !== undefined)) {
     throw conflict('Pause the automation before changing it; it will need approving again');
   }
   const sets = [];
@@ -414,6 +424,40 @@ async function act(action, { workflow, enrollment, contact, nodeId }) {
   }
 }
 
+export const REPLIED_EXIT = 'Replied, so the rest of the automation was stopped';
+
+/**
+ * Takes a person off their run because they replied, when the automation asks
+ * for that. Their emails still waiting in the queue are not sent. Returns true
+ * when they were taken off. `client` may be inside the transaction recording the reply.
+ */
+export async function exitOnReply(client, enrollmentId) {
+  if (!enrollmentId) return false;
+  const runner = client || { query };
+  const { rows: [run] } = await runner.query(
+    `SELECT e.status FROM mkt_enrollments e JOIN mkt_workflows w ON w.id = e.workflow_id WHERE e.id = $1 AND w.exit_on_reply`,
+    [enrollmentId],
+  );
+  if (!run) return false;
+  // a run whose last step is an email is already COMPLETED while that email waits in the queue
+  await runner.query(
+    `UPDATE mkt_messages SET status = 'SKIPPED', skip_reason = 'REPLIED', locked_until = NULL
+      WHERE enrollment_id = $1 AND kind = 'AUTOMATION' AND status IN ('HELD', 'QUEUED')`,
+    [enrollmentId],
+  );
+  if (run.status !== 'ACTIVE') return false;
+  await runner.query(
+    `UPDATE mkt_enrollments SET status = 'EXITED', exit_reason = $2, next_run_at = NULL, completed_at = now() WHERE id = $1 AND status = 'ACTIVE'`,
+    [enrollmentId, REPLIED_EXIT],
+  );
+  return true;
+}
+
+/** Whether this person has replied to an email of this run. */
+async function repliedInRun(enrollmentId) {
+  return (await query(`SELECT 1 FROM mkt_messages WHERE enrollment_id = $1 AND kind = 'AUTOMATION' AND replied_at IS NOT NULL LIMIT 1`, [enrollmentId])).rows.length > 0;
+}
+
 /** Moves one person along their path as far as it goes now. */
 export async function advance(enrollmentId, now = new Date()) {
   const { rows } = await query(
@@ -435,6 +479,11 @@ export async function advance(enrollmentId, now = new Date()) {
   if (!contact) {
     status = 'EXITED';
     exitReason = 'No longer subscribed, or the address cannot be emailed';
+  } else if (workflow.exit_on_reply && await repliedInRun(enrollment.id)) {
+    // normally done the moment the reply is recorded; this catches a reply recorded while the setting was off
+    status = 'EXITED';
+    exitReason = REPLIED_EXIT;
+    history.push({ node: nodeId, at: now.toISOString(), did: 'left: replied' });
   }
 
   for (let steps = 0; status === 'ACTIVE' && steps < 25; steps += 1) {

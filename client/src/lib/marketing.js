@@ -69,6 +69,7 @@ const SKIP = {
   NOT_SUBSCRIBED: 'No longer subscribed to the audience',
   TOPIC_OPTED_OUT: 'Opted out of this topic',
   FREQUENCY_LIMIT: 'Already emailed as often as the limit allows',
+  REPLIED: 'They replied, so the automation stopped for them',
 };
 const SUPPRESSION = {
   HARD_BOUNCE: 'the address bounced', SOFT_BOUNCES: 'repeated temporary bounces', COMPLAINT: 'they marked an email as spam',

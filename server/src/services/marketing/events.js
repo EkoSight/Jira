@@ -19,6 +19,7 @@ import { query, withTransaction } from '../../db/pool.js';
 import { recordConsent, localParts, marketingSettings, suppress } from './core.js';
 import { unsubscribe } from './audiences.js';
 import { createFollowUp, recordCrmHistory } from './followups.js';
+import { exitOnReply } from './automations.js';
 import { recordSystemEmailEvent } from '../reminderEmail.js';
 
 /** Whether a provider message id belongs to a system email (an account or reminder email). */
@@ -188,6 +189,8 @@ export async function recordEvent(input) {
       case 'REPLY':
         if (message) await client.query('UPDATE mkt_messages SET replied_at = COALESCE(replied_at, $2) WHERE id = $1', [message.id, occurredAt]);
         if (contact) await client.query('UPDATE mkt_contacts SET last_replied_at = GREATEST(COALESCE(last_replied_at, to_timestamp(0)), $2) WHERE id = $1', [contact.id, occurredAt]);
+        // a reply to an automation email takes them off that automation, when it asks for that
+        if (message?.kind === 'AUTOMATION') await exitOnReply(client, message.enrollment_id);
         break;
       case 'CONVERSION':
         if (message) await client.query('UPDATE mkt_messages SET converted_at = COALESCE(converted_at, $2) WHERE id = $1', [message.id, occurredAt]);
