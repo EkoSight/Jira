@@ -7,12 +7,42 @@ import { formatDate, relativeTime } from '../../lib/format.js';
 import {
   ADDRESS_STATUS, EVENT_WORDS, IMPORT_FIELDS, MESSAGE_STATUS, SUPPRESSION_WORDS, personName, skipWords, sourceWords,
 } from '../../lib/marketing.js';
-import { MembershipBadge } from './parts.jsx';
+import { MembershipBadge, forgetMarketingMeta } from './parts.jsx';
 
 const BASIS_EXAMPLES = ['Signed up at our stall at Krishi Mela 2026', 'Existing customer: bought Soil Doctor', 'Asked for information on a call', 'Dealer agreement includes email updates'];
 
-function AddContact({ meta, onClose, onSaved }) {
+/** Make an audience without leaving the form: the same as "New audience" under Audiences. */
+function NewAudienceInline({ onCreated, onCancel }) {
   const toast = useToast();
+  const [name, setName] = useState('');
+  const [busy, setBusy] = useState(false);
+  const create = async () => {
+    setBusy(true);
+    try {
+      const { audience } = await api.mkt.post('/audiences', { name: name.trim() });
+      forgetMarketingMeta();
+      toast.success(`Audience “${audience.name}” made`);
+      onCreated(audience);
+    } catch (err) { toast.error(err); } finally { setBusy(false); }
+  };
+  return (
+    <div className="row">
+      <input className="input" placeholder="Name of the new audience" value={name} autoFocus onChange={(e) => setName(e.target.value)}
+        onKeyDown={(e) => { if (e.key === 'Enter' && name.trim() && !busy) { e.preventDefault(); create(); } }} />
+      <button type="button" className="btn btn-primary btn-sm" disabled={!name.trim() || busy} onClick={create}>{busy ? 'Creating…' : 'Create'}</button>
+      <button type="button" className="btn btn-ghost btn-sm" onClick={onCancel}>Cancel</button>
+    </div>
+  );
+}
+
+/** The audiences in meta, plus any made in this form before meta has caught up. */
+const withExtra = (audiences, extra) => [...audiences, ...extra.filter((x) => !audiences.some((a) => a.id === x.id))];
+
+function AddContact({ meta, onClose, onSaved, onMetaChanged }) {
+  const toast = useToast();
+  const [extra, setExtra] = useState([]);
+  const [newAudience, setNewAudience] = useState(false);
+  const audiences = withExtra(meta.audiences, extra);
   const [form, setForm] = useState({ email: '', first_name: '', last_name: '', phone: '', organization: '', city: '', state: '', language: 'en', tags: '', audience_ids: [], basis: '' });
   const set = (k, v) => setForm((f) => ({ ...f, [k]: v }));
   const save = async () => {
@@ -41,11 +71,20 @@ function AddContact({ meta, onClose, onSaved }) {
         <Field label="Tags" hint="Comma-separated"><input className="input" value={form.tags} onChange={(e) => set('tags', e.target.value)} placeholder="farmer, sehore" /></Field>
         <Field label="Audiences">
           <div className="row wrap">
-            {meta.audiences.map((a) => (
+            {audiences.map((a) => (
               <label key={a.id} className="row small mkt-chip-check"><input type="checkbox" checked={form.audience_ids.includes(a.id)}
                 onChange={(e) => set('audience_ids', e.target.checked ? [...form.audience_ids, a.id] : form.audience_ids.filter((x) => x !== a.id))} /> {a.name}</label>
             ))}
+            {!newAudience && <button type="button" className="btn btn-ghost btn-sm" onClick={() => setNewAudience(true)}><Icon name="plus" size={12} /> New audience</button>}
           </div>
+          {newAudience && (
+            <NewAudienceInline onCancel={() => setNewAudience(false)} onCreated={(a) => {
+              setExtra((x) => [...x, a]);
+              setForm((f) => ({ ...f, audience_ids: [...f.audience_ids, a.id] }));
+              setNewAudience(false);
+              onMetaChanged?.();
+            }} />
+          )}
         </Field>
         {form.audience_ids.length > 0 && (
           <Field label="How did they agree to hear from you?" hint="Kept in their consent record. Required to put someone on an audience.">
@@ -58,8 +97,11 @@ function AddContact({ meta, onClose, onSaved }) {
   );
 }
 
-function ImportWizard({ meta, onClose, onDone }) {
+function ImportWizard({ meta, onClose, onDone, onMetaChanged }) {
   const toast = useToast();
+  const [extra, setExtra] = useState([]);
+  const [newAudience, setNewAudience] = useState(false);
+  const audiences = withExtra(meta.audiences, extra);
   const [file, setFile] = useState(null);
   const [text, setText] = useState('');
   const [preview, setPreview] = useState(null);
@@ -139,9 +181,18 @@ function ImportWizard({ meta, onClose, onDone }) {
               {!mapping.includes('email') && <div className="field-error">Choose the column that holds the email address.</div>}
               <div className="grid-2">
                 <Field label="Add them to">
-                  <select className="select" value={opts.audience_id} onChange={(e) => setOpts({ ...opts, audience_id: e.target.value })}>
-                    <option value="">The contact database only</option>{meta.audiences.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}
+                  <select className="select" value={opts.audience_id} onChange={(e) => (e.target.value === '__new' ? setNewAudience(true) : setOpts({ ...opts, audience_id: e.target.value }))}>
+                    <option value="">The contact database only</option>{audiences.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}
+                    <option value="__new">+ Create a new audience…</option>
                   </select>
+                  {newAudience && (
+                    <NewAudienceInline onCancel={() => setNewAudience(false)} onCreated={(a) => {
+                      setExtra((x) => [...x, a]);
+                      setOpts((o) => ({ ...o, audience_id: String(a.id) }));
+                      setNewAudience(false);
+                      onMetaChanged?.();
+                    }} />
+                  )}
                 </Field>
                 {opts.audience_id && (
                   <Field label="As">
@@ -388,7 +439,7 @@ export function ContactDrawer({ contactId, meta, onClose, onChanged }) {
   );
 }
 
-export default function MarketingContacts({ meta }) {
+export default function MarketingContacts({ meta, onMetaChanged }) {
   const { can } = useAuth();
   const toast = useToast();
   const [filters, setFilters] = useState({ search: '', audience_id: '', tag: '', status: '', segment_id: '' });
@@ -491,8 +542,8 @@ export default function MarketingContacts({ meta }) {
       </div>
       {data && <div className="small muted">{data.total} contact{data.total === 1 ? '' : 's'}. One record per email address, however many audiences, imports and pipeline records they come from.</div>}
 
-      {adding && <AddContact meta={meta} onClose={() => setAdding(false)} onSaved={(c) => { setAdding(false); load(); setOpen(c.id); }} />}
-      {importing && <ImportWizard meta={meta} onClose={() => setImporting(false)} onDone={load} />}
+      {adding && <AddContact meta={meta} onMetaChanged={onMetaChanged} onClose={() => setAdding(false)} onSaved={(c) => { setAdding(false); load(); setOpen(c.id); }} />}
+      {importing && <ImportWizard meta={meta} onMetaChanged={onMetaChanged} onClose={() => setImporting(false)} onDone={load} />}
       {open && <ContactDrawer contactId={open} meta={meta} onClose={() => setOpen(null)} onChanged={load} />}
     </div>
   );
