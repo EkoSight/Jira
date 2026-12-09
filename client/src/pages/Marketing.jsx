@@ -483,7 +483,7 @@ export default function Marketing() {
       {tab === 'campaigns' && <Campaigns meta={meta} />}
       {tab === 'calendar' && <Calendar />}
       {tab === 'automations' && <Automations meta={meta} />}
-      {tab === 'contacts' && <MarketingContacts meta={meta} />}
+      {tab === 'contacts' && <MarketingContacts meta={meta} onMetaChanged={refreshMeta} />}
       {tab === 'audiences' && <MarketingAudiences meta={meta} onMetaChanged={refreshMeta} />}
       {tab === 'forms' && <Forms meta={meta} />}
       {tab === 'templates' && <MarketingTemplates meta={meta} />}
