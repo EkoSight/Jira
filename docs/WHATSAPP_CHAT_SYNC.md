@@ -60,7 +60,8 @@ The plan, the research behind it and the decisions are in
 
 ## Set-up for an administrator
 
-Settings → Sales CRM → **WhatsApp chat sync**:
+Sales CRM → Settings → **WhatsApp chat sync** (direct link:
+`/sales?tab=settings&section=wa_chat`):
 
 1. **Staff WhatsApp policy** (English required, Hindi optional). "Use the
    suggested text" fills a draft, which is not legal advice. Changing the
@@ -232,7 +233,8 @@ set to Hindi, between two **company test phones** (never a real lead):
 
 ## Switching off
 
-Settings → Sales CRM → WhatsApp chat sync → off. Nothing more is stored or
+Sales CRM → Settings → WhatsApp chat sync → untick "WhatsApp chat sync is
+on" → Save chat sync settings. Nothing more is stored or
 counted; chats already copied stay (and are still removed at their
 keep-for time). To remove them too, erase per lead, or have each salesperson
 remove theirs.
