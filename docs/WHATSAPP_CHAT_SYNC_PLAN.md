@@ -61,8 +61,7 @@ commit `f770e34`. The user guide is `docs/WHATSAPP_CHAT_SYNC.md`.
 
 **"Tag" is read as:** each lead shows which salesperson, on which of our
 numbers, chatted with it, and the lead list can be filtered by either. The
-owner is asked once whether that is what was meant. The build does not wait
-for the answer.
+owner confirmed that this is what was meant (no hand-typed tags).
 
 ## 2. What exists (checked in the code)
 
