@@ -49,6 +49,7 @@ import salesOpsRoutes from './routes/salesOps.js';
 import salesCallingRoutes from './routes/salesCalling.js';
 import salesWorkRoutes from './routes/salesWork.js';
 import salesPhoneRoutes from './routes/salesPhone.js';
+import chatSyncRoutes, { myWhatsAppRoutes } from './routes/waChatSync.js';
 import deviceRoutes from './routes/device.js';
 import photoRoutes from './routes/photos.js';
 import { brandingAdminRouter, publicBrandingRouter } from './routes/branding.js';
@@ -146,7 +147,12 @@ export function createTaskFlowRouter() {
   router.use('/crm', requireAttendance, requireCrmEnabled, requirePermission('crm.view'), crmWeeklyRoutes);
   router.use('/crm', requireAttendance, requireCrmEnabled, requirePermission('crm.view'), crmControlsRoutes);
   // the sales CRM: leads, routing, assignment, follow-ups, quotes, communications, reports
+  // WhatsApp chat sync's "My WhatsApp": pausing, removing one's own chats and the
+  // do-not-sync list work without checking in for the day (docs/WHATSAPP_CHAT_SYNC.md)
+  router.use('/sales/my-whatsapp', requireCrmEnabled, requirePermission('crm.view'), myWhatsAppRoutes);
   router.use('/sales', requireAttendance, requireCrmEnabled, requirePermission('crm.view'), salesRoutes);
+  // WhatsApp chat sync: numbers, chat files, synced chats on leads, the report
+  router.use('/sales', requireAttendance, requireCrmEnabled, requirePermission('crm.view'), chatSyncRoutes);
   // pipelines, quotations, approvals, handover, renewals and payments
   router.use('/sales', requireAttendance, requireCrmEnabled, requirePermission('crm.view'), salesDealRoutes);
   // calls, WhatsApp, automation, imports and exports, reports, integrations and audit

@@ -234,6 +234,8 @@ const setupInput = z.object({
     legalName: z.string().max(200).optional(), address: z.string().max(500).optional(), contactName: z.string().max(120).optional(),
     contactPhone: z.string().max(60).optional(), contactEmail: z.string().max(200).optional(),
     en: z.string().max(20000).optional(), hi: z.string().max(20000).optional(), formLine: text2.optional(),
+    // the WhatsApp chat sync paragraph (docs/WHATSAPP_CHAT_SYNC.md); empty by default
+    whatsapp: text2.optional(),
   }).optional(),
 });
 

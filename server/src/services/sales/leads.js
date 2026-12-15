@@ -14,6 +14,7 @@ import { syncAccountMirror } from '../opportunities.js';
 import { autoAssignLead, reassignLead } from './assignment.js';
 import { refreshScore, effectiveScore } from './scoring.js';
 import { routeLead, routeFor } from './routing.js';
+import { chatFilterConditions } from './waChatSyncFilters.js';
 import {
   CATEGORY_LABEL, OPEN_LEAD_STATUSES, PIPELINE_FOR_CATEGORY, cleanText, companyDomain, domainOf, emitEvent, isEligible,
   isOrgCategory, nextNumber, normalizeEmail, normalizePhone, salesSettings, scopeCondition, waAgreedSql,
@@ -138,23 +139,27 @@ export async function logLeadActivity(client, leadId, {
  * Possible duplicates with the reason for each. Shared company domains, shared
  * phones and repeat enquiries are shown, never merged automatically.
  */
-export async function findDuplicates({ id = null, email = null, phone = null, website = null, organization_name = null, external_id = null, source_system = null }) {
+export async function findDuplicates({ id = null, email = null, phone = null, whatsapp_phone = null, website = null, organization_name = null, external_id = null, source_system = null }) {
   const emailN = normalizeEmail(email);
   const phoneN = normalizePhone(phone);
+  // the lead's second number for WhatsApp, when it has one, is also a phone
+  const waN = normalizePhone(whatsapp_phone);
+  const phones = [phoneN, waN].filter(Boolean);
   const domain = companyDomain(website) || companyDomain(emailN);
   const name = cleanText(organization_name, 200);
   const out = { leads: [], accounts: [], contacts: [] };
   const { rows: leads } = await query(
     `SELECT l.id, l.ref, l.organization_name, l.contact_name, l.email, l.phone, l.status, l.category, l.captured_at,
-            l.email_normalized = $2 AS same_email, l.phone_normalized = $3 AS same_phone, l.domain = $4 AS same_domain,
+            l.email_normalized = $2 AS same_email, (l.phone_normalized = ANY($8::text[]) OR l.whatsapp_normalized = ANY($8::text[])) AS same_phone, l.domain = $4 AS same_domain,
             (l.external_id IS NOT NULL AND l.external_id = $6 AND l.source_system IS NOT DISTINCT FROM $7) AS same_external,
             (lower(l.organization_name) = lower($5)) AS same_name
        FROM crm_leads l
       WHERE l.id IS DISTINCT FROM $1 AND l.merged_into_id IS NULL
         AND (l.email_normalized = $2 OR l.phone_normalized = $3 OR l.domain = $4 OR lower(l.organization_name) = lower($5)
-             OR (l.external_id IS NOT NULL AND l.external_id = $6 AND l.source_system IS NOT DISTINCT FROM $7))
+             OR (l.external_id IS NOT NULL AND l.external_id = $6 AND l.source_system IS NOT DISTINCT FROM $7)
+             OR l.phone_normalized = ANY($8::text[]) OR l.whatsapp_normalized = ANY($8::text[]))
       ORDER BY l.captured_at DESC LIMIT 20`,
-    [id, emailN, phoneN, domain, name, external_id, source_system],
+    [id, emailN, phoneN, domain, name, external_id, source_system, phones],
   );
   out.leads = leads.map((l) => ({
     ...l,
@@ -173,11 +178,12 @@ export async function findDuplicates({ id = null, email = null, phone = null, we
   out.accounts = accounts.map((a) => ({ ...a, reasons: [a.same_domain && 'Same company domain', a.same_name && 'Same name'].filter(Boolean) }));
   const { rows: contacts } = await query(
     `SELECT c.id, c.full_name, c.email, c.phone, c.account_id, a.name AS account_name,
-            c.email_normalized = $1 AS same_email, c.phone_normalized = $2 AS same_phone
+            c.email_normalized = $1 AS same_email, (c.phone_normalized = ANY($3::text[]) OR c.whatsapp_normalized = ANY($3::text[])) AS same_phone
        FROM account_contacts c JOIN accounts a ON a.id = c.account_id
-      WHERE c.is_active = TRUE AND c.merged_into_id IS NULL AND (c.email_normalized = $1 OR c.phone_normalized = $2)
+      WHERE c.is_active = TRUE AND c.merged_into_id IS NULL AND (c.email_normalized = $1 OR c.phone_normalized = $2
+            OR c.phone_normalized = ANY($3::text[]) OR c.whatsapp_normalized = ANY($3::text[]))
       LIMIT 10`,
-    [emailN, phoneN],
+    [emailN, phoneN, phones],
   );
   out.contacts = contacts.map((c) => ({ ...c, reasons: [c.same_email && 'Same email', c.same_phone && 'Same phone'].filter(Boolean) }));
   return out;
@@ -288,6 +294,14 @@ export async function createLead(input, {
           cleanText(input.address_line2, 300), cleanText(input.pincode, 10)],
       );
       Object.assign(lead, placed[0]);
+    }
+    // a second number for WhatsApp (docs/WHATSAPP_CHAT_SYNC.md)
+    if (input.whatsapp_phone && normalizePhone(input.whatsapp_phone)) {
+      const { rows: wa } = await client.query(
+        'UPDATE crm_leads SET whatsapp_phone = $2, whatsapp_normalized = $3 WHERE id = $1 RETURNING *',
+        [lead.id, cleanText(input.whatsapp_phone, 60), normalizePhone(input.whatsapp_phone)],
+      );
+      Object.assign(lead, wa[0]);
     }
     await client.query(
       `INSERT INTO crm_routing_events (lead_id, to_category, to_destination, routing_status, entry_channel, reason, actor_id)
@@ -433,8 +447,9 @@ export function leadListConditions(filters, scope, settings, push) {
   if (filters.owner_id === 'none') where.push('l.owner_user_id IS NULL');
   else if (filters.owner_id) where.push(`l.owner_user_id = ${push(Number(filters.owner_id))}`);
   if (filters.department_id) where.push(`l.department_id = ${push(Number(filters.department_id))}`);
-  if (filters.source_id) where.push(`(l.source_id = ${push(Number(filters.source_id))} OR l.original_source_id = $${params.length})`);
-  if (filters.campaign_id) where.push(`(l.campaign_id = ${push(Number(filters.campaign_id))} OR l.original_campaign_id = $${params.length})`);
+  // one placeholder, used twice: a lead matches by its current or its original source or campaign
+  if (filters.source_id) { const s = push(Number(filters.source_id)); where.push(`(l.source_id = ${s} OR l.original_source_id = ${s})`); }
+  if (filters.campaign_id) { const c = push(Number(filters.campaign_id)); where.push(`(l.campaign_id = ${c} OR l.original_campaign_id = ${c})`); }
   if (filters.state === 'none') where.push('l.state IS NULL');
   else if (filters.state) where.push(`lower(l.state) = lower(${push(filters.state)})`);
   if (filters.tag) where.push(`${push(filters.tag)} = ANY(l.tags)`);
@@ -453,6 +468,9 @@ export function leadListConditions(filters, scope, settings, push) {
   // WhatsApp: "yes" is a number that agreed to WhatsApp messages and has not opted out
   if (filters.wa_optin === 'yes') where.push(`(l.phone_normalized IS NOT NULL AND ${waAgreedSql('l.phone_normalized')})`);
   else if (filters.wa_optin === 'no') where.push(`NOT (l.phone_normalized IS NOT NULL AND ${waAgreedSql('l.phone_normalized')})`);
+  // synced WhatsApp chats (docs/WHATSAPP_CHAT_SYNC.md): never company-number messages, never chat text
+  const chat = chatFilterConditions(filters, settings, push);
+  if (chat.condition) where.push(chat.condition);
   // custom fields: cf_<key>=<value>; a multi-choice field matches any lead holding that choice
   for (const [k, v] of Object.entries(filters)) {
     const m = /^cf_([a-z][a-z0-9_]{1,40})$/.exec(k);
@@ -461,7 +479,7 @@ export function leadListConditions(filters, scope, settings, push) {
     const val = push(String(v));
     where.push(`(l.custom_fields->>${key} = ${val} OR (jsonb_typeof(l.custom_fields->${key}) = 'array' AND l.custom_fields->${key} ? ${val}))`);
   }
-  return { where, view };
+  return { where, view, chatFilterOff: chat.off };
 }
 
 /**
@@ -472,7 +490,7 @@ export async function listLeads(filters = {}, scope = { all: true }) {
   const settings = await salesSettings();
   const params = [];
   const push = (v) => { params.push(v); return `$${params.length}`; };
-  const { where, view } = leadListConditions(filters, scope, settings, push);
+  const { where, view, chatFilterOff } = leadListConditions(filters, scope, settings, push);
 
   const SORTS = {
     newest: 'l.captured_at DESC, l.id DESC', oldest: 'l.captured_at ASC, l.id ASC',
@@ -489,7 +507,10 @@ export async function listLeads(filters = {}, scope = { all: true }) {
     query(`SELECT * FROM (${LEAD_SELECT} WHERE ${whereSql}) x ORDER BY ${order.replace(/l\./g, 'x.')} LIMIT ${pageSize} OFFSET ${(page - 1) * pageSize}`, params),
     query(`SELECT COUNT(*)::int AS n FROM crm_leads l WHERE ${whereSql}`, params),
   ]);
-  return { leads: rows.map((r) => decorateLead(r, settings)), total: count[0].n, page, page_size: pageSize, view };
+  const out = { leads: rows.map((r) => decorateLead(r, settings)), total: count[0].n, page, page_size: pageSize, view };
+  // a saved view with a chat filter while chat sync is off: no leads, and why
+  if (chatFilterOff) out.chat_filter_off = 'WhatsApp chat sync is switched off, so the synced-chat filters find no leads.';
+  return out;
 }
 
 /** Counts for the view chips, inside the person's scope. */
@@ -527,7 +548,8 @@ export async function leadCounts(scope, userId) {
 const EDITABLE = ['organization_name', 'contact_name', 'designation', 'email', 'phone', 'website', 'city', 'state', 'country',
   'district', 'block', 'address_line1', 'address_line2', 'pincode',
   'enquiry', 'requirement', 'budget_amount', 'currency', 'budget_confirmed', 'timeline', 'decision_maker_engaged', 'need_clarity',
-  'fit', 'priority', 'tags', 'referral', 'next_follow_up_at', 'custom_fields', 'department_id', 'source_id', 'campaign_id', 'rating'];
+  'fit', 'priority', 'tags', 'referral', 'next_follow_up_at', 'custom_fields', 'department_id', 'source_id', 'campaign_id', 'rating',
+  'whatsapp_phone'];
 
 /**
  * Edits a lead. A category change goes through the boundary; an owner change
@@ -550,11 +572,13 @@ export async function updateLead(id, data, { actor, client: outer = null, origin
       if (typeof value === 'string') value = cleanText(value, key === 'enquiry' || key === 'requirement' ? 20000 : 500);
       if (key === 'email' && value && !normalizeEmail(value)) throw badRequest('This is not an email address');
       if (key === 'phone' && value && !normalizePhone(value)) throw badRequest('This is not a phone number');
+      if (key === 'whatsapp_phone' && value && !normalizePhone(value)) throw badRequest('The WhatsApp number is not a phone number');
       sets.push(`${key} = ${push(key === 'custom_fields' ? { ...(lead.custom_fields || {}), ...(value || {}) } : value)}`);
       changed[key] = value;
     }
     if (changed.email !== undefined) sets.push(`email_normalized = ${push(normalizeEmail(changed.email))}`);
     if (changed.phone !== undefined) sets.push(`phone_normalized = ${push(normalizePhone(changed.phone))}`);
+    if (changed.whatsapp_phone !== undefined) sets.push(`whatsapp_normalized = ${push(normalizePhone(changed.whatsapp_phone))}`);
     if (changed.website !== undefined || changed.email !== undefined) {
       sets.push(`domain = ${push(companyDomain(changed.website ?? lead.website) || companyDomain(normalizeEmail(changed.email ?? lead.email)) || null)}`);
     }
@@ -718,10 +742,11 @@ export async function convertLead(id, body, { actor }) {
         const { rows: hasPrimary } = await client.query('SELECT 1 FROM account_contacts WHERE account_id = $1 AND is_primary = TRUE AND is_active = TRUE', [accountId]);
         const { rows: c } = await client.query(
           `INSERT INTO account_contacts (account_id, full_name, designation, email, phone, email_normalized, phone_normalized, is_primary,
-                                         consent, decision_roles, created_by)
-           VALUES ($1, COALESCE($2,'Primary contact'), $3, $4, $5, $6, $7, $8, $9, $10, $11) RETURNING id`,
+                                         consent, decision_roles, created_by, whatsapp, whatsapp_normalized)
+           VALUES ($1, COALESCE($2,'Primary contact'), $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13) RETURNING id`,
           [accountId, lead.contact_name, lead.designation, lead.email, lead.phone, lead.email_normalized, lead.phone_normalized,
-            !hasPrimary.length, lead.consent || {}, body.contact?.decision_roles || [], actor.id],
+            !hasPrimary.length, lead.consent || {}, body.contact?.decision_roles || [], actor.id,
+            lead.whatsapp_phone || null, lead.whatsapp_normalized || null],
         );
         contactId = c[0].id;
       }
@@ -804,6 +829,12 @@ export async function convertLead(id, body, { actor }) {
         WHERE lead_id = $1`,
       [id, accountId, opportunityId, contactId],
     );
+    // synced WhatsApp chats, as calls are (docs/WHATSAPP_CHAT_SYNC.md)
+    await client.query(
+      `UPDATE crm_wa_chat_messages SET account_id = COALESCE(account_id, $2), opportunity_id = COALESCE(opportunity_id, $3), contact_id = COALESCE(contact_id, $4)
+        WHERE lead_id = $1`,
+      [id, accountId, opportunityId, contactId],
+    );
     await client.query(
       `INSERT INTO account_activities (account_id, opportunity_id, contact_id, lead_id, type, actor_id, subject, body, direction, outcome, is_external, source)
        VALUES ($1,$2,$3,$4,'LEAD',$5,$6,$7,'INTERNAL','NOTED',FALSE,'LEAD')`,
@@ -823,9 +854,11 @@ export async function convertLead(id, body, { actor }) {
 
 /** The lead's own timeline with what was routed and assigned. */
 export async function leadTimeline(id) {
+  // WhatsApp chat sync's day entries are hidden while chat sync is off (docs/WHATSAPP_CHAT_SYNC.md)
+  const chatOn = (await salesSettings()).whatsapp?.chatSync?.enabled === true;
   const { rows } = await query(
     `SELECT a.*, u.full_name AS actor_name FROM crm_lead_activities a LEFT JOIN users u ON u.id = a.actor_id
-      WHERE a.lead_id = $1 ORDER BY a.occurred_at DESC, a.id DESC LIMIT 500`,
+      WHERE a.lead_id = $1 ${chatOn ? '' : `AND a.type <> 'WHATSAPP_SYNC'`} ORDER BY a.occurred_at DESC, a.id DESC LIMIT 500`,
     [id],
   );
   return rows;

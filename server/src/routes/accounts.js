@@ -40,6 +40,7 @@ import {
 } from '../services/sales/core.js';
 import { classifyAccount } from '../services/sales/routing.js';
 import { createLead } from '../services/sales/leads.js';
+import { normalizePhone } from '../services/sales/core.js';
 
 const router = Router();
 
@@ -1138,8 +1139,8 @@ router.post(
         `INSERT INTO account_contacts
            (account_id, full_name, designation, department, email, phone, whatsapp,
             linkedin_url, other_link, photo_url, location, preferred_channel, influence,
-            notes, is_primary, created_by)
-         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,COALESCE($15,FALSE),$16)
+            notes, is_primary, created_by, whatsapp_normalized)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,COALESCE($15,FALSE),$16,$17)
          RETURNING *`,
         [
           id, data.full_name.trim(), data.designation ?? null, data.department ?? null,
@@ -1147,6 +1148,8 @@ router.post(
           data.linkedin_url ?? null, data.other_link ?? null, data.photo_url ?? null,
           data.location ?? null, data.preferred_channel ?? null, data.influence ?? null,
           data.notes ?? null, data.is_primary ?? null, req.currentUser.id,
+          // matched by WhatsApp chat sync (docs/WHATSAPP_CHAT_SYNC.md), on or off
+          normalizePhone(data.whatsapp),
         ],
       );
       return rows[0];
@@ -1174,6 +1177,11 @@ router.patch(
       if (data[key] === undefined) continue;
       params.push(data[key] === '' ? null : data[key]);
       fields.push(`${key} = $${params.length}`);
+    }
+    // the WhatsApp number's matching form follows the number (docs/WHATSAPP_CHAT_SYNC.md)
+    if (data.whatsapp !== undefined) {
+      params.push(normalizePhone(data.whatsapp));
+      fields.push(`whatsapp_normalized = $${params.length}`);
     }
     if (!fields.length) throw badRequest('Nothing to update');
 

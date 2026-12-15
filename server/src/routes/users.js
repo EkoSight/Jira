@@ -18,6 +18,7 @@ import {
   assignMissingEmployeeCodes, cleanEmployeeCode, employeeDetailsList, employeeIdFormat, fillEmployeeCodes, saveEmployeeDetails,
   renumberEmployeeCodes, saveEmployeeIdFormat,
 } from '../services/employeeDetails.js';
+import { onUserDeactivated } from '../services/sales/waChatSync.js';
 import {
   accountEmailsOf, cancelResetRequests, emailReadiness, newTempPassword, sendAccountEmail,
 } from '../services/accountEmail.js';
@@ -424,6 +425,8 @@ router.patch(
 
     params.push(id);
     await query(`UPDATE users SET ${fields.join(', ')}, updated_at = now() WHERE id = $${params.length}`, params);
+    // their WhatsApp numbers stop syncing in the same step (docs/WHATSAPP_CHAT_SYNC.md)
+    if (data.is_active === false && existing[0].is_active) await onUserDeactivated(id, req.currentUser.id);
     // an employee id that waited for the department (or for being switched on again) is given now
     if (data.department_id || data.is_active === true) await assignMissingEmployeeCodes({ actorId: req.currentUser.id, source: 'team_page', onlyIds: [id] });
 
@@ -581,6 +584,7 @@ router.delete(
 
     // deactivate rather than delete so task history stays intact
     await query('UPDATE users SET is_active = FALSE, token_version = token_version + 1 WHERE id = $1', [id]);
+    if (rows[0].is_active) await onUserDeactivated(id, req.currentUser.id);
     if (rows[0].is_active) {
       await audit(null, {
         entityType: 'USER_ACCESS', entityId: id, subjectUserId: id, actorId: req.currentUser.id, action: 'DEACTIVATED',

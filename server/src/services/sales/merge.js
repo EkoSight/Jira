@@ -13,6 +13,7 @@ import { badRequest, conflict, notFound } from '../../lib/errors.js';
 import { recordAuditEvent } from '../audit.js';
 import { refreshPrimaryOpportunity, syncAccountMirror } from '../opportunities.js';
 import { companyDomain, normalizeEmail, normalizePhone } from './core.js';
+import { rebuildAfterLeadMerge } from './waChatSync.js';
 
 const TABLE = { ACCOUNT: 'accounts', CONTACT: 'account_contacts', LEAD: 'crm_leads' };
 
@@ -23,7 +24,7 @@ const ACCOUNT_ARRAYS = ['tags', 'operating_regions', 'crops', 'org_roles'];
 const CONTACT_FIELDS = ['full_name', 'designation', 'department', 'email', 'phone', 'whatsapp', 'linkedin_url', 'location', 'preferred_channel', 'influence', 'notes'];
 const CONTACT_ARRAYS = ['decision_roles'];
 const LEAD_FIELDS = ['organization_name', 'contact_name', 'designation', 'email', 'phone', 'website', 'city', 'state', 'country', 'enquiry',
-  'requirement', 'budget_amount', 'timeline', 'decision_maker_engaged', 'need_clarity', 'fit', 'owner_user_id', 'priority'];
+  'requirement', 'budget_amount', 'timeline', 'decision_maker_engaged', 'need_clarity', 'fit', 'owner_user_id', 'priority', 'whatsapp_phone'];
 const LEAD_ARRAYS = ['tags'];
 
 const FIELDS = { ACCOUNT: [ACCOUNT_FIELDS, ACCOUNT_ARRAYS], CONTACT: [CONTACT_FIELDS, CONTACT_ARRAYS], LEAD: [LEAD_FIELDS, LEAD_ARRAYS] };
@@ -136,10 +137,13 @@ export async function mergeRecords(entity, survivorId, mergedId, { choices = {},
     if (entity === 'CONTACT') {
       if (taken.email !== undefined) sets.push(`email_normalized = ${push(normalizeEmail(taken.email))}`);
       if (taken.phone !== undefined) sets.push(`phone_normalized = ${push(normalizePhone(taken.phone))}`);
+      // matched by WhatsApp chat sync (docs/WHATSAPP_CHAT_SYNC.md)
+      if (taken.whatsapp !== undefined) sets.push(`whatsapp_normalized = ${push(normalizePhone(taken.whatsapp))}`);
     }
     if (entity === 'LEAD') {
       if (taken.email !== undefined) sets.push(`email_normalized = ${push(normalizeEmail(taken.email))}`);
       if (taken.phone !== undefined) sets.push(`phone_normalized = ${push(normalizePhone(taken.phone))}`);
+      if (taken.whatsapp_phone !== undefined) sets.push(`whatsapp_normalized = ${push(normalizePhone(taken.whatsapp_phone))}`);
       // the original attribution is the earliest capture's, whichever survives
       if (new Date(b.captured_at) < new Date(a.captured_at)) {
         sets.push(`original_source_id = ${push(b.original_source_id ?? a.original_source_id)}`,
@@ -196,6 +200,9 @@ export async function mergeRecords(entity, survivorId, mergedId, { choices = {},
         `INSERT INTO crm_lead_activities (lead_id, type, direction, subject, body, actor_id) VALUES ($1,'MERGE','INTERNAL',$2,$3,$4)`,
         [survivorId, `Merged ${b.ref} into this lead`, reason, actor.id],
       );
+      // synced WhatsApp chats moved with the lead: the survivor's chips and day
+      // entries are made again from its messages; the merged lead keeps none
+      await rebuildAfterLeadMerge(client, survivorId, mergedId);
     }
     const reasons = reasonsFor(entity, a, b);
     await client.query(

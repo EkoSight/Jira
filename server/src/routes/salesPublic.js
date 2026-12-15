@@ -12,6 +12,7 @@ import { NOTICE_LANGS, callingTexts, noticeHtml, publishedNotice } from '../serv
 import { sendRecording } from '../services/sales/callRecordings.js';
 import { sendApp } from '../services/sales/phoneDevices.js';
 import { salesSettings } from '../services/sales/core.js';
+import { chatSyncNotice } from '../services/sales/waChatSync.js';
 
 /**
  * What the outside world reaches for the sales CRM, with no sign-in: lead
@@ -198,7 +199,7 @@ router.get('/privacy', asyncHandler(async (req, res) => {
   if (!publishedNotice(calls)) return html(res, 404, page({ title: 'Privacy notice', body: '<h1>This page is not available yet</h1>' }));
   const lang = NOTICE_LANGS.includes(String(req.query.lang)) ? String(req.query.lang) : 'en';
   const other = lang === 'en' ? '<a href="?lang=hi" lang="hi">हिंदी में पढ़ें</a>' : '<a href="?lang=en" lang="en">Read in English</a>';
-  return html(res, 200, page({ title: lang === 'hi' ? 'गोपनीयता सूचना' : 'Privacy notice', body: `<p class="muted" style="text-align:right">${other}</p><div lang="${lang}">${noticeHtml(lang, calls)}</div>` }));
+  return html(res, 200, page({ title: lang === 'hi' ? 'गोपनीयता सूचना' : 'Privacy notice', body: `<p class="muted" style="text-align:right">${other}</p><div lang="${lang}">${noticeHtml(lang, calls, { whatsapp: chatSyncNotice(settings) })}</div>` }));
 }));
 
 /** A call recording, behind a short-lived link made for one person (ranges served for seeking). */

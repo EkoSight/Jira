@@ -78,8 +78,26 @@ export function noticeDraftChanged(calls = {}) {
   if (!pub) return true;
   const keys = ['legalName', 'address', 'contactName', 'contactPhone', 'contactEmail', 'en', 'hi', 'formLine'];
   return keys.some((k) => JSON.stringify(pub[k] ?? null) !== JSON.stringify(calls.privacyNotice?.[k] ?? null))
-    || (pub.companyName ?? null) !== (calls.companyName ?? null);
+    || (pub.companyName ?? null) !== (calls.companyName ?? null)
+    || whatsappParagraphKey(pub.whatsapp) !== whatsappParagraphKey(calls.privacyNotice?.whatsapp);
 }
+
+/**
+ * The WhatsApp chat sync paragraph (docs/WHATSAPP_CHAT_SYNC.md), compared so
+ * that an empty paragraph equals a missing one: a site that never touches it
+ * never sees "the draft differs".
+ */
+function whatsappParagraphKey(p) {
+  const en = String(p?.en || '').trim();
+  const hi = String(p?.hi || '').trim();
+  return en || hi ? JSON.stringify([en, hi]) : null;
+}
+
+/** The paragraph for customers suggested by "Use the suggested text". Saved only when the administrator saves it. */
+export const WHATSAPP_NOTICE_SUGGESTED = {
+  en: 'If you chat with one of our salespeople on WhatsApp, a copy of that chat may be kept with your enquiry in our sales system, so that our team can follow up. We keep only chats with people who are already our leads or customers, never photos, voice notes or documents, and we keep them for {chat_keep_months} months. To ask us not to keep your chats, or to remove them, write to {contact_name} using the details above.',
+  hi: 'यदि आप हमारे किसी बिक्री प्रतिनिधि से WhatsApp पर बात करते हैं, तो उस चैट की एक प्रति आपकी पूछताछ के साथ हमारी बिक्री प्रणाली में रखी जा सकती है, ताकि हमारी टीम आगे बात कर सके। हम केवल उन्हीं लोगों की चैट रखते हैं जो पहले से हमारे लीड या ग्राहक हैं; फ़ोटो, वॉइस नोट या दस्तावेज़ कभी नहीं रखते; और चैट {chat_keep_months} महीने तक रखते हैं। अपनी चैट न रखने या हटाने के लिए ऊपर दिए गए विवरण पर {contact_name} को लिखें।',
+};
 
 /** What is missing before recordings can be switched on. */
 export function recordingBlockers(calls = {}) {
@@ -123,9 +141,12 @@ const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '
  * lists, blank lines between paragraphs. The published copy, unless the
  * draft is asked for (the administrator's preview).
  */
-export function noticeHtml(lang, calls, { draft = false } = {}) {
+export function noticeHtml(lang, calls, { draft = false, whatsapp = null } = {}) {
   const n = (!draft && publishedNotice(calls)) || calls.privacyNotice || {};
-  const text = fill(n[lang] || n.en || '', noticeValues(calls, { draft }));
+  let text = fill(n[lang] || n.en || '', noticeValues(calls, { draft }));
+  // the WhatsApp chat sync paragraph: drawn after "What we keep", only while chat sync is on
+  const waPara = whatsapp?.show ? String(n.whatsapp?.[lang] || n.whatsapp?.en || '').trim() : '';
+  if (waPara) text = withParagraphAfterKeep(text, fill(waPara, { ...noticeValues(calls, { draft }), chat_keep_months: whatsapp.keepMonths || '' }));
   const out = [];
   let list = null;
   let para = [];
@@ -144,6 +165,16 @@ export function noticeHtml(lang, calls, { draft = false } = {}) {
   }
   flush();
   return out.join('\n');
+}
+
+/** Puts a paragraph at the end of the "What we keep" section, or at the end when there is none. */
+function withParagraphAfterKeep(text, para) {
+  const lines = text.split('\n');
+  const at = lines.findIndex((l) => /^## (What we keep|हम क्या रखते हैं)/i.test(l.trim()));
+  if (at < 0) return `${text}\n\n${para}`;
+  let end = lines.findIndex((l, i) => i > at && /^#{1,2} /.test(l.trim()));
+  if (end < 0) end = lines.length;
+  return [...lines.slice(0, end), '', para, '', ...lines.slice(end)].join('\n');
 }
 
 // ---------------------------------------------------------------- the phone policy

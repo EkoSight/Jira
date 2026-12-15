@@ -28,6 +28,7 @@ import {
 import { createCaptureKey } from '../services/sales/capture.js';
 import { mergeRecords, previewMerge } from '../services/sales/merge.js';
 import { cleanLocation } from '../services/sales/location.js';
+import { chipsFor, nextChatSyncSettings, readerContext } from '../services/sales/waChatSync.js';
 import { sendTable } from '../services/sales/files.js';
 
 /**
@@ -106,6 +107,7 @@ const leadInput = z.object({
   designation: z.string().max(160).nullable().optional(),
   email: z.string().max(200).nullable().optional(),
   phone: z.string().max(60).nullable().optional(),
+  whatsapp_phone: z.string().max(60).nullable().optional(),
   website: z.string().max(300).nullable().optional(),
   city: z.string().max(120).nullable().optional(),
   state: z.string().max(80).nullable().optional(),
@@ -161,7 +163,13 @@ router.get('/leads', asyncHandler(async (req, res) => {
   const view = String(req.query.view || 'open');
   if (['needs_classification', 'telecrm'].includes(view) && !hasPermission(req.currentUser, 'crm.routing')) throw forbidden('The classification and TeleCRM queues are for the people who route leads');
   const scope = await crmScope(req.currentUser);
-  res.json(await listLeads({ ...req.query, view, userId: req.currentUser.id }, scope));
+  const out = await listLeads({ ...req.query, view, userId: req.currentUser.id }, scope);
+  // synced WhatsApp chats: who chatted, on which number, when, who wrote last (never words)
+  if ((await salesSettings()).whatsapp?.chatSync?.enabled === true && out.leads.length) {
+    const chips = await chipsFor(out.leads.map((l) => l.id), await readerContext(req.currentUser));
+    out.leads = out.leads.map((l) => ({ ...l, wa_chat_chips: chips.get(l.id) || [] }));
+  }
+  res.json(out);
 }));
 
 router.get('/leads/counts', asyncHandler(async (req, res) => {
@@ -610,6 +618,12 @@ router.put('/settings', settingsOnly, asyncHandler(async (req, res) => {
         sendFrom: z.string().regex(/^([01][0-9]|2[0-3]):[0-5][0-9]$/).optional(), sendUntil: z.string().regex(/^([01][0-9]|2[0-3]):[0-5][0-9]$/).optional(),
         minDaysBetween: z.number().int().min(0).max(60).optional(), batchSize: z.number().int().min(1).max(200).optional(),
       }).optional(),
+      // WhatsApp chat sync (docs/WHATSAPP_CHAT_SYNC.md)
+      chatSync: z.object({
+        enabled: z.boolean().optional(), keepMonths: z.number().int().min(1).max(120).nullable().optional(),
+        allowPersonal: z.boolean().optional(), waitingHours: z.number().min(1).max(720).optional(),
+        staffPolicy: z.object({ en: z.string().max(20000).optional(), hi: z.string().max(20000).optional() }).optional(),
+      }).optional(),
     }).optional(),
     quotes: z.object({
       validityDays: z.number().int().min(1).max(365).optional(), terms: z.string().max(5000).optional(), brand: z.string().max(80).optional(),
@@ -628,6 +642,8 @@ router.put('/settings', settingsOnly, asyncHandler(async (req, res) => {
     const hours = { sendFrom: '09:00', sendUntil: '20:00', ...merged.whatsapp.broadcasts };
     if (hours.sendFrom >= hours.sendUntil) throw badRequest('The sending hours must start before they end');
   }
+  // chat sync merges one level down too; new policy words make a new version, and switching on has its gates
+  if (data.whatsapp?.chatSync) merged.whatsapp.chatSync = nextChatSyncSettings({ ...before, calls: before.calls }, data.whatsapp.chatSync);
   await updateSetting('crm', { ...current, sales: merged }, req.currentUser.id);
   rememberRouting(merged);
   await recordAuditEvent(null, { action: 'CRM_SETTINGS_CHANGED', entityType: 'SETTINGS', actorId: req.currentUser.id, summary: `Sales CRM settings: ${Object.keys(data).join(', ')}`, detail: { before: Object.fromEntries(Object.keys(data).map((k) => [k, before[k]])), after: data } });

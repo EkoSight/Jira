@@ -18,6 +18,7 @@ import { closeStaleSessions } from '../services/sales/phoneCalls.js';
 import { runRecordingRetention } from '../services/sales/callRecordings.js';
 import { runWeeklyCallingReview } from '../services/sales/callingCare.js';
 import { runBroadcasts } from '../services/sales/broadcasts.js';
+import { runChatRetention } from '../services/sales/waChatSync.js';
 
 const TIMERS_EVERY_MS = 5 * 60 * 1000;
 
@@ -55,6 +56,8 @@ export async function runSalesTick({ force = false, now = new Date() } = {}) {
     await step('call_sessions', () => closeStaleSessions(now), out);
     await step('call_recordings', () => runRecordingRetention(now), out);
     await step('calling_review', () => runWeeklyCallingReview(now), out);
+    // WhatsApp chat sync's keep-for, and chats to link older than 30 days (docs/WHATSAPP_CHAT_SYNC.md)
+    await step('wa_chat_retention', () => runChatRetention(now), out);
   }
   return out;
 }
