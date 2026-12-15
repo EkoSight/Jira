@@ -9,6 +9,7 @@ import { RecordingPlayer } from './PhoneCall.jsx';
 import { CallDialog } from './LeadWork.jsx';
 import { CALL_OUTCOME, CATEGORY, dayOf, localDay, money, when } from '../../lib/sales.js';
 import { Metric } from './parts.jsx';
+import { numberName, waChat } from '../../lib/waChat.js';
 
 // what each number counts, in the words docs/CRM_METRICS.md uses
 const DEFINE = {
@@ -129,6 +130,65 @@ function ReportSchedules({ meta, report, filters, onClose }) {
   );
 }
 
+/** The lead list, opened narrowed to one person's synced chats on one number. */
+const chatLeadsLink = (r, extra = {}) => `/sales?${new URLSearchParams({
+  tab: 'leads', view: 'all', wa_chat_user: String(r.user_id), ...(r.staff_number_id ? { wa_chat_number: String(r.staff_number_id) } : {}), ...extra,
+}).toString()}`;
+
+/**
+ * Synced WhatsApp chats, per salesperson and number: leads chatted with,
+ * messages sent and received, and leads waiting for a reply longer than the
+ * chosen hours. Counts only what was synced (the server's note says so).
+ */
+function ChatReport({ from, to }) {
+  const [hours, setHours] = useState('');
+  const [data, setData] = useState(null);
+  useEffect(() => {
+    let live = true;
+    setData(null);
+    const t = setTimeout(() => {
+      waChat.report({ from, to, waiting_hours: hours || undefined })
+        .then((r) => { if (live) setData(r); })
+        .catch((err) => { if (live) setData({ error: err.message }); });
+    }, hours ? 300 : 0);
+    return () => { live = false; clearTimeout(t); };
+  }, [from, to, hours]);
+  if (!data) return <Spinner />;
+  if (data.error) return <EmptyState title="Could not load the report">{data.error}</EmptyState>;
+  if (!data.enabled) return <EmptyState title="WhatsApp chat sync is off">An administrator switches it on in Settings → Sales CRM.</EmptyState>;
+  return (
+    <div className="stack-sm">
+      <div className="row wrap small" style={{ gap: 8 }}>
+        <span className="muted">{dayOf(data.from)} – {dayOf(data.to)} · times in {data.time_zone}</span>
+        <label className="row small" style={{ gap: 6 }}>
+          Waiting longer than
+          <input className="input" type="number" min={1} max={720} inputMode="numeric" style={{ width: 70 }} aria-label="Waiting longer than, in hours"
+            value={hours || data.waiting_hours} onChange={(e) => setHours(e.target.value.replace(/\D/g, '').slice(0, 3))} />
+          hours
+        </label>
+      </div>
+      <div className="small muted">{data.note}</div>
+      {data.rows.length === 0 ? <EmptyState title="No synced chats in this period">Chats brought in by chat file or automatic sync show here.</EmptyState> : (
+        <div className="table-scroll"><table className="data-table">
+          <thead><tr><th>Person</th><th>Number</th><th className="num">Leads chatted with</th><th className="num">Sent</th><th className="num">Received</th><th className="num">Waiting longer than {data.waiting_hours} h</th></tr></thead>
+          <tbody>{data.rows.map((r) => (
+            <tr key={`${r.user_id}-${r.staff_number_id}`}>
+              <td><Who id={r.user_id} name={r.user_name} size={20} /></td>
+              <td className="small">{numberName(r.staff_number)}</td>
+              <td className="num tnum">{r.leads ? <Link to={chatLeadsLink(r)} title="Open these leads">{r.leads}</Link> : 0}</td>
+              <td className="num tnum">{r.sent}</td>
+              <td className="num tnum">{r.received}</td>
+              <td className={`num tnum${r.waiting ? ' critical-text' : ''}`}>
+                {r.waiting ? <Link to={chatLeadsLink(r, { wa_chat_state: 'they_last' })} title="Open the leads where they wrote last">{r.waiting}</Link> : 0}
+              </td>
+            </tr>
+          ))}</tbody>
+        </table></div>
+      )}
+    </div>
+  );
+}
+
 export function Reports({ meta }) {
   const toast = useToast();
   const { can } = useAuth();
@@ -140,7 +200,10 @@ export function Reports({ meta }) {
   const clean = Object.fromEntries(Object.entries(filters).filter(([, v]) => v));
   const key = JSON.stringify(clean);
   const [by, setBy] = useState('state');
+  const chatOn = meta.settings?.whatsapp?.chatSync?.enabled === true;
   const load = useCallback(() => {
+    // the synced WhatsApp chats report loads itself (its own route and filters)
+    if (tab === 'wa_chats') { setData({ forTab: tab }); return; }
     setData(null);
     // each answer is kept with the tab that asked for it, so a tab never draws another tab's numbers
     api.sales.get(`/reports/${tab}`, tab === 'calling' ? { ...clean, by } : clean).then((r) => setData({ ...r, forTab: tab })).catch((err) => { setData({ error: err.message, forTab: tab }); toast.error(err); });
@@ -167,11 +230,11 @@ export function Reports({ meta }) {
         <select className="select" aria-label="Owner" value={filters.owner_id} onChange={(e) => setFilters({ ...filters, owner_id: e.target.value })}><option value="">Everyone I can see</option>{meta.users.filter((u) => u.is_active).map((u) => <option key={u.id} value={u.id}>{u.full_name}</option>)}</select>
         <select className="select" aria-label="Source" value={filters.source_id} onChange={(e) => setFilters({ ...filters, source_id: e.target.value })}><option value="">Any source</option>{meta.sources.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}</select>
         <input className="input" aria-label="Currency" style={{ width: 70 }} maxLength={3} value={filters.currency} onChange={(e) => setFilters({ ...filters, currency: e.target.value.toUpperCase() })} />
-        {can('crm.settings') && <button type="button" className="btn btn-sm" onClick={() => setScheduling(true)}><Icon name="bell" size={13} /> Send regularly</button>}
+        {can('crm.settings') && tab !== 'wa_chats' && <button type="button" className="btn btn-sm" onClick={() => setScheduling(true)}><Icon name="bell" size={13} /> Send regularly</button>}
       </div>
       {scheduling && <ReportSchedules meta={meta} report={tab} filters={filters} onClose={() => setScheduling(false)} />}
       <div className="tabs tabs-scroll" role="tablist">
-        {[['summary', 'Summary'], ['calling', 'Calls & statuses'], ['sources', 'Sources & campaigns'], ['agents', 'People'], ['stages', 'Stages'], ['targets', 'Targets']].map(([k, l]) => <button key={k} type="button" role="tab" aria-selected={tab === k} className={`tab${tab === k ? ' active' : ''}`} onClick={() => setTab(k)}>{l}</button>)}
+        {[['summary', 'Summary'], ['calling', 'Calls & statuses'], ['sources', 'Sources & campaigns'], ['agents', 'People'], ['stages', 'Stages'], ['targets', 'Targets'], ...(chatOn ? [['wa_chats', 'WhatsApp chats']] : [])].map(([k, l]) => <button key={k} type="button" role="tab" aria-selected={tab === k} className={`tab${tab === k ? ' active' : ''}`} onClick={() => setTab(k)}>{l}</button>)}
       </div>
       {!data || data.forTab !== tab ? <Spinner /> : data.error ? <EmptyState title="Could not load the report">{data.error}</EmptyState> : (
         <>
@@ -305,6 +368,7 @@ export function Reports({ meta }) {
               </table></div>
             </div>
           )}
+          {tab === 'wa_chats' && <ChatReport from={filters.from} to={filters.to} />}
           {tab === 'targets' && (
             data.targets.length === 0 ? <EmptyState title="No targets for this period">An administrator sets targets in Settings → Sales CRM → Targets.</EmptyState> : (
               <div className="table-scroll"><table className="data-table"><thead><tr><th>Period</th><th>For</th><th>Measure</th><th className="num">Target</th><th className="num">Actual</th><th className="num">Attainment</th></tr></thead>

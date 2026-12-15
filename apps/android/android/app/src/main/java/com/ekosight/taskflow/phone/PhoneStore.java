@@ -73,8 +73,10 @@ final class PhoneStore {
 
     /** Ends this person's use of the phone. The SIM, the folder and the setup stay: they belong to the phone. */
     synchronized void signOut() {
+        // a held WhatsApp chat file never outlasts the sign-in it was shared under
+        SharedRecording.discard(sharedChat());
         p.edit().remove("token").remove("deviceId").remove("userId").remove("userName").remove("config").remove("recordingMode")
-            .remove("recheck").remove("pending").remove("awaiting").remove("cursorId").remove("notBefore").remove("shared")
+            .remove("recheck").remove("pending").remove("awaiting").remove("cursorId").remove("notBefore").remove("shared").remove("sharedChat")
             .putString("lastError", null).apply();
         numbersFile.delete();
     }
@@ -215,6 +217,10 @@ final class PhoneStore {
 
     JSONObject shared() { return json("shared", null); }
     void setShared(JSONObject shared) { p.edit().putString("shared", shared == null ? null : shared.toString()).apply(); }
+
+    /** A WhatsApp chat file shared into the app, held until a lead is chosen (at most an hour). */
+    JSONObject sharedChat() { return json("sharedChat", null); }
+    void setSharedChat(JSONObject chat) { p.edit().putString("sharedChat", chat == null ? null : chat.toString()).apply(); }
 
     // ------------------------------------------------------------ the day's numbers (a file: the list can be long)
 

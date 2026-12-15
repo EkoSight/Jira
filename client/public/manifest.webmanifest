@@ -52,6 +52,15 @@
             ".opus",
             ".wav"
           ]
+        },
+        {
+          "name": "chat",
+          "accept": [
+            "text/plain",
+            ".txt",
+            "application/zip",
+            ".zip"
+          ]
         }
       ]
     }

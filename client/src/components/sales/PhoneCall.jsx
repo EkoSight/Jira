@@ -12,6 +12,7 @@ import {
   CALLBACK_REASON, LENGTH_SOURCE, REFUSAL, callPath, estimateFromAway, lengthWords, sameTarget, telHref,
 } from '../../lib/phoneCalls.js';
 import { phoneBridge } from '../../lib/phoneBridge.js';
+import { waChat } from '../../lib/waChat.js';
 
 /**
  * A call on a company phone, from the tap on Call to "How did it go?".
@@ -105,6 +106,19 @@ export function CallSessionProvider({ children }) {
     let handle = null;
     let gone = false;
     Promise.resolve(bridge.addListener?.('sharedRecording', open)).then((h) => { if (gone) h?.remove?.(); else handle = h; }).catch(() => {});
+    return () => { gone = true; handle?.remove?.(); };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [user?.id]);
+
+  // in the Android app, a WhatsApp chat file shared from WhatsApp opens "Which lead is this chat with?"
+  useEffect(() => {
+    const bridge = phoneBridge();
+    if (!bridge?.sharedChat || !user || !can('crm.activity.log')) return undefined;
+    const open = () => { if (location.pathname !== '/sales/share-chat') navigate('/sales/share-chat?native=1'); };
+    Promise.resolve(bridge.sharedChat()).then((s) => { if (s?.waiting) open(); }).catch(() => {});
+    let handle = null;
+    let gone = false;
+    Promise.resolve(bridge.addListener?.('sharedChat', open)).then((h) => { if (gone) h?.remove?.(); else handle = h; }).catch(() => {});
     return () => { gone = true; handle?.remove?.(); };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [user?.id]);
@@ -360,6 +374,8 @@ function CallBar() {
         await navigator.clipboard.writeText(`${text} ${url}`);
         toast.success('Link copied: paste it into WhatsApp or SMS');
       }
+      // recorded on the lead with its time (WhatsApp chat sync shows it); a failure here changes nothing
+      if (session.target?.lead_id) waChat.noticeSent(session.target.lead_id).catch(() => {});
     } catch (err) {
       if (err?.name !== 'AbortError') toast.error(`Could not share. The link is ${url}`);
     }

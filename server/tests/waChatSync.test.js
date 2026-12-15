@@ -337,6 +337,8 @@ test('5: formats read tolerantly; groups, other files, zips, the wrong number, n
   assert.deepEqual(android.not_stored, { call: 1, system: 1, other: 0 });
   assert.equal(android.last[2].body, 'हाँ, भेज दीजिए 🙏');
   assert.equal(android.first[1].body, 'Yes, we have it.\nThe kit costs ₹500 and the report comes in a week.');
+  // the preview's first and last messages carry their times
+  for (const m of [...android.first, ...android.last]) assert.ok(!Number.isNaN(Date.parse(m.sent_at)), JSON.stringify(m));
   assert.equal(ok(await upload(ids.chitra, fixture('iphone-en.txt'), q, tokens.mona)).format, 'IPHONE');
   // a lead with two numbers: which one the chat was with
   assert.equal(ok(await upload(ids.chitra, fixture('iphone-en.txt'), { ...q, number_choice: '' }, tokens.mona)).needs.number_choice, true);

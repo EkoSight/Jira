@@ -27,7 +27,11 @@ final class SharedRecording {
 
     private static final long MAX_BYTES = 200L * 1024 * 1024;
 
-    /** The shared file in a share intent, copied; null when the intent is not a shared recording. */
+    /**
+     * The shared file in a share intent, copied; null when the intent is
+     * neither a shared recording nor a WhatsApp chat file. A chat file comes
+     * back with "kind": "chat" (and its text alone copied, or a "problem").
+     */
     @SuppressWarnings("deprecation")
     static JSONObject take(Context ctx, Intent intent) {
         if (intent == null || !Intent.ACTION_SEND.equals(intent.getAction())) return null;
@@ -49,9 +53,10 @@ final class SharedRecording {
         } catch (SecurityException | IllegalArgumentException e) {
             // some apps share a file without describing it: the name stays "recording"
         }
-        if (!RecordingMatcher.isAudio(name)) {
-            String type = intent.getType();
-            if (type == null || !type.startsWith("audio/")) return null;
+        String type = intent.getType();
+        if (!RecordingMatcher.isAudio(name) && (type == null || !type.startsWith("audio/"))) {
+            // a WhatsApp chat export (WhatsApp chat sync): only its chat text is kept, until a lead is chosen
+            return ChatText.isChatFile(name, type) ? takeChat(ctx, resolver, uri, name, type) : null;
         }
         File dir = new File(ctx.getCacheDir(), "shared");
         if (!dir.exists() && !dir.mkdirs()) return null;
@@ -79,6 +84,45 @@ final class SharedRecording {
         } catch (JSONException e) {
             return null;
         }
+    }
+
+    /**
+     * A chat file: its text alone is copied (from a .zip, the first .txt;
+     * photos and voice notes are skipped). Nothing is sent before the person
+     * picks the lead; the copy goes on confirm, on cancel and after an hour.
+     */
+    private static JSONObject takeChat(Context ctx, ContentResolver resolver, Uri uri, String name, String type) {
+        File dir = new File(ctx.getCacheDir(), "shared-chat");
+        if (!dir.exists() && !dir.mkdirs()) return null;
+        File[] old = dir.listFiles();
+        if (old != null) for (File f : old) f.delete();
+        try {
+            JSONObject o = new JSONObject().put("kind", "chat").put("name", name).put("sharedAt", System.currentTimeMillis());
+            ChatText.Result r;
+            try (InputStream in = resolver.openInputStream(uri)) {
+                if (in == null) return null;
+                r = ChatText.read(in, name, type);
+            } catch (IOException | SecurityException e) {
+                return o.put("problem", "UNREADABLE");
+            }
+            if (r.problem != null) return o.put("problem", r.problem);
+            File copy = new File(dir, "chat-" + System.currentTimeMillis() + ".txt");
+            try (OutputStream out = new FileOutputStream(copy)) {
+                out.write(r.text);
+            } catch (IOException e) {
+                copy.delete();
+                return o.put("problem", "UNREADABLE");
+            }
+            return o.put("path", copy.getAbsolutePath()).put("size", r.text.length);
+        } catch (JSONException e) {
+            return null;
+        }
+    }
+
+    /** Whether a held chat file is past its hour. */
+    static boolean chatExpired(JSONObject chat, long now) {
+        long at = chat == null ? 0 : chat.optLong("sharedAt", 0);
+        return at <= 0 || now - at > 60L * 60 * 1000 || at > now + 60_000;
     }
 
     static String extensionOf(String name) {

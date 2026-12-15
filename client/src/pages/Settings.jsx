@@ -19,6 +19,7 @@ import { CelebrationSettings, MyAnniversary, MyBirthday } from '../components/Ce
 import ReminderSettings from '../components/ReminderSettings.jsx';
 import { FollowUpReminderDefaults } from '../components/sales/FollowUpSettings.jsx';
 import { PhoneAppCard } from '../components/sales/PhoneCall.jsx';
+import { MyWhatsApp, useChatSyncOn } from '../components/sales/WaChats.jsx';
 
 const STAGES = [
   ['backlog', 'Backlog — captured, not started'],
@@ -746,6 +747,8 @@ const TABS = [
   ['email', 'Email', 'settings.manage'],
   ['celebrations', 'Celebrations', 'settings.manage'],
   ['account', 'My account'],
+  // WhatsApp chat sync's own page: here too, so pausing and removing chats work before the day's check-in
+  ['my-whatsapp', 'My WhatsApp', 'crm.view'],
 ];
 
 function AccountTab() {
@@ -824,7 +827,8 @@ export default function Settings() {
   const { refresh } = useRefData();
   const { can } = useAuth();
   const [params] = useSearchParams();
-  const tabs = TABS.filter(([, , permission]) => !permission || can(permission));
+  const chatSyncOn = useChatSyncOn();
+  const tabs = TABS.filter(([key, , permission]) => (!permission || can(permission)) && (key !== 'my-whatsapp' || chatSyncOn || params.get('tab') === key));
   const [tab, setTab] = useState(() => (tabs.some(([k]) => k === params.get('tab')) ? params.get('tab') : 'departments'));
 
   return (
@@ -855,6 +859,7 @@ export default function Settings() {
       {tab === 'email' && <EmailSettings />}
       {tab === 'celebrations' && <CelebrationSettings />}
       {tab === 'account' && <AccountTab />}
+      {tab === 'my-whatsapp' && <MyWhatsApp />}
     </div>
   );
 }

@@ -21,6 +21,8 @@ import {
   clockTone, formatMoney,
 } from '../lib/crm.js';
 import { relativeTime, dueLabel } from '../lib/format.js';
+import { AccountChats } from '../components/sales/DealSales.jsx';
+import { useSalesMeta } from '../lib/sales.js';
 
 /**
  * Which way an entry went. Older entries recorded before directions were kept
@@ -93,6 +95,9 @@ export default function AccountDetail() {
   const navigate = useNavigate();
   const { can } = useAuth();
   const toast = useToast();
+  // WhatsApp chat sync: the organization's synced chats, only while it is on
+  const { meta: salesMeta } = useSalesMeta();
+  const chatOn = salesMeta?.settings?.whatsapp?.chatSync?.enabled === true;
 
   const [data, setData] = useState(null);
   const [stages, setStages] = useState([]);
@@ -329,6 +334,7 @@ export default function AccountDetail() {
           ['delivery', `Delivery${engagements.length ? ` (${engagements.length})` : ''}`],
           ['library', 'Links'],
           ['activity', 'Activity'],
+          ...(chatOn ? [['whatsapp', 'WhatsApp chats']] : []),
           ['tasks', `Tasks${tasks.length ? ` (${tasks.length})` : ''}`],
         ].map(([key, label]) => (
           <button
@@ -403,6 +409,12 @@ export default function AccountDetail() {
           canEdit={canEdit && can('crm.create')}
           onChanged={load}
         />
+      )}
+
+      {tab === 'whatsapp' && chatOn && (
+        <section className="card card-pad stack">
+          <AccountChats accountId={Number(id)} timeZone={salesMeta?.settings?.calendar?.timezone} />
+        </section>
       )}
 
       {tab === 'activity' && (

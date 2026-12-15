@@ -14,6 +14,8 @@ import { BROADCAST_VIEWS, broadcastFilters } from '../../lib/broadcasts.js';
 import { CallAction } from './PhoneCall.jsx';
 import { LocationFields, emptyLocation } from './LeadWork.jsx';
 import { INDIAN_STATES, NOT_PROVIDED, exactTime, pinProblem } from '../../lib/crmWork.js';
+import { CHAT_FILTER_KEYS, CHAT_STATE_FILTER, chatFilterActive, waChat } from '../../lib/waChat.js';
+import { ChatChips } from './WaChatThread.jsx';
 
 // ---------------------------------------------------------------- my day
 
@@ -122,7 +124,7 @@ export function NewLeadDialog({ meta, onClose, onSaved }) {
   const { user, can } = useAuth();
   const toast = useToast();
   const [form, setForm] = useState({
-    category: 'B2B_CORPORATE', organization_name: '', contact_name: '', designation: '', email: '', phone: '', website: '',
+    category: 'B2B_CORPORATE', organization_name: '', contact_name: '', designation: '', email: '', phone: '', whatsapp_phone: '', website: '',
     requirement: '', source_id: '', campaign_id: '', priority: 'MEDIUM', owner_user_id: '', budget_amount: '',
   });
   const [more, setMore] = useState(false);
@@ -187,6 +189,9 @@ export function NewLeadDialog({ meta, onClose, onSaved }) {
           <Field label="Contact person"><input className="input" value={form.contact_name} onChange={(e) => set({ contact_name: e.target.value })} placeholder="Priya Nair" /></Field>
           <Field label="Phone"><input className="input" type="tel" inputMode="tel" value={form.phone} onChange={(e) => set({ phone: e.target.value })} placeholder="98765 43210" /></Field>
           <Field label="Email"><input className="input" type="email" value={form.email} onChange={(e) => set({ email: e.target.value })} /></Field>
+          <Field label="WhatsApp number (if different)" hint="Only when they use WhatsApp on another number">
+            <input className="input" type="tel" inputMode="tel" value={form.whatsapp_phone} onChange={(e) => set({ whatsapp_phone: e.target.value })} placeholder="98000 00000" />
+          </Field>
         </div>
         <Field label="What do they need?"><textarea className="textarea" rows={2} value={form.requirement} onChange={(e) => set({ requirement: e.target.value })} placeholder={business ? 'Soil testing for 400 dealers before kharif' : 'A Soil Doctor kit for the shop'} /></Field>
         {!business && fields.length > 0 && <LeadFieldInputs fields={fields} values={custom} onChange={setCustom} />}
@@ -256,8 +261,56 @@ const VIEW_LABEL = {
 };
 const QUEUE_VIEWS = ['fu_overdue', 'fu_today', 'new_uncalled', 'no_next_action'];
 // filters a link (from My Day, or a report) can set
-const LINKABLE = ['owner_id', 'for_user', 'call_status_id', 'state', 'district', 'pincode'];
+// a report can open the list already narrowed, synced-chat filters included (the WhatsApp chats report)
+const LINKABLE = ['owner_id', 'for_user', 'call_status_id', 'state', 'district', 'pincode', ...CHAT_FILTER_KEYS];
+const CHAT_DAYS = [7, 30, 90, 180, 365];
 const shortPlace = (l) => [l.city, l.district && l.district !== l.city ? l.district : null, l.state].filter(Boolean).join(', ');
+
+const CHAT_BROADCAST_WHY = 'Broadcasts cannot use synced-chat filters: clear the WhatsApp chat filters first.';
+
+/**
+ * The "Synced WhatsApp chats" filters: with a salesperson, on a staff number,
+ * who wrote last, a chat in the last N days. Used together they apply to the
+ * same chat. Personal numbers show as their last four digits to others.
+ */
+function ChatFilters({ meta, filters, chatOn, onChange }) {
+  const [numbers, setNumbers] = useState(null);
+  const [q, setQ] = useState('');
+  useEffect(() => {
+    if (!chatOn) return undefined;
+    const t = setTimeout(() => { waChat.numberPicker(q).then((r) => setNumbers(r.numbers)).catch(() => setNumbers([])); }, q ? 300 : 0);
+    return () => clearTimeout(t);
+  }, [q, chatOn]);
+  const active = chatFilterActive(filters);
+  const chosen = numbers?.find((n) => String(n.id) === String(filters.wa_chat_number));
+  return (
+    <fieldset className="filters wa-chat-filters" style={{ border: 0, padding: 0, margin: 0 }}>
+      <legend className="small muted" style={{ padding: 0, marginBottom: 4 }}>Synced WhatsApp chats</legend>
+      <select className="select" aria-label="Synced chats with salesperson" value={filters.wa_chat_user} onChange={(e) => onChange({ wa_chat_user: e.target.value })}>
+        <option value="">With anyone</option>
+        {meta.users.filter((u) => u.is_active).map((u) => <option key={u.id} value={u.id}>With {u.full_name}</option>)}
+        {meta.users.some((u) => !u.is_active) && <optgroup label="Former accounts">{meta.users.filter((u) => !u.is_active).map((u) => <option key={u.id} value={u.id}>With {u.full_name} (former)</option>)}</optgroup>}
+      </select>
+      {numbers && numbers.length >= 20 && (
+        <input className="input" style={{ maxWidth: 170 }} placeholder="Find a number" aria-label="Find a staff WhatsApp number by person, label or digits" value={q} onChange={(e) => setQ(e.target.value)} />
+      )}
+      <select className="select" aria-label="Synced chats on staff number" value={filters.wa_chat_number} onChange={(e) => onChange({ wa_chat_number: e.target.value })}>
+        <option value="">On any number</option>
+        {filters.wa_chat_number && !chosen && <option value={filters.wa_chat_number}>The chosen number</option>}
+        {(numbers || []).map((n) => <option key={n.id} value={n.id}>{n.label ? `${n.label} · ` : ''}{n.number}{n.holder_name ? ` · ${n.holder_name}` : ''}{n.state === 'REMOVED' ? ' (removed)' : ''}</option>)}
+      </select>
+      <select className="select" aria-label="Who wrote last" value={filters.wa_chat_state} onChange={(e) => onChange({ wa_chat_state: e.target.value })}>
+        <option value="">Synced chat: any or none</option>
+        {Object.entries(CHAT_STATE_FILTER).map(([k, l]) => <option key={k} value={k}>{l}</option>)}
+      </select>
+      <select className="select" aria-label="Synced chat in the last" value={filters.wa_chat_days} onChange={(e) => onChange({ wa_chat_days: e.target.value })}>
+        <option value="">At any time</option>
+        {CHAT_DAYS.map((d) => <option key={d} value={d}>In the last {d} days</option>)}
+      </select>
+      {active && <button type="button" className="btn btn-sm btn-ghost" onClick={() => onChange(Object.fromEntries(CHAT_FILTER_KEYS.map((k) => [k, ''])))}>Clear chat filters</button>}
+    </fieldset>
+  );
+}
 
 export function Leads({ meta }) {
   const { can } = useAuth();
@@ -268,6 +321,7 @@ export function Leads({ meta }) {
   // a report or a My Day group can open the list already narrowed
   const [filters, setFilters] = useState(() => ({
     q: '', category: '', status: '', owner_id: '', source_id: '', call_status_id: '', state: '', district: '', pincode: '', for_user: '', wa_optin: '', sort: 'newest',
+    wa_chat_user: '', wa_chat_number: '', wa_chat_state: '', wa_chat_days: '',
     ...Object.fromEntries(LINKABLE.filter((k) => params.get(k)).map((k) => [k, params.get(k)])),
   }));
   // the lead's own questions that can narrow the list, and the ones worth a glance in each row
@@ -282,6 +336,10 @@ export function Leads({ meta }) {
   const [bulk, setBulk] = useState(null);
   const [savedViews, setSavedViews] = useState([]);
   const routing = can('crm.routing');
+  // WhatsApp chat sync: chips and filters only while it is on
+  const chatOn = meta.settings?.whatsapp?.chatSync?.enabled === true;
+  const chatFiltered = chatFilterActive(filters);
+  const timeZone = meta.settings?.calendar?.timezone;
 
   const query = useMemo(() => ({ ...Object.fromEntries(Object.entries(filters).filter(([, v]) => v)), view, page, page_size: 50 }), [filters, view, page]);
   const load = useCallback(() => {
@@ -338,8 +396,9 @@ export function Leads({ meta }) {
         <div className="row" style={{ gap: 6 }}>
           {can('crm.export') && <button type="button" className="btn btn-sm" onClick={() => downloadFile(api.sales.url('/exports/leads', { ...query, format: 'XLSX' }), 'leads.xlsx').catch(toast.error)}><Icon name="download" size={13} /> Export</button>}
           {can('marketing.manage') && (
-            <button type="button" className="btn btn-sm" disabled={!BROADCAST_VIEWS.includes(view)}
-              title={BROADCAST_VIEWS.includes(view) ? 'Start a WhatsApp broadcast to the leads in this list who agreed to WhatsApp' : 'Broadcasts start from Open, Mine, Unassigned, New, Stale, Nurture, Won, Converted, Lost or All'}
+            <button type="button" className="btn btn-sm" disabled={!BROADCAST_VIEWS.includes(view) || chatFiltered}
+              aria-describedby={chatFiltered ? 'wa-chat-broadcast-why' : undefined}
+              title={chatFiltered ? CHAT_BROADCAST_WHY : BROADCAST_VIEWS.includes(view) ? 'Start a WhatsApp broadcast to the leads in this list who agreed to WhatsApp' : 'Broadcasts start from Open, Mine, Unassigned, New, Stale, Nurture, Won, Converted, Lost or All'}
               onClick={() => navigate(`/sales?tab=broadcasts&new=1&filters=${encodeURIComponent(JSON.stringify(broadcastFilters(view, filters)))}`)}>
               WhatsApp broadcast…
             </button>
@@ -389,6 +448,9 @@ export function Leads({ meta }) {
         )}
         <button type="button" className="btn btn-sm btn-ghost" onClick={saveView}>Save this view</button>
       </div>
+      {(chatOn || chatFiltered) && <ChatFilters meta={meta} filters={filters} chatOn={chatOn} onChange={(patch) => { setPage(1); setFilters({ ...filters, ...patch }); }} />}
+      {chatFiltered && can('marketing.manage') && <div id="wa-chat-broadcast-why" className="small muted">{CHAT_BROADCAST_WHY}</div>}
+      {data?.chat_filter_off && <div className="mkt-callout is-warning small">{data.chat_filter_off}</div>}
       {forUser && (
         <div className="row wrap small" style={{ gap: 6 }}>
           <Badge tone="brand">Follow-ups assigned to <Who id={forUser.id} name={forUser.full_name} color={forUser.avatar_color} size={16} />{forUser.is_active ? '' : ' (former account)'}</Badge>
@@ -428,6 +490,7 @@ export function Leads({ meta }) {
                     <Link to={`/sales/leads/${l.id}`} style={{ fontWeight: 600 }}>{l.display_name}</Link> <Stars value={l.rating} />
                     <div className="small muted">{l.ref}{l.contact_name && l.organization_name ? ` · ${l.contact_name}` : ''}{l.phone && l.display_name !== l.phone ? ` · ${l.phone}` : ''}</div>
                     {rowFields.some((f) => l.custom_fields?.[f.key]) && <div className="small muted truncate">{rowFields.map((f) => fieldValueLabel(f, l.custom_fields?.[f.key])).filter(Boolean).join(' · ')}</div>}
+                    {l.wa_chat_chips?.length > 0 && <div style={{ marginTop: 2 }}><ChatChips chips={l.wa_chat_chips} timeZone={timeZone} max={3} /></div>}
                   </td>
                   <td><CategoryBadge category={l.category} />{l.destination !== 'TASKFLOW' && <> <DestinationBadge destination={l.destination} /></>}</td>
                   <td>
@@ -452,6 +515,7 @@ export function Leads({ meta }) {
                   <div className="row" style={{ gap: 6 }}><CategoryBadge category={l.category} /><span className="truncate" style={{ fontWeight: 600 }}>{l.display_name}</span></div>
                   <div className="small muted">{l.ref} · <Who id={l.owner_user_id} name={l.owner_name} color={l.owner_color} size={16} fallback="unassigned" /> · {l.next_followup_due ? `next ${when(l.next_followup_due)}` : l.retry_at ? `retry ${when(l.retry_at)}` : 'no follow-up'}</div>
                   <div className="small muted truncate">{shortPlace(l) || `Place ${NOT_PROVIDED.toLowerCase()}`}</div>
+                  {l.wa_chat_chips?.length > 0 && <ChatChips chips={l.wa_chat_chips} timeZone={timeZone} max={2} />}
                 </div>
                 {l.call_status_label ? <CallStatusBadge lead={l} /> : <LeadStatusBadge status={l.status} />}
               </button>

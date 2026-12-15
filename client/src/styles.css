@@ -4734,3 +4734,23 @@ button.mkt-tcard:hover, button.mkt-tcard.is-selected { border-color: #073F2A; bo
   .attach-item { flex-wrap: wrap; }
   .attach-item .grow { flex-basis: calc(100% - 30px); }
 }
+
+/* ---------------------------------------------------------------- WhatsApp chat sync */
+.wa-chips { display: inline-flex; flex-wrap: wrap; gap: 4px; }
+.wa-chip { display: inline-flex; align-items: center; gap: 5px; padding: 1px 8px; border-radius: 999px; font-size: 12px; line-height: 20px; background: var(--surface-2); border: 1px solid var(--border); color: var(--ink); white-space: nowrap; max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
+.wa-chip-dot { width: 7px; height: 7px; border-radius: 50%; flex: none; background: var(--brand-ink); }
+.wa-chip-dot.is-them { background: var(--warning); }
+.wa-group { display: flex; flex-direction: column; gap: 6px; padding: 10px; border: 1px solid var(--border); border-radius: 10px; }
+.wa-text { white-space: pre-wrap; overflow-wrap: anywhere; }
+.wa-msg.is-hidden { background: transparent; border-style: dashed; }
+/* the time and who under a message: --ink-muted is too faint on a message bubble in dark mode */
+.wa-msg .muted { color: var(--ink-2); }
+.wa-thread:focus-visible, .wa-policy:focus-visible { outline: 2px solid var(--brand-ink); outline-offset: 2px; }
+.btn.btn-wrap { white-space: normal; text-align: left; height: auto; min-height: 32px; line-height: 1.35; padding-top: 6px; padding-bottom: 6px; }
+/* WhatsApp chat sync: the lead picker, My WhatsApp */
+.wa-lead-results { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; max-height: 280px; overflow-y: auto; }
+.wa-lead-result { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; width: 100%; padding: 8px 10px; text-align: left; background: var(--surface-2); color: var(--ink); border: 1px solid var(--border); border-radius: 8px; cursor: pointer; font: inherit; }
+.wa-lead-result:hover { border-color: var(--brand-border); }
+.wa-lead-result:focus-visible { outline: 2px solid var(--brand-ink); outline-offset: 2px; }
+.wa-number { display: flex; flex-direction: column; gap: 6px; padding: 10px; border: 1px solid var(--border); border-radius: 10px; }
+.wa-policy { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 320px; overflow-y: auto; padding: 10px; background: var(--surface-2); border: 1px solid var(--border); border-radius: 8px; line-height: 1.55; }

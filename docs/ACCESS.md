@@ -188,3 +188,17 @@ After that, a super admin can make or unmake super admins on the Team page.
 **Until one of these is done, nobody can approve payroll.** Every admin loses
 the kept powers when this release is deployed. `npm run doctor` warns while no
 super admin exists.
+
+## WhatsApp chat sync
+
+No new permission; chat sync uses the Sales CRM ones (`docs/WHATSAPP_CHAT_SYNC.md`):
+
+| Who | May |
+|---|---|
+| `crm.settings` | Switch chat sync on and off; the staff policy, keep-for time and personal numbers; add, hand over, pause and remove staff numbers; the official route and the history import; the company do-not-sync list |
+| `crm.view` | My WhatsApp: switch their own number on (after ticking the policy), pause, withdraw, their own do-not-sync list, remove chats attributed to them, chats to link. Works without checking in for the day |
+| `crm.activity.log` and able to work the lead | Bring a chat file into the lead; link a chat with no number to a lead or contact they can see |
+| Reading the words | The salesperson the message is attributed to; the record's owner; `crm.view.team` for their departments; `crm.view.all` or the admin role. Anyone else who can open the lead sees who, which number, how many and when |
+| The admin role | Erase a lead's or a contact's synced chats (with a reason); see personal numbers in full |
+
+Every read of someone else's chats is recorded in the audit log.

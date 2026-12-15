@@ -7,6 +7,8 @@
  * on the same browser is never shown the previous person's data.
  */
 import { clearNotebookDevice } from './notebookDevice.js';
+import { dropAllSharedChats } from './sharedFiles.js';
+import { phoneBridge } from './phoneBridge.js';
 
 const DATA_CACHE = /-data(-|$)/;
 
@@ -23,4 +25,7 @@ export async function clearOfflineCopies() {
   } catch { /* no worker */ }
   // the notebook's own copy of today's page, and changes not yet sent (Part N6)
   await clearNotebookDevice();
+  // a WhatsApp chat file shared to TaskFlow and not yet confirmed: never kept past a sign-in
+  await dropAllSharedChats();
+  try { await phoneBridge()?.dropSharedChat?.(); } catch { /* not in the app, or an older app */ }
 }

@@ -38,6 +38,7 @@ const MarketingAutomation = lazy(() => import('./pages/MarketingAutomation.jsx')
 const Sales = lazy(() => import('./pages/Sales.jsx'));
 const SalesLead = lazy(() => import('./pages/SalesLead.jsx'));
 const ShareRecording = lazy(() => import('./pages/ShareRecording.jsx'));
+const ShareChat = lazy(() => import('./pages/ShareChat.jsx'));
 const PhoneSetup = lazy(() => import('./pages/PhoneSetup.jsx'));
 import { AttendanceProvider } from './state/attendance.jsx';
 import { CallSessionProvider } from './components/sales/PhoneCall.jsx';
@@ -145,6 +146,14 @@ function Shell() {
           element={
             <Protected permission="crm.activity.log">
               <Suspense fallback={<Spinner label="Opening the shared recording" />}><ShareRecording /></Suspense>
+            </Protected>
+          }
+        />
+        <Route
+          path="/sales/share-chat"
+          element={
+            <Protected permission="crm.activity.log">
+              <Suspense fallback={<Spinner label="Opening the shared chat" />}><ShareChat /></Suspense>
             </Protected>
           }
         />

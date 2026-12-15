@@ -276,8 +276,11 @@ default), and when the default phone app changes.
 >
 > **What is never logged.** Calls with anyone who is not a lead or customer in
 > TaskFlow. The phone checks every call against TaskFlow's list and sends
-> nothing about the others. TaskFlow does not read messages, photos or other
-> files on the phone.
+> nothing about the others. The TaskFlow phone app does not read messages,
+> photos or other files on the phone. (WhatsApp chats with leads and
+> customers are copied only under the separate WhatsApp policy: when you
+> bring a chat in yourself, or when your work number is connected and you
+> have switched it on in "My WhatsApp".)
 >
 > **Who can listen.** You can listen to your own calls. Managers with the
 > recordings permission can listen to calls of the people they manage, to

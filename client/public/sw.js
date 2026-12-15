@@ -13,6 +13,11 @@ const DATA_PREFIX = `${VERSION}-data-`;
 // (the same names as src/lib/sharedFiles.js)
 const SHARE_CACHE = 'taskflow-shared-recordings';
 const sharedKey = (id) => `/__shared/recording/${encodeURIComponent(id)}`;
+// a WhatsApp chat file shared to TaskFlow waits here for "Which lead is this chat with?",
+// at most an hour (the same names as src/lib/sharedFiles.js)
+const CHAT_SHARE_CACHE = 'taskflow-shared-chats';
+const chatKey = (id) => `/__shared/chat/${encodeURIComponent(id)}`;
+const CHAT_HOLD_MS = 60 * 60 * 1000;
 
 const SHELL_ASSETS = ['/', '/index.html', '/manifest.webmanifest', '/brand/icon-192.png'];
 
@@ -27,10 +32,23 @@ self.addEventListener('activate', (event) => {
   event.waitUntil(
     caches
       .keys()
-      .then((keys) => Promise.all(keys.filter((k) => !k.startsWith(VERSION) && k !== SHARE_CACHE).map((k) => caches.delete(k))))
+      .then((keys) => Promise.all(keys.filter((k) => !k.startsWith(VERSION) && k !== SHARE_CACHE && k !== CHAT_SHARE_CACHE).map((k) => caches.delete(k))))
+      .then(() => dropOldChats())
       .then(() => self.clients.claim()),
   );
 });
+
+/** Held chat files older than an hour are removed. */
+async function dropOldChats(keepNone = false) {
+  try {
+    const cache = await caches.open(CHAT_SHARE_CACHE);
+    for (const key of await cache.keys()) {
+      const res = keepNone ? null : await cache.match(key);
+      const at = Number(res?.headers.get('X-Shared-At'));
+      if (keepNone || !(at > 0) || Date.now() - at > CHAT_HOLD_MS) await cache.delete(key);
+    }
+  } catch { /* storage may be unavailable */ }
+}
 
 self.addEventListener('message', (event) => {
   if (event.data === 'skip-waiting') self.skipWaiting();
@@ -73,6 +91,8 @@ async function receiveShare(request) {
   try {
     const form = await request.formData();
     const file = form.getAll('recording').find((f) => f && typeof f === 'object' && f.size > 0);
+    const chat = file ? null : form.getAll('chat').find((f) => f && typeof f === 'object' && f.size > 0);
+    if (chat) return await holdChat(chat);
     if (file) {
       id = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`;
       const cache = await caches.open(SHARE_CACHE);
@@ -90,6 +110,30 @@ async function receiveShare(request) {
     id = 'none';
   }
   return Response.redirect(`/sales/share-recording?shared=${id}`, 303);
+}
+
+/**
+ * A WhatsApp chat file (.txt, or a .zip with media) shared from the phone:
+ * held here, never sent, until the person picks the lead on "Which lead is
+ * this chat with?". Only the latest one is kept, for at most an hour.
+ */
+async function holdChat(file) {
+  let id = 'none';
+  try {
+    id = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`;
+    await dropOldChats(true);
+    const cache = await caches.open(CHAT_SHARE_CACHE);
+    await cache.put(new Request(chatKey(id)), new Response(file, {
+      headers: {
+        'Content-Type': file.type || 'application/octet-stream',
+        'X-File-Name': encodeURIComponent(file.name || 'chat.txt'),
+        'X-Shared-At': String(Date.now()),
+      },
+    }));
+  } catch {
+    id = 'none';
+  }
+  return Response.redirect(`/sales/share-chat?shared=${id}`, 303);
 }
 
 self.addEventListener('fetch', (event) => {

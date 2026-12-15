@@ -666,3 +666,14 @@ test('13: never the company path, and nothing stored: switched off after use, pa
   ok(await call('POST', '/sales/wa-chat/numbers', { token: tokens.admin, body: { number: '9800090001', user_id: ids.mona } }), 201);
   await tryAll('removed-and-added-again');
 });
+
+test('14: the installed app takes chat files as a second share field; recordings stay first', async (t) => {
+  if (skip(t)) return;
+  const manifest = await (await realFetch(`${baseUrl}/manifest.webmanifest`)).json();
+  assert.equal(manifest.share_target.action, '/share-recording');
+  const [recording, chat] = manifest.share_target.params.files;
+  assert.equal(recording.name, 'recording');
+  assert.ok(recording.accept.includes('audio/*'));
+  assert.equal(chat.name, 'chat');
+  assert.deepEqual(chat.accept, ['text/plain', '.txt', 'application/zip', '.zip']);
+});

@@ -80,6 +80,15 @@ public class TaskFlowPhonePlugin extends Plugin {
     private void keepShared(Intent intent) {
         JSONObject shared = SharedRecording.take(getContext(), intent);
         if (shared == null) return;
+        if ("chat".equals(shared.optString("kind"))) {
+            // a WhatsApp chat file waits for "Which lead is this chat with?"
+            SharedRecording.discard(store.sharedChat());
+            store.setSharedChat(shared);
+            JSObject note = new JSObject();
+            note.put("name", shared.optString("name"));
+            notifyListeners("sharedChat", note, true);
+            return;
+        }
         SharedRecording.discard(store.shared());
         store.setShared(shared);
         notifyListeners("sharedRecording", toJs(shared), true);
@@ -505,6 +514,44 @@ public class TaskFlowPhonePlugin extends Plugin {
     public void dropShared(PluginCall call) {
         SharedRecording.discard(store.shared());
         store.setShared(null);
+        call.resolve();
+    }
+
+    // ------------------------------------------------------------ a WhatsApp chat file shared into the app
+
+    /** The held chat file: its name and chat text, or the problem with it. Gone after an hour. */
+    @PluginMethod
+    public void sharedChat(PluginCall call) {
+        JSONObject chat = store.sharedChat();
+        if (chat != null && SharedRecording.chatExpired(chat, System.currentTimeMillis())) {
+            SharedRecording.discard(chat);
+            store.setSharedChat(null);
+            chat = null;
+        }
+        final JSONObject held = chat;
+        background(call, () -> {
+            JSObject out = new JSObject();
+            out.put("waiting", held != null);
+            if (held == null) return out;
+            out.put("name", held.optString("name"));
+            if (held.has("problem")) out.put("problem", held.optString("problem"));
+            String path = held.optString("path", null);
+            if (path != null && !path.isEmpty()) {
+                try {
+                    byte[] bytes = java.nio.file.Files.readAllBytes(new java.io.File(path).toPath());
+                    out.put("text", new String(bytes, java.nio.charset.StandardCharsets.UTF_8));
+                } catch (IOException e) {
+                    out.put("problem", "UNREADABLE");
+                }
+            }
+            return out;
+        });
+    }
+
+    @PluginMethod
+    public void dropSharedChat(PluginCall call) {
+        SharedRecording.discard(store.sharedChat());
+        store.setSharedChat(null);
         call.resolve();
     }
 

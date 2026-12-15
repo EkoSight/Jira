@@ -19,6 +19,7 @@ import {
   CATEGORY, CHOOSABLE, FOLLOWUP_KIND, LEAD_STATUS, PRIORITY, ROUTING_STATUS, dayOf, editableFields, fieldValueLabel, handedOut, money, useSalesMeta, when,
 } from '../lib/sales.js';
 import { standingWords } from '../lib/broadcasts.js';
+import { SyncedChats } from '../components/sales/WaChats.jsx';
 
 /**
  * Whether this number agreed to WhatsApp messages, and recording or removing
@@ -83,7 +84,7 @@ function WhatsAppOptin({ lead, standing, onChanged }) {
 
 const EDITABLE = [
   ['organization_name', 'Organization'], ['contact_name', 'Contact person'], ['designation', 'Designation'], ['email', 'Email'],
-  ['phone', 'Phone'], ['website', 'Website'], ['requirement', 'Requirement'],
+  ['phone', 'Phone'], ['whatsapp_phone', 'WhatsApp number (if not the phone)'], ['website', 'Website'], ['requirement', 'Requirement'],
 ];
 
 function EditLead({ lead, meta, onClose, onSaved }) {
@@ -443,13 +444,19 @@ export default function SalesLead() {
           ))}
         </div>
       )}
-      {tab === 'whatsapp' && <div className="card card-pad stack"><WhatsAppOptin lead={lead} standing={data.whatsapp} onChanged={load} /><WhatsAppPanel target={target} phone={lead.phone} /></div>}
+      {tab === 'whatsapp' && (
+        <div className="stack">
+          <div className="card card-pad stack"><WhatsAppOptin lead={lead} standing={data.whatsapp} onChanged={load} /><WhatsAppPanel target={target} phone={lead.phone} /></div>
+          {/* outside the company panel, which returns early when the company number is not connected */}
+          <SyncedChats lead={lead} canWork={Boolean(data.can?.edit)} />
+        </div>
+      )}
       {tab === 'details' && (
         <div className="card card-pad stack">
           <LocationDetails lead={lead} canEdit={data.can.edit} onChanged={load} />
           <h3 className="small">Contact and source</h3>
           <dl className="sales-dl">
-            {[['Contact', lead.contact_name], ['Designation', lead.designation], ['Phone', lead.phone], ['Email', lead.email], ['Website', lead.website],
+            {[['Contact', lead.contact_name], ['Designation', lead.designation], ['Phone', lead.phone], ['WhatsApp number', lead.whatsapp_phone], ['Email', lead.email], ['Website', lead.website],
               ['Requirement', lead.requirement], ['Enquiry', lead.enquiry],
               ['Budget', lead.budget_amount ? money(lead.budget_amount, lead.currency) : null], ['Original source', lead.original_source_name], ['Latest source', lead.source_name],
               ['Campaign', lead.original_campaign_name || lead.campaign_name], ['UTM', Object.entries(lead.utm || {}).map(([k, v]) => `${k}=${v}`).join(' · ')],

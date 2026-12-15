@@ -1364,3 +1364,72 @@ records one).
 sendFrom, sendUntil, minDaysBetween, batchSize }` (`crm.settings`). The sales
 worker sends a batch per pass. Each message carries `broadcast_id` and the
 key `wa-broadcast:<broadcast>:<recipient>`.
+
+## WhatsApp chat sync
+
+See `docs/WHATSAPP_CHAT_SYNC.md`. Switched off (the default), the reads answer
+`{ enabled: false }` and the changes that need it answer 409 `CHAT_SYNC_OFF`.
+Personal numbers show as `…1234` except to their holder and the admin role.
+Message words come back only for those the reading rule lets in (`readable`).
+
+`PUT /sales/settings` takes `whatsapp.chatSync: { enabled, keepMonths (1–120),
+allowPersonal, staffPolicy: { en, hi }, waitingHours }` (`crm.settings`).
+New policy words make a new version. Switching on answers 409
+`CHAT_SYNC_BLOCKED` with `blockers` until the policy, the published customer
+paragraph (`calls.privacyNotice.whatsapp: { en, hi }`) and the keep-for time
+are set. `GET /sales/leads` takes `wa_chat_user`, `wa_chat_number`,
+`wa_chat_state` (`any`, `none`, `they_last`, `we_last`) and `wa_chat_days`, and
+each lead carries `wa_chat_chips`. Leads take `whatsapp_phone`; organization
+contacts take `whatsapp`.
+
+**My WhatsApp** (`/sales/my-whatsapp`, `crm.view`, no check-in needed):
+
+| Method | Route | Notes |
+|---|---|---|
+| GET | `/sales/my-whatsapp` | `{ enabled, policy: { version, en, hi, acknowledged }, numbers, attributed, chats_to_link, do_not_sync }` |
+| POST | `/sales/my-whatsapp/numbers/:id/on` | `{ version }`: the policy version read and ticked |
+| POST | `/sales/my-whatsapp/numbers/:id/pause` | |
+| POST | `/sales/my-whatsapp/numbers/:id/withdraw` | `{ choice: KEEP / REMOVE }` |
+| GET, POST | `/sales/my-whatsapp/do-not-sync` | POST `{ number, note?, remove_existing? }` → 201 |
+| POST | `/sales/my-whatsapp/do-not-sync/:id/remove` | |
+| POST | `/sales/my-whatsapp/links/:id/not-a-lead`, `/undo` | A chat with no number: its name and time go at once; undo offers it again |
+| POST | `/sales/my-whatsapp/remove` | `{ lead_id? , contact_id?, message_ids? }`: chats attributed to the caller |
+
+**Settings and numbers** (`/sales`, behind the CRM's check-in guard):
+
+| Method | Route | Permission and notes |
+|---|---|---|
+| GET | `/sales/wa-chat/settings` | `crm.settings` — `{ settings, blockers, notice: { draft_paragraph, published_paragraph, published, missing }, suggested }` |
+| GET | `/sales/wa-chat/numbers?removed=1` | `crm.settings` — `{ numbers (state, state_label, holder, route, official, still_connected, meta_disconnected, …), unknown_business_numbers }` |
+| GET | `/sales/wa-chat/numbers/suggestions?user_id=` | `crm.settings` — the person's profile phone and SIM numbers |
+| POST | `/sales/wa-chat/numbers` | `crm.settings` — `{ number, label?, kind: COMPANY / PERSONAL, business_app?, user_id, from_date? }` → 201 |
+| PATCH | `/sales/wa-chat/numbers/:id` | `crm.settings` — `{ label?, business_app? }` |
+| POST | `/sales/wa-chat/numbers/:id/hand-over` | `crm.settings` — `{ user_id, from_date? }` |
+| POST | `/sales/wa-chat/numbers/:id/pause`, `/remove` | `crm.settings` |
+| POST | `/sales/wa-chat/numbers/:id/official` | `crm.settings` — `{ phone_number_id, waba_id, token_env? (the name of a server setting, never a token), connected_at, history_by_partner? }` |
+| POST | `/sales/wa-chat/numbers/:id/history` | `crm.settings` — the one history import, within 24 hours of connecting, where TaskFlow holds the token. 409 with a `code` when it cannot be asked |
+| POST | `/sales/wa-chat/links/:id/link` | `crm.activity.log` — `{ lead_id }` or `{ contact_id }`, `number_choice?` |
+| GET, POST | `/sales/wa-chat/do-not-sync?scope=COMPANY` | POST `crm.settings` — `{ number, note?, reason?, remove_existing? }` |
+| POST | `/sales/wa-chat/do-not-sync/:id/remove` | `crm.settings` |
+| GET | `/sales/wa-chat/report?from=&to=&waiting_hours=` | Per person and number: leads, sent, received, waiting; only the people the caller may see in the agents report |
+| GET | `/sales/wa-chat/number-picker?q=` | Staff numbers for the lead list's filter |
+
+**On the lead and the organization:**
+
+| Method | Route | Notes |
+|---|---|---|
+| GET | `/sales/leads/:id/wa-chats?before=` | 100 at a time, newest first: `{ messages, numbers, next_before, chips, elsewhere, whatsapp_link, whatsapp_opted_out, privacy_notice_sent_at, stop_prompt, my_numbers, time_zone }`. A read of someone else's chats is recorded |
+| POST | `/sales/leads/:id/wa-chats/preview?number_id=&own_name=&number_choice=&name_ticked=&file_name=` | `crm.activity.log`, can work the lead — the chat text as `text/plain` (at most 5 MB; a `.zip` is refused with 415 `ZIP`: the browser opens it). Saves nothing. `needs` lists what to answer |
+| POST | `/sales/leads/:id/wa-chats/import?…` | The same, saved → 201 with `counts` |
+| POST | `/sales/leads/:id/wa-chats/erase` | The admin role — `{ reason, never_again? }` |
+| POST | `/sales/leads/:id/wa-chats/opened` | `crm.activity.log` — "Message on WhatsApp" was used (an internal timeline entry) |
+| POST | `/sales/leads/:id/privacy-notice-sent` | `crm.activity.log` — the privacy notice was shared |
+| GET | `/sales/accounts/:id/wa-chats` | The organization's contacts' chats |
+| POST | `/sales/contacts/:id/wa-chats/erase` | The admin role — `{ reason, never_again? }` |
+
+**Webhooks (public, under `/s`):** `POST /s/whatsapp` (the company's, signed
+with the app secret) also takes staff numbers' `messages`,
+`smb_message_echoes`, `history` and `account_update` deliveries, routed by
+phone number id, with bodies up to 3 MB. `POST /s/whatsapp/partner/:secret`
+takes the same from a partner; 404 unless `WHATSAPP_CHAT_SYNC_PARTNER_SECRET`
+is set and matches.

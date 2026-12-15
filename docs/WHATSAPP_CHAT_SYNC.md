@@ -1,0 +1,273 @@
+# WhatsApp chat sync
+
+WhatsApp chat sync copies the **one-to-one** WhatsApp chats between a
+salesperson's work number and the company's leads and customers into
+TaskFlow, onto the lead (or the organization's contact) they are with. It is
+**off until an administrator switches it on**, and each salesperson switches
+their own number on after reading the staff WhatsApp policy.
+
+The plan, the research behind it and the decisions are in
+`docs/WHATSAPP_CHAT_SYNC_PLAN.md`.
+
+## What it does, in short
+
+- **Two ways in.**
+  - **Chat file (works today, no outside account).** On the phone, in
+    WhatsApp: open the chat → ⋮ → More → Export chat (Without media is
+    enough). Share it to TaskFlow, or save it and use **Add a WhatsApp chat**
+    on the lead. A `.zip` (with media) is opened in the browser or the
+    TaskFlow Android app, and **only the chat text is sent**; photos, voice
+    notes and documents never leave the phone.
+  - **Automatic (needs Meta or a partner).** A work number that uses the
+    WhatsApp Business app can be connected to the WhatsApp Business Platform
+    ("coexistence"). Then new messages, the salesperson's replies from the
+    phone, and once, up to six months of history, arrive by themselves. This
+    is built to Meta's published documentation and **has not been tried with
+    a real number**.
+- **Only leads and customers.** A chat is kept only when the other person's
+  number is a lead's phone or WhatsApp number, or an organization contact's.
+  Everyone else is counted (per number, per day), never stored. Group chats,
+  status updates, calls and the phone's contacts are never kept. Media is kept
+  as its kind and file name only.
+- **On the lead:** a **Synced WhatsApp chats** card on the WhatsApp tab,
+  grouped by staff number and person, with **Show earlier**; chips in the lead
+  list (who chatted, on which number, who wrote last); filters; a report;
+  **Message on WhatsApp** (a `wa.me` link). The deal's WhatsApp dialog and the
+  organization page show the organization's chats.
+- **Nothing else changes.** Synced messages are not calls or follow-ups: the
+  agents report, lead scores, "last contacted", follow-ups, automation and
+  the WhatsApp opt-out list are untouched. The timeline gets one entry per
+  lead, staff number and day ("5 WhatsApp messages with …: 3 received, 2
+  sent"), with no words of the chat in it.
+
+## Who can read what
+
+| Who | Sees |
+|---|---|
+| The salesperson the message is attributed to | the words |
+| The lead's (or organization's) owner | the words |
+| Managers with team view, for their departments | the words |
+| Full CRM view (`crm.view.all`) or the admin role | the words |
+| Anyone else who can open the lead | who, which number, how many messages and when; **never the words** |
+
+- Every time someone opens chats attributed to someone else, it is recorded
+  (once a day per reader, lead and person) in the audit log. No words go into
+  the audit log.
+- A **personal number** shows as its last four digits (`…1234`) except to its
+  holder and the admin role.
+- Messages before the first holder's "from" date are attributed to "an
+  earlier holder of the number".
+
+## Set-up for an administrator
+
+Settings → Sales CRM → **WhatsApp chat sync**:
+
+1. **Staff WhatsApp policy** (English required, Hindi optional). "Use the
+   suggested text" fills a draft, which is not legal advice. Changing the
+   words makes a new version: each salesperson's number stops storing until
+   they read and tick the new one.
+2. **How long chats are kept** (months; 24 suggested, 120 at most). Older
+   messages are removed by the sales worker every pass.
+3. **The customer paragraph.** In the privacy notice settings, the WhatsApp
+   paragraph is its own field, empty by default ("Use the suggested text"
+   offers wording). Save it, then **publish** the notice. The public privacy
+   page shows the paragraph only while chat sync is on.
+4. **Switch it on.** It refuses until 1–3 are done and says which is missing.
+5. **WhatsApp numbers.** Add each salesperson's work number: the person
+   (their profile phone and their phones' SIM numbers are suggested), a
+   label, company or personal (personal only when "Allow personal numbers"
+   is ticked), whether the phone uses WhatsApp Business, and the date from
+   which the number is theirs. The number waits until the salesperson
+   switches it on in **My WhatsApp**. Hand over, pause and remove are on the
+   same page; removing keeps the chats already copied with their leads.
+6. **Company do-not-sync list.** Numbers whose chats are never copied, with
+   "also remove chats already copied".
+
+### Automatic sync (Part C), for each connected number
+
+Built to Meta's documentation only; switched off unless all of this is done.
+
+1. With Meta (or a partner), onboard the number to the WhatsApp Business
+   Platform **with coexistence** (the salesperson keeps using WhatsApp
+   Business on the phone). Subscribe the app to the webhook fields
+   `messages`, `smb_message_echoes`, `history`, `account_update` (and
+   `smb_app_state_sync`, which TaskFlow ignores: it carries the phone's
+   contacts).
+2. Point the webhook at the address the company number already uses:
+   `https://<server>/api/taskflow/s/whatsapp` (same verify token and app
+   secret). A partner that forwards deliveries instead uses
+   `https://<server>/api/taskflow/s/whatsapp/partner/<secret>`, with the
+   secret set in `WHATSAPP_CHAT_SYNC_PARTNER_SECRET` on the server (any long
+   random text; the address answers 404 while it is empty).
+3. On the number in TaskFlow, **Official route**: the phone number id, the
+   WhatsApp Business account id, the time it was connected (as entered), and,
+   only where TaskFlow holds the number's access token, the **name** of the
+   server setting that holds it (for example `WHATSAPP_STAFF_TOKEN_1`). The
+   token itself is set on the server, never typed into TaskFlow, and no
+   screen or API ever shows it. Tick "the partner imports the history" if
+   they do.
+4. **Import history** (once, within 24 hours of connecting, only with a token
+   name): TaskFlow asks Meta for the history; the salesperson must accept on
+   the phone. Up to six months arrive in parts; the number page shows the
+   progress. Declined on the phone is shown as such.
+5. Once **any** staff number is set up, the company number's own messages
+   keep working **only while `WHATSAPP_PHONE_NUMBER_ID` is set**: deliveries
+   are routed by phone number id, and an id that is neither the company's nor
+   a staff number's is counted under "unknown business numbers" and not
+   stored.
+6. **The 13-day rule:** the salesperson must open WhatsApp Business on the
+   phone at least every 13 days, or Meta disconnects the number. A
+   disconnection (or reconnection) arrives as an account update; TaskFlow
+   marks the number and tells the holder and the CRM settings people.
+
+Chats from a username-only WhatsApp user (no phone number in the delivery)
+wait in the salesperson's **Chats to link** on My WhatsApp, for at most 30
+days: link to a lead or contact, or **Not a lead** (its name and time are
+removed at once; Undo offers it again). This and confirming a name in a chat
+file are the only two places where a person, not TaskFlow, decides that a
+chat belongs to a lead.
+
+## For a salesperson
+
+**My WhatsApp** (a Sales CRM tab, and under Settings → My WhatsApp, which
+opens before the day's check-in, so pausing and removing always work):
+
+- Read the policy and tick it to switch your number on. Pause any time.
+  Withdrawing your agreement asks whether to keep or remove the chats
+  already copied.
+- Your own **do-not-sync** list: numbers whose chats are never copied, with
+  "also remove chats already copied".
+- **Chats to link** (automatic sync only).
+- The chats attributed to you, with **Remove**, even on a lead you can no
+  longer open.
+- How many chats were not kept today (with people who are not leads).
+
+**Bringing a chat in:** on the lead → WhatsApp → **Add a WhatsApp chat**, or
+share the export from WhatsApp to TaskFlow (installed app on Android, or the
+TaskFlow Android app) and pick the lead. The preview asks which name in the
+file is you, and, when the file shows a name rather than a number, asks you
+to confirm it is the same person as the lead. Nothing is saved before you
+press Save; a shared file is held on the phone at most an hour and removed on
+save, cancel or sign-out. Bringing the same chat in again adds only what is
+new. On an iPhone, save the export to Files and use **Add a WhatsApp chat**.
+
+Help text worth knowing:
+
+- A chat with **Advanced Chat Privacy** on cannot be exported.
+- View-once and disappearing messages are not in an export.
+- Times are read in the company calendar's time zone. A file exported on a
+  phone set to another time zone, a message edited between two imports, or a
+  message that also came by automatic sync when the two times fall in
+  different minutes, can appear twice. **Against an earlier file the repeat
+  check is exact; against an automatic copy it is a best match** (same
+  number, person, direction, minute and text).
+- At most 30 chat files an hour per person, 5 MB of chat text each.
+
+## Privacy rules (as built)
+
+- Off by default; three gates before it can be switched on; each salesperson
+  switches on their own number after ticking the current policy version.
+- Only lead and customer chats are stored; others are counted only. Nothing
+  is stored or counted while chat sync, the number or its holder is off,
+  paused, disconnected or removed.
+- Words only for the reading rule above; reads of others' chats recorded.
+- Kept for the set number of months, then removed by the sales worker.
+- **Erase** (admin role): on a lead or an organization contact, with a reason
+  and optionally "never copy again" (adds the number to the company
+  do-not-sync list). Audited without words or full numbers.
+- A salesperson removes their own chats. When a person is deactivated, their
+  company numbers are paused and their personal numbers stop syncing.
+- Webhook bodies are never logged. The history request is the only call
+  TaskFlow makes to Meta for chat sync (`POST /<phone number id>/smb_app_data`).
+
+## What was tested, and what was not
+
+Tested here (automated, with made-up people and numbers, and stand-in Meta
+deliveries):
+
+- server: `server/tests/waChatSync.test.js` (17 tests: settings gates,
+  numbers, policy, chat files in many formats, matching, reading rule, chips,
+  filters, report, merge, privacy, retention) and
+  `server/tests/waChatSyncWebhook.test.js` (14 tests: routing, live and
+  history deliveries, echoes, edits and deletions in either order, chats to
+  link, account updates, the partner address, 3 MB bodies, nothing stored
+  while off, the share target in the manifest);
+- client: `client/tests/waChat.test.js` (the zip reader, grouping, labels,
+  the hour-long hold);
+- Android: `ChatTextTest` (the chat text reader, run on the JVM; the rest of
+  the Android change was not compiled here, as there is no Android SDK);
+- a browser walk-through on a copy with made-up people, at desktop and phone
+  width, light and dark, with axe (WCAG 2.1 A and AA): the settings card and
+  numbers, the lead list with chips and a chat filter, the report, My
+  WhatsApp (also under Settings), a lead's chats for the salesperson, the
+  owner and a viewer (who sees no words), a chat file brought in from a .zip
+  end to end (nothing is sent before Preview), a shared chat on "Which lead is
+  this chat with?", a stand-in delivery for a connected number, pause, the
+  do-not-sync list, not a lead and undo, and erase. The `wa.me` link's
+  address was read, never opened. No request went to Meta. The only axe
+  findings left are in dark mode and come from colours the whole app already
+  uses (muted text on raised surfaces, 4.45:1; the green badge, 3.9:1).
+
+**Not tested, and cannot be here:** sharing from WhatsApp on a real phone;
+the Android manifest change and the native share code on a device; real
+export files from many phones and languages; Meta, a partner and real
+numbers (the automatic route is built to Meta's documentation only).
+
+### Real-phone checklist
+
+On an Android phone and an iPhone, first in English and then with the phone
+set to Hindi, between two **company test phones** (never a real lead):
+
+1. Switch chat sync on in a test copy; add both test numbers; switch one on in
+   My WhatsApp.
+2. Make a test lead with the other test phone's number.
+3. Exchange a few messages, a photo and a voice note.
+4. Export the chat (without media, then with media); share it to TaskFlow
+   (Android: the installed app and the TaskFlow Android app); on the iPhone,
+   save to Files and use Add a WhatsApp chat.
+5. Check the preview: names, times (in the company time zone), counts, Hindi
+   and emoji; save; bring it in again and see "already" counts.
+6. Check a colleague without the right to read sees no words.
+7. Remove the chats from My WhatsApp; remove the numbers.
+
+## Switching off
+
+Settings → Sales CRM → WhatsApp chat sync → off. Nothing more is stored or
+counted; chats already copied stay (and are still removed at their
+keep-for time). To remove them too, erase per lead, or have each salesperson
+remove theirs.
+
+## Going back to the previous release
+
+1. **Remove each staff number at Meta or the partner** (disconnect the
+   WhatsApp Business Platform from the phone), so no deliveries keep
+   arriving.
+2. Switch chat sync off.
+3. Deploy the previous release. Migration 049 only added tables and columns;
+   they stay and are not used. The company number's WhatsApp keeps working.
+
+## For the owner, in plain words
+
+**With Meta or a partner** (only for automatic sync):
+
+1. Choose a partner (a Meta Business Solution Provider that supports
+   "coexistence") or use Meta directly.
+2. For each salesperson's work phone: it must use **WhatsApp Business**, not
+   plain WhatsApp, and be onboarded with coexistence.
+3. Give TaskFlow's administrator the phone number id and business account id
+   for each, and decide who imports the history.
+
+**Questions to ask the partner:**
+
+- Do you support coexistence numbers, echoes (`smb_message_echoes`) and the
+  history import? Who sends the history request, you or us?
+- Will you forward webhooks to our address, or must we subscribe our own app?
+- What do you keep of the messages, where, and for how long? Is there a data
+  processing agreement?
+- What do you charge per number, and for inbound messages?
+
+**What a lawyer still has to confirm:** the staff WhatsApp policy and its
+Hindi text; the customer paragraph in the privacy notice; whether copying
+staff chats with customers needs anything more under India's DPDP Act and its
+rules (notice, purpose, keep-for time); the keep-for period; how a customer's
+request to erase is handled.

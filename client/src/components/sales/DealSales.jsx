@@ -7,6 +7,8 @@ import {
   ACCEPTANCE, PARTY_ROLE, PAYMENT_MODE, QUOTE_STATUS, dayOf, localDay, money, useSalesMeta,
 } from '../../lib/sales.js';
 import { CallButtons, FollowUpDialog, LogCallDialog, WhatsAppPanel } from './parts.jsx';
+import { waChat } from '../../lib/waChat.js';
+import { ChatGroups } from './WaChatThread.jsx';
 
 const AGREEMENT = { NOT_STARTED: 'Not started', DRAFTING: 'Drafting', UNDER_REVIEW: 'Under review', SIGNED: 'Signed', NOT_REQUIRED: 'Not required' };
 
@@ -342,6 +344,75 @@ function Payments({ deal, canWork, onChanged }) {
 // ---------------------------------------------------------------- the panel
 
 /** The sales CRM's part of a deal, shown inside the existing deal view. */
+const isAdminRole = (u) => u?.role === 'admin' || u?.role === 'super_admin';
+
+/**
+ * Synced WhatsApp chats with an organization's contacts (WhatsApp chat sync):
+ * the deal's WhatsApp dialog and the organization page. Nothing while chat
+ * sync is off. The admin role can erase one contact's chats, with a reason.
+ */
+export function AccountChats({ accountId, timeZone, compact = false }) {
+  const { user } = useAuth();
+  const toast = useToast();
+  const [data, setData] = useState(null);
+  const [erasing, setErasing] = useState(null);
+  const load = useCallback(() => waChat.accountChats(accountId).then(setData).catch((err) => setData({ error: err.message })), [accountId]);
+  useEffect(() => { load(); }, [load]);
+  if (!data) return compact ? null : <Spinner />;
+  if (data.error) return compact ? null : <div className="small muted">{data.error}</div>;
+  if (!data.enabled) return null;
+  const contacts = [...new Map(data.messages.filter((m) => m.contact_id).map((m) => [m.contact_id, m.contact_name || `Contact ${m.contact_id}`])).entries()];
+  return (
+    <section className="stack-sm" aria-labelledby={`wa-chats-${accountId}`}>
+      <h3 id={`wa-chats-${accountId}`} className="small">Synced WhatsApp chats</h3>
+      {data.messages.length === 0
+        ? <div className="small muted">No synced WhatsApp chats with this organization’s contacts yet. Salespeople add them from a lead, or they arrive from a connected number.</div>
+        : <ChatGroups messages={data.messages} numbers={data.numbers} timeZone={timeZone} showContact />}
+      {data.messages.length >= 100 && <div className="small muted">The latest 100 messages are shown.</div>}
+      {isAdminRole(user) && contacts.length > 0 && (
+        <div className="row wrap small" style={{ gap: 6 }}>
+          {contacts.map(([cid, name]) => (
+            <button key={cid} type="button" className="btn btn-sm btn-ghost" onClick={() => setErasing({ id: cid, name })}>Erase {name}’s synced chats…</button>
+          ))}
+        </div>
+      )}
+      {erasing && (
+        <EraseContactChats contact={erasing} onClose={() => setErasing(null)}
+          onDone={(r) => { toast.success(`${r.removed} message${r.removed === 1 ? '' : 's'} erased${r.never_again ? '; this contact’s numbers are never copied again' : ''}`); setErasing(null); load(); }} />
+      )}
+    </section>
+  );
+}
+
+function EraseContactChats({ contact, onClose, onDone }) {
+  const toast = useToast();
+  const [reason, setReason] = useState('');
+  const [never, setNever] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const ok = reason.trim().length >= 3;
+  const erase = async () => {
+    setBusy(true);
+    try {
+      onDone(await waChat.eraseContact(contact.id, { reason: reason.trim(), never_again: never }));
+    } catch (err) { toast.error(err); } finally { setBusy(false); }
+  };
+  return (
+    <Modal title={`Erase ${contact.name}’s synced chats`} onClose={onClose}
+      footer={<><button type="button" className="btn" onClick={onClose}>Cancel</button><button type="button" className="btn btn-danger" disabled={!ok || busy} onClick={erase}>{busy ? 'Erasing…' : 'Erase'}</button></>}>
+      <div className="stack-sm">
+        <p className="small">Every synced WhatsApp message with this contact’s numbers is removed, on every lead and deal. This cannot be undone. The erasure is recorded with your reason, never with the words.</p>
+        <Field label="Reason *" hint="At least 3 characters, for example “asked to be forgotten”">
+          <textarea className="textarea" rows={2} value={reason} onChange={(e) => setReason(e.target.value)} maxLength={300} />
+        </Field>
+        <label className="row small" style={{ gap: 6 }}>
+          <input type="checkbox" checked={never} onChange={(e) => setNever(e.target.checked)} />
+          Never copy chats with these numbers again (adds them to the company do-not-sync list)
+        </label>
+      </div>
+    </Modal>
+  );
+}
+
 export default function DealSales({ opportunity, onChanged }) {
   const toast = useToast();
   const { meta } = useSalesMeta();
@@ -417,7 +488,14 @@ export default function DealSales({ opportunity, onChanged }) {
       )}
       {dialog === 'call' && <LogCallDialog target={target} phone={phone} users={meta?.users} onClose={() => setDialog(null)} onSaved={changed} />}
       {dialog === 'followup' && <FollowUpDialog target={target} users={meta?.users} onClose={() => setDialog(null)} onSaved={changed} />}
-      {dialog === 'whatsapp' && <Modal title="WhatsApp" onClose={() => setDialog(null)}><WhatsAppPanel target={target} phone={phone} /></Modal>}
+      {dialog === 'whatsapp' && (
+        <Modal title="WhatsApp" onClose={() => setDialog(null)}>
+          <div className="stack">
+            <WhatsAppPanel target={target} phone={phone} />
+            {opportunity.account_id && <AccountChats accountId={opportunity.account_id} timeZone={meta?.settings?.calendar?.timezone} compact />}
+          </div>
+        </Modal>
+      )}
       {dialog === 'newquote' && <QuoteEditor deal={deal} csr={csr} onClose={() => setDialog(null)} onSaved={changed} />}
       {dialog?.quote && <QuoteView deal={deal} quoteId={dialog.quote} csr={csr} canWork={s.can_work} onClose={() => setDialog(null)} onChanged={changed} />}
       {dialog === 'review' && <ReviewHandover engagement={s.engagement} onClose={() => setDialog(null)} onDone={changed} />}

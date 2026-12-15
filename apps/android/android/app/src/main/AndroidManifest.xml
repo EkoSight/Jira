@@ -32,6 +32,15 @@
                 <category android:name="android.intent.category.DEFAULT" />
                 <data android:mimeType="audio/*" />
             </intent-filter>
+
+            <!-- a WhatsApp chat export (WhatsApp chat sync): only its chat text is read, once a lead is chosen -->
+            <intent-filter android:label="@string/share_chat_label">
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="text/plain" />
+                <data android:mimeType="application/zip" />
+                <data android:mimeType="application/x-zip-compressed" />
+            </intent-filter>
         </activity>
 
         <!-- syncing every 15 minutes, and soon after a call -->

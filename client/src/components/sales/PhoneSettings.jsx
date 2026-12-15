@@ -128,8 +128,14 @@ function Words({ setup, onSaved }) {
       legalName: s.privacyNotice?.legalName || '', address: s.privacyNotice?.address || '', contactName: s.privacyNotice?.contactName || '',
       contactPhone: s.privacyNotice?.contactPhone || '', contactEmail: s.privacyNotice?.contactEmail || '',
       en: s.privacyNotice?.en || '', hi: s.privacyNotice?.hi || '', formLine: s.privacyNotice?.formLine || {},
+      whatsapp: { en: s.privacyNotice?.whatsapp?.en || '', hi: s.privacyNotice?.whatsapp?.hi || '' },
     },
   }));
+  // WhatsApp chat sync's suggested paragraph for customers (only for people who may see chat sync's settings)
+  const [waSuggested, setWaSuggested] = useState(null);
+  useEffect(() => {
+    api.sales.get('/wa-chat/settings').then((r) => setWaSuggested({ text: r.suggested?.customer_paragraph || null, on: r.settings?.enabled === true })).catch(() => setWaSuggested(null));
+  }, []);
   const [busy, setBusy] = useState(false);
   const [preview, setPreview] = useState(null);
   const [lang, setLang] = useState('en');
@@ -144,6 +150,7 @@ function Words({ setup, onSaved }) {
         privacyNotice: {
           legalName: n.legalName.trim(), address: n.address.trim(), contactName: n.contactName.trim(), contactPhone: n.contactPhone.trim(),
           contactEmail: n.contactEmail.trim(), en: n.en, hi: n.hi, formLine: { en: n.formLine.en || '', hi: n.formLine.hi || '' },
+          whatsapp: { en: n.whatsapp.en || '', hi: n.whatsapp.hi || '' },
         },
       });
       toast.success('Saved. The privacy notice changes only when you publish it.');
@@ -197,6 +204,12 @@ function Words({ setup, onSaved }) {
           hint="“# ” starts the title, “## ” a heading, “- ” a list item; a blank line starts a new paragraph. {legal_name}, {address}, {company}, {retention_months}, {contact_name}, {contact_lines} and {date} are filled in."
           value={{ en: n.en, hi: n.hi }} onChange={(v) => setN({ en: v.en, hi: v.hi })} />
         <TwoLanguages label="The line under every hosted enquiry form" hint="Followed by a link to the notice." value={n.formLine} onChange={(v) => setN({ formLine: v })} />
+        <TwoLanguages label="The WhatsApp chat sync paragraph"
+          hint={`Added to the notice after the paragraph on how long things are kept, only while WhatsApp chat sync is on${waSuggested ? ` (it is ${waSuggested.on ? 'on' : 'off'} now)` : ''}. It tells leads that their WhatsApp chats with salespeople may be kept. {chat_keep_months} is the keep-for months from the chat sync settings; {contact_name} and the other details above are filled in too. Chat sync can be switched on only once this is saved and published.`}
+          value={n.whatsapp} onChange={(v) => setN({ whatsapp: v })} rows={4} />
+        {waSuggested?.text && (
+          <div><button type="button" className="btn btn-sm" onClick={() => setN({ whatsapp: { en: waSuggested.text.en || '', hi: waSuggested.text.hi || '' } })}>Use the suggested WhatsApp paragraph</button></div>
+        )}
         <div className="row wrap" style={{ gap: 6 }}>
           <button type="button" className="btn btn-primary" disabled={busy} onClick={save}>{busy ? 'Saving…' : 'Save'}</button>
           <button type="button" className="btn" onClick={showPreview}>Preview the saved notice</button>
@@ -510,8 +523,8 @@ function Review() {
 
 // ---------------------------------------------------------------- the section
 
-export default function PhoneSettings() {
-  const [tab, setTab] = useState('rules');
+export default function PhoneSettings({ initialTab = null }) {
+  const [tab, setTab] = useState(() => (TABS.some(([k]) => k === initialTab) ? initialTab : 'rules'));
   const [setup, setSetup] = useState(null);
   const load = useCallback(() => api.sales.get('/calling/setup').then(setSetup).catch((err) => setSetup({ error: err.message })), []);
   useEffect(() => { load(); }, [load]);

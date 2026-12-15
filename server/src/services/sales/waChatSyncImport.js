@@ -23,7 +23,7 @@ function refusal(code, message, status = 422) {
 }
 
 const sample = (m) => ({
-  sent_at: m.at, direction: m.direction, kind: m.kind, body: m.body ? String(m.body).slice(0, 300) : null, file_name: m.fileName, deleted: m.deleted,
+  sent_at: m.sentAt ?? m.at ?? null, direction: m.direction, kind: m.kind, body: m.body ? String(m.body).slice(0, 300) : null, file_name: m.fileName, deleted: m.deleted,
 });
 
 /**

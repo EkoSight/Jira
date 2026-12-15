@@ -272,7 +272,13 @@ export async function manifest(prefix) {
       action: '/share-recording',
       method: 'POST',
       enctype: 'multipart/form-data',
-      params: { files: [{ name: 'recording', accept: ['audio/*', '.m4a', '.amr', '.3gp', '.3ga', '.aac', '.mp3', '.ogg', '.opus', '.wav'] }] },
+      params: {
+        files: [
+          { name: 'recording', accept: ['audio/*', '.m4a', '.amr', '.3gp', '.3ga', '.aac', '.mp3', '.ogg', '.opus', '.wav'] },
+          // a WhatsApp chat export (WhatsApp chat sync): held on the phone until a lead is chosen
+          { name: 'chat', accept: ['text/plain', '.txt', 'application/zip', '.zip'] },
+        ],
+      },
     },
     shortcuts: [
       { name: 'My tasks', short_name: 'My tasks', url: '/my-tasks' },

@@ -558,7 +558,7 @@ export function WhatsAppPanel({ target, phone }) {
       {!phone ? <div className="small muted">Add a phone number to message them.</div> : (
         <div className="stack-sm">
           <div className="small muted">{windowOpen ? `They wrote recently: free text is allowed until ${when(data.window_open_until)}.` : 'More than 24 hours since they last wrote: only an approved template can be sent.'}</div>
-          <select className="select" value={tpl} onChange={(e) => { setTpl(e.target.value); const t = templates.find((x) => `${x.name}|${x.language}` === e.target.value); setVars(Array(t?.variable_count || 0).fill('')); }}>
+          <select className="select" aria-label="Message or template" value={tpl} onChange={(e) => { setTpl(e.target.value); const t = templates.find((x) => `${x.name}|${x.language}` === e.target.value); setVars(Array(t?.variable_count || 0).fill('')); }}>
             <option value="">{windowOpen ? 'Write a message' : 'Choose a template…'}</option>
             {templates.map((t) => <option key={`${t.name}|${t.language}`} value={`${t.name}|${t.language}`}>{t.name} ({t.language})</option>)}
           </select>

@@ -8,6 +8,7 @@ import { Imports, SalesSettings } from '../components/sales/SalesAdmin.jsx';
 import SalesHelp from '../components/sales/SalesHelp.jsx';
 import { Calling } from '../components/sales/Calling.jsx';
 import { Broadcasts } from '../components/sales/Broadcasts.jsx';
+import { MyWhatsApp, useChatSyncOn } from '../components/sales/WaChats.jsx';
 import { forgetSalesMeta, useSalesMeta } from '../lib/sales.js';
 
 /**
@@ -21,10 +22,13 @@ export default function Sales() {
   const [params, setParams] = useSearchParams();
   const [version, setVersion] = useState(0);
   const { meta, error } = useSalesMeta(version);
+  // WhatsApp chat sync: each salesperson's own numbers, policy and chats, while it is on
+  const chatSyncOn = useChatSyncOn();
   const tabs = [
     ['day', 'My Day'], ['calling', 'Calling'], ['leads', 'Leads'],
     ...(can('crm.approve') ? [['approvals', 'Approvals']] : []),
     ['calls', 'Calls'],
+    ...(chatSyncOn || params.get('tab') === 'my-whatsapp' ? [['my-whatsapp', 'My WhatsApp']] : []),
     // WhatsApp broadcasts use the marketing permissions, like email campaigns
     ...(can('marketing.view') ? [['broadcasts', 'Broadcasts']] : []),
     ['reports', 'Reports'],
@@ -55,6 +59,7 @@ export default function Sales() {
       {tab === 'leads' && <Leads meta={meta} />}
       {tab === 'approvals' && <Approvals />}
       {tab === 'calls' && <Calls />}
+      {tab === 'my-whatsapp' && <MyWhatsApp />}
       {tab === 'broadcasts' && <Broadcasts meta={meta} />}
       {tab === 'reports' && <Reports meta={meta} />}
       {tab === 'imports' && <Imports meta={meta} />}

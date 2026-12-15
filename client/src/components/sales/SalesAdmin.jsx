@@ -9,13 +9,14 @@ import { CopyButton } from '../marketing/parts.jsx';
 import { CATEGORY, CHOOSABLE, dayOf, localDay, money, when } from '../../lib/sales.js';
 import { CallingSettings, LeadFieldsSettings } from './SalesCallingSettings.jsx';
 import PhoneSettings from './PhoneSettings.jsx';
+import WaChatAdmin from './WaChatAdmin.jsx';
 
 const SECTIONS = [
   ['setup', 'Setup checklist'], ['general', 'Visibility, routing & calendar'], ['calling', 'Calling statuses & lost reasons'],
   ['phones', 'Calls from company phones'], ['fields', 'Lead fields'],
   ['pipelines', 'Pipelines & stages'], ['assignment', 'Assignment'],
   ['scoring', 'Scoring'], ['sources', 'Sources & campaigns'], ['capture', 'Website forms & API keys'], ['catalogue', 'Catalogue, approvals & rates'],
-  ['integrations', 'Calls, WhatsApp & TeleCRM'], ['followups', 'Follow-up reminders & daily summary'], ['locations', 'Lead locations to review'],
+  ['integrations', 'Calls, WhatsApp & TeleCRM'], ['wa_chat', 'WhatsApp chat sync'], ['followups', 'Follow-up reminders & daily summary'], ['locations', 'Lead locations to review'],
   ['call_review', 'Repeated calls to review'], ['automation', 'Automation'], ['remediation', 'Existing records to classify'], ['targets', 'Targets'], ['audit', 'Audit log'],
 ];
 
@@ -881,6 +882,8 @@ export function Imports({ meta }) {
 
 export function SalesSettings({ meta, onSaved, initial }) {
   const [section, setSection] = useState(initial || 'setup');
+  // a section can open another one at a given tab (chat sync → the privacy notice's words)
+  const [phonesTab, setPhonesTab] = useState(null);
   const { can } = useAuth();
   const allowed = SECTIONS.filter(([k]) => (k === 'audit' || k === 'call_review' ? can('crm.audit') : k === 'automation' ? can('crm.automation') || can('crm.settings') : k === 'remediation' ? can('crm.routing') : can('crm.settings')));
   if (!allowed.length) return <EmptyState title="Settings are for administrators">Ask an administrator to change how the sales CRM works.</EmptyState>;
@@ -888,13 +891,13 @@ export function SalesSettings({ meta, onSaved, initial }) {
   return (
     <div className="sales-settings">
       <nav className="sales-settings-nav" aria-label="Sales CRM settings">
-        {allowed.map(([k, l]) => <button key={k} type="button" aria-current={current === k ? 'page' : undefined} className={`sales-settings-link${current === k ? ' is-active' : ''}`} onClick={() => setSection(k)}>{l}</button>)}
+        {allowed.map(([k, l]) => <button key={k} type="button" aria-current={current === k ? 'page' : undefined} className={`sales-settings-link${current === k ? ' is-active' : ''}`} onClick={() => { setPhonesTab(null); setSection(k); }}>{l}</button>)}
       </nav>
       <div className="grow" style={{ minWidth: 0 }}>
         {current === 'setup' && <Setup meta={meta} goTo={setSection} />}
         {current === 'general' && <General meta={meta} onSaved={onSaved} />}
         {current === 'calling' && <CallingSettings meta={meta} onSaved={onSaved} />}
-        {current === 'phones' && <PhoneSettings />}
+        {current === 'phones' && <PhoneSettings key={phonesTab || 'rules'} initialTab={phonesTab} />}
         {current === 'fields' && <LeadFieldsSettings onSaved={onSaved} />}
         {current === 'pipelines' && <Pipelines />}
         {current === 'assignment' && <Assignment meta={meta} onSaved={onSaved} />}
@@ -903,6 +906,7 @@ export function SalesSettings({ meta, onSaved, initial }) {
         {current === 'capture' && <Capture meta={meta} />}
         {current === 'catalogue' && <Catalogue meta={meta} />}
         {current === 'integrations' && <><Integrations /><BroadcastSettings meta={meta} onSaved={onSaved} /></>}
+        {current === 'wa_chat' && <WaChatAdmin meta={meta} onSaved={onSaved} goTo={(sec, tab) => { setPhonesTab(tab || null); setSection(sec); }} />}
         {current === 'followups' && <FollowUpDigestAdmin meta={meta} />}
         {current === 'locations' && <LocationReview />}
         {current === 'call_review' && <CallReview />}
