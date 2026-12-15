@@ -13,6 +13,7 @@ import { sendRecording } from '../services/sales/callRecordings.js';
 import { sendApp } from '../services/sales/phoneDevices.js';
 import { salesSettings } from '../services/sales/core.js';
 import { chatSyncNotice } from '../services/sales/waChatSync.js';
+import { partnerSecretMatches } from '../services/sales/waChatSyncWebhook.js';
 
 /**
  * What the outside world reaches for the sales CRM, with no sign-in: lead
@@ -86,6 +87,26 @@ router.post('/whatsapp', json, async (req, res) => {
   } catch (err) {
     console.error('[taskflow] WhatsApp webhook failed:', err.message);
     // a 500 makes Meta retry, and each event is applied once however often it arrives
+    res.status(500).json({ error: 'Not processed; it will be retried' });
+  }
+});
+
+/**
+ * WhatsApp chat sync's partner address (docs/WHATSAPP_CHAT_SYNC.md): for a
+ * partner that forwards Meta's deliveries for staff numbers without our app's
+ * signature. The long secret in the path is compared in constant time; until
+ * WHATSAPP_CHAT_SYNC_PARTNER_SECRET is set the address answers 404 and reads
+ * nothing. Then the same routing as /s/whatsapp.
+ */
+const partnerJson = express.json({ limit: '3mb' });
+router.post('/whatsapp/partner/:secret', (req, res, next) => {
+  if (!partnerSecretMatches(req.params.secret)) return res.status(404).end();
+  return next();
+}, partnerJson, async (req, res) => {
+  try {
+    res.json({ ok: true, ...(await applyWhatsAppWebhook(req.body)) });
+  } catch (err) {
+    console.error('[taskflow] WhatsApp partner delivery failed:', err.message);
     res.status(500).json({ error: 'Not processed; it will be retried' });
   }
 });

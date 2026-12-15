@@ -15,13 +15,21 @@ export function createApp() {
   const app = express();
 
   app.set('trust proxy', 1);
-  app.use(express.json({
-    limit: '1mb',
-    // provider webhooks are signed over the exact bytes sent, so those keep them
-    verify: (req, res, buf) => {
-      if (req.originalUrl?.startsWith(`${config.apiPrefix}/s/`)) req.rawBody = buf;
-    },
-  }));
+  // provider webhooks are signed over the exact bytes sent, so those keep them
+  const keepRaw = (req, res, buf) => {
+    if (req.originalUrl?.startsWith(`${config.apiPrefix}/s/`)) req.rawBody = buf;
+  };
+  const json = express.json({ limit: '1mb', verify: keepRaw });
+  // Meta's webhook payloads can be up to 3 MB (a history delivery is large):
+  // the WhatsApp webhook alone takes that much, whether chat sync is on or off
+  const whatsappJson = express.json({ limit: '3mb', verify: keepRaw });
+  const whatsappHook = `${config.apiPrefix}/s/whatsapp`;
+  // the chat sync partner address is read by its own route, after its secret is checked
+  const partnerHook = `${config.apiPrefix}/s/whatsapp/partner/`;
+  app.use((req, res, next) => {
+    if (req.path.startsWith(partnerHook)) return next();
+    return (req.path === whatsappHook || req.path === `${whatsappHook}/` ? whatsappJson : json)(req, res, next);
+  });
 
   // CORS only guards the API. Static assets are same-origin, and rejecting an
   // unknown origin here means "no CORS headers", never a 500.

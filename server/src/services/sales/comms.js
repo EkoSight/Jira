@@ -24,6 +24,7 @@ import { createLead, logLeadActivity } from './leads.js';
 import { claimSubmission, settleSubmission } from './callRecords.js';
 import { emitEvent, normalizePhone, salesSettings } from './core.js';
 import { countAttemptOnce, describeCall, pendingCallFor } from './phoneCalls.js';
+import { deliveryEntries, numberForUserId, staffRouting, takeStaffChange } from './waChatSyncWebhook.js';
 
 // ---------------------------------------------------------------- shared
 
@@ -543,12 +544,17 @@ const STOP_WORDS = /^\s*(stop|unsubscribe|stop all|opt ?out|cancel)\s*$/i;
 /** Meta's webhook payload: inbound messages and status updates. */
 export async function applyWhatsAppWebhook(body) {
   const results = { messages: 0, statuses: 0, duplicates: 0, optouts: 0 };
-  for (const entry of body?.entry || []) {
+  // WhatsApp chat sync: null until the first staff number is added, and then
+  // each change goes by its business number (docs/WHATSAPP_CHAT_SYNC.md)
+  const routing = await staffRouting();
+  for (const entry of deliveryEntries(body, routing)) {
     for (const change of entry?.changes || []) {
+      if (routing && (await takeStaffChange(routing, entry, change, results))) continue;
       const value = change?.value || {};
       for (const msg of value.messages || []) {
         const r = await applyInbound(msg, value.contacts || []);
-        if (r.duplicate) results.duplicates += 1; else results.messages += 1;
+        if (r.ignored) results.ignored = (results.ignored || 0) + 1;
+        else if (r.duplicate) results.duplicates += 1; else results.messages += 1;
         if (r.optout) results.optouts += 1;
       }
       for (const st of value.statuses || []) {
@@ -564,7 +570,15 @@ async function applyInbound(msg, contacts) {
   return withTransaction(async (client) => {
     const eventId = await firstTimeEvent(client, 'whatsapp', `msg:${msg.id}`, 'message', { type: msg.type });
     if (!eventId) return { duplicate: true };
-    const phone = msg.from;
+    // a customer with a WhatsApp username can come with no number: a remembered
+    // pair gives it; with none the message is ignored. A lead is never made with no phone
+    let phone = msg.from;
+    if (!phone) {
+      const userId = msg.from_user_id || (contacts.length === 1 ? contacts[0]?.user_id : null);
+      const paired = await numberForUserId(client, userId);
+      if (!paired) { await markEvent(client, eventId, 'IGNORED', 'No phone number, and no number known for this WhatsApp user'); return { duplicate: false, ignored: true }; }
+      phone = paired;
+    }
     const p = normalizePhone(phone);
     const text = msg.text?.body ?? msg.button?.text ?? msg.interactive?.button_reply?.title ?? msg.interactive?.list_reply?.title
       ?? msg[msg.type]?.caption ?? null;

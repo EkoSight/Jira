@@ -21,6 +21,7 @@ import {
   switchOnNumber, withdrawAgreement,
 } from '../services/sales/waChatSync.js';
 import { importChatFile } from '../services/sales/waChatSyncImport.js';
+import { linkChat, notALead, requestHistory, undoNotALead } from '../services/sales/waChatSyncWebhook.js';
 import { canWorkLead, visibleLead } from './sales.js';
 
 const settingsOnly = requirePermission('crm.settings');
@@ -66,6 +67,10 @@ myWhatsAppRoutes.post('/do-not-sync', asyncHandler(async (req, res) => {
 }));
 
 myWhatsAppRoutes.post('/do-not-sync/:id/remove', asyncHandler(async (req, res) => res.json(await removeDoNotSync(req.currentUser, id(req.params.id)))));
+
+/** A chat with no number: "Not a lead" removes its name and time at once; undo offers it again. */
+myWhatsAppRoutes.post('/links/:id/not-a-lead', asyncHandler(async (req, res) => res.json(await notALead(req.currentUser, id(req.params.id)))));
+myWhatsAppRoutes.post('/links/:id/undo', asyncHandler(async (req, res) => res.json(await undoNotALead(req.currentUser, id(req.params.id)))));
 
 /** A salesperson removes chats attributed to them, even on a lead they can no longer open. */
 myWhatsAppRoutes.post('/remove', asyncHandler(async (req, res) => {
@@ -150,6 +155,27 @@ router.post('/wa-chat/numbers/:id/official', settingsOnly, asyncHandler(async (r
   }).parse(req.body || {});
   const n = await setOfficialRoute(req.currentUser, id(req.params.id), data);
   res.json({ id: n.id });
+}));
+
+/** Part C: the one history import, within 24 hours of connecting, where TaskFlow holds the token. */
+router.post('/wa-chat/numbers/:id/history', settingsOnly, asyncHandler(async (req, res) => res.json(await requestHistory(req.currentUser, id(req.params.id)))));
+
+/** Part C: ties a chat with no number to a lead or contact the salesperson may see. */
+router.post('/wa-chat/links/:id/link', requirePermission('crm.activity.log'), asyncHandler(async (req, res) => {
+  await chatSyncOn();
+  const data = z.object({
+    lead_id: z.number().int().positive().optional(), contact_id: z.number().int().positive().optional(), number_choice: z.enum(['phone', 'whatsapp']).optional(),
+  }).refine((d) => Boolean(d.lead_id) !== Boolean(d.contact_id), { message: 'Choose a lead or a contact' }).parse(req.body || {});
+  let lead = null;
+  let contact = null;
+  if (data.lead_id) lead = await visibleLead(req, data.lead_id);
+  else {
+    const { rows } = await query('SELECT id, account_id, phone_normalized, whatsapp_normalized FROM account_contacts WHERE id = $1 AND is_active = TRUE', [data.contact_id]);
+    if (!rows[0]) throw notFound('Contact not found');
+    await assertVisible(req.currentUser, 'account', rows[0].account_id, 'Organization');
+    contact = rows[0];
+  }
+  res.json(await linkChat(req.currentUser, id(req.params.id), { lead, contact, numberChoice: data.number_choice || null }));
 }));
 
 router.get('/wa-chat/do-not-sync', asyncHandler(async (req, res) => {

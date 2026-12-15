@@ -126,6 +126,8 @@ export const config = {
         graphVersion: process.env.WHATSAPP_GRAPH_VERSION || 'v21.0',
         // a sandbox (test) number is labelled as such everywhere
         sandbox: bool(process.env.WHATSAPP_SANDBOX, false),
+        // WhatsApp chat sync's partner address, /s/whatsapp/partner/<secret>: absent until set
+        chatSyncPartnerSecret: process.env.WHATSAPP_CHAT_SYNC_PARTNER_SECRET || '',
       },
       exotel: {
         accountSid: process.env.EXOTEL_ACCOUNT_SID || '',
