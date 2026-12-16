@@ -164,7 +164,10 @@ export default function Layout({ children }) {
   }, [loadNotifications]);
 
   const EXTRA_TITLES = { '/workspace': 'My workspace', '/overview': 'Overview', '/applications': 'Applications', '/meetings': 'Meetings' };
-  const pageTitle = visible.find((item) => (item.end ? location.pathname === item.to : location.pathname.startsWith(item.to)))?.label
+  // the My tasks tabs have their own titles; checked first because '/my-tasks' would match them all
+  const TAB_TITLES = [['/my-tasks/managers', 'Managers'], ['/my-tasks/team', 'Team tasks']];
+  const pageTitle = TAB_TITLES.find(([p]) => location.pathname === p || location.pathname.startsWith(`${p}/`))?.[1]
+    || visible.find((item) => (item.end ? location.pathname === item.to : location.pathname.startsWith(item.to)))?.label
     || Object.entries(EXTRA_TITLES).find(([p]) => location.pathname.startsWith(p))?.[1]
     || 'TaskFlow';
 

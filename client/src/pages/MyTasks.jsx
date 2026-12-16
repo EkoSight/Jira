@@ -9,6 +9,9 @@ import CompleteTaskDialog from '../components/CompleteTaskDialog.jsx';
 import { MY_GROUPS } from '../../../shared/deadlineHealth.js';
 import { setDeadlineCalendar } from '../lib/format.js';
 import { groupByProject } from '../lib/projects.js';
+// the board link that shows exactly a group's tasks, for the same person (now shared with Team tasks)
+import { boardLink } from '../lib/teamWork.js';
+import WorkTabs from '../components/teamwork/WorkTabs.jsx';
 
 const TONE = { overdue: 'critical', today: 'warning', upcoming: 'serious', blocked: 'critical', review: 'warning', undated: 'warning', later: 'neutral', deferred: 'neutral' };
 const NOTE = {
@@ -16,13 +19,6 @@ const NOTE = {
   blocked: 'Waiting on something: say what, so it can be cleared',
   review: 'Deferred or Backlog work that is due a look',
   undated: 'No deadline and no review date: give each one a date',
-};
-
-/** The board link that shows exactly a group's tasks, for the same person. */
-const boardLink = (group, relation, userId) => {
-  const q = new URLSearchParams(group.filter);
-  q.set(relation === 'OWNER' ? 'assignee_id' : 'supporter_id', String(userId));
-  return `/board?${q.toString()}`;
 };
 
 function Section({ title, relation, tasks, counts, userId, onOpen, onDone, note, groupBy = 'deadline' }) {
@@ -146,6 +142,7 @@ export default function MyTasks() {
 
   return (
     <div className="stack" style={{ gap: 22 }}>
+      <WorkTabs />
       <div>
         <h1>My tasks</h1>
         <div className="row-between wrap" style={{ gap: 8 }}>

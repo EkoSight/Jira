@@ -10,6 +10,7 @@ import reminderRoutes from './routes/reminders.js';
 import taskReviewRoutes from './routes/taskReview.js';
 import blackmarkRoutes from './routes/blackmarks.js';
 import reportRoutes from './routes/reports.js';
+import teamWorkRoutes from './routes/teamWork.js';
 import settingsRoutes from './routes/settings.js';
 import accountEmailRoutes from './routes/accountEmails.js';
 import celebrationRoutes from './routes/celebrations.js';
@@ -97,6 +98,8 @@ export function createTaskFlowRouter() {
   router.use('/tasks', requireAttendance, taskRoutes);
   router.use('/blackmarks', blackmarkRoutes);
   router.use('/reports', reportRoutes);
+  // My tasks → Team tasks and Managers: read-only, so no check-in gate (docs/TEAM_WORK_PLAN.md)
+  router.use('/team-work', teamWorkRoutes);
   router.use('/settings', settingsRoutes);
   router.use('/account-emails', accountEmailRoutes);
   router.use('/celebrations', celebrationRoutes);

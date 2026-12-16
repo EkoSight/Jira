@@ -811,6 +811,166 @@ team workload block comes back empty.
 `overloaded` (at or above the configured percentage), `stalled` (holds open work
 but nothing has moved for `idleDays`).
 
+`GET /reports/workload` also serves Team work: the service takes an optional
+`userIds` list (not a query parameter), so a page asks only for its people.
+
+---
+
+## Team work
+
+My tasks → Team tasks and Managers (`docs/TEAM_WORK_PLAN.md`). All `GET`, under
+`/team-work`, with no check-in gate. No write route: handing over, moving and
+giving a card use `PATCH /tasks/:id`, `POST /tasks/:id/move` and `POST /tasks`
+with their own checks. Active people only. Each request runs a fixed number of
+set-based queries, never one per person.
+
+| Method | Route | Permission |
+|---|---|---|
+| GET | `/team-work/access` | `user.view` — `{ can_use, everyone, figures, managers, hr, partial, can_create, can_assign, can_set_manager, modules{projects, okr}, manages{reports, projects, goals, departments}, scopes[], scope_counts{}, default_scope }` |
+| GET | `/team-work/people` | `user.view`, and `can_use` — `?scope=&department_id=&project_id=&objective_id=&search=&sort=overdue/load/name`. Replies `{ people[], scope, sort, partial, figures, total, inactive_open, filter, calendar }` |
+| GET | `/team-work/board` | `user.view`, and `can_use` — the same filters, plus `&offset=0&limit=12` (at most 30 people) `&per_person=25` (at most 50 cards); or `&exclude_ids=a,b` (at most 600) in place of `offset` for "Show more people"; or `&user_ids=a,b` to refresh some columns. Replies `{ people[{ id, full_name, avatar_color, job_title, department_id, department_name, counts{open, overdue}, tasks[], more }], unowned, scope, total, offset, limit, remaining, has_more, gone, per_person, partial, filter, calendar }` |
+| GET | `/team-work/people/:id` | `user.view`, and the person is in one of the caller's options, is the caller, or is on the caller's Managers tab — `{ person{…, is_self, via, counts}, reports_to, reports_to_visible, direct_reports, tasks[], projects[], goals{objectives[], key_results[]}, works_with[], figures, load, review, managing{reports, projects[], goals[], departments[]}, can{create, assign, set_manager, see_review}, partial, calendar }` |
+| GET | `/team-work/managers` | `user.view` and `report.view` — `?kind=people/departments/projects/goals`. Replies `{ managers[], kind, kinds[], hr, stale_days }` |
+
+**Options (`scope`).** `everyone` (every active person; needs `task.view.all`),
+`mine` (all of the next four), `reports` (direct reports), `projects` (lead and
+members of the open projects the caller leads; Projects on), `goals` (owners of
+key results under the caller's open objectives, and owners of linked cards the
+caller can open; Goals on and `okr.view`), `departments` (people in the
+departments the caller manages: the manager role in their own department, or
+their own "Who sees whom" grants). The caller is never among their own people,
+except in `everyone`. The default is `everyone` with `task.view.all`, else
+`mine`. `scopes` lists only options with people in them.
+
+**Answers.** A viewer with nobody (`can_use` false): 403 on `/people`, `/board`
+and `/people/:id`, with `details.scopes: []`. A scope the caller lacks: 403
+`{ error, details: { scopes } }`; an unknown one: 400. A `project_id` the caller
+cannot see, or any `project_id` while Projects is off: 404. An `objective_id`
+while Goals is off or without `okr.view`: 404. A person outside the caller's
+options, switched off or missing: 404 with the message "You can't open this
+person's page. See the cards you can open on the Board." A `user_ids` entry
+that is no longer in the list is not an error (see `gone` under Board). An `exclude_ids` or `user_ids` entry that is not a whole number
+above 0, or more than 600 `exclude_ids`: 400. A Managers `kind` the caller may
+not pick: 403 "You can't list managers this way. Pick another option." with
+`details.kinds`.
+
+**A person (on `/people`).** `{ id, full_name, job_title, avatar_color, role,
+department_id, department_name, department_color, via[{ kind, id?, name? }],
+reports_to, reports_to_visible, manages{ reports, projects, goals }, counts{
+open, supporting, groups{ <MY_GROUPS key>: n } }, figures, load, projects[≤3]{
+id, name, color, is_lead }, projects_total, goals[≤3]{ id, title, kind:
+objective/key_result, objective_id }, goals_total, works_with[≤3]{ id,
+full_name, avatar_color, shared } }`. A goal chip's `objective_id` is the
+objective a key result sits under (an objective's own id for an objective),
+so a key-result chip can link to its goal.
+
+- `counts` are worked out from light rows with `groupOf()` and one
+  `deadlineClock()`, as `GET /tasks/mine` does, over cards the caller can
+  open. Each equals `GET /tasks` with `countQuery(key, id, { projectId })`
+  from `shared/teamWork.js` (`open`, `supporting`, `overdue`, `next7`,
+  `blocked`, or any `MY_GROUPS` key) for the same caller. A blocked card counts
+  as Blocked, never Overdue. With `project_id`, the counts are that project's.
+- `load` is the person's `workload()` row, already open to everyone: `{ status,
+  load_percent, load_basis, capacity_hours, committed_hours, unestimated_tasks,
+  max_concurrent_tasks, away_today, open_tasks }`. `open_tasks` counts all their
+  cards (the M in "N of M open cards are ones you can open").
+- `figures` (`report.view`, or your own; otherwise null): `{ done_30d,
+  on_time_30d, late_30d, on_time_rate, prev_done_30d, prev_on_time_rate }`,
+  with Performance's rules over all the person's cards, archived included, in
+  the last 30 days and the 30 before.
+- `reports_to` (`{ id, full_name, avatar_color, is_active }`) and
+  `manages.reports` are reporting lines: everyone's for holders of
+  `attendance.policy`, `attendance.all` or `payroll.view` (`hr` true);
+  otherwise only the caller's own. Outside the gate they are null, and
+  `reports_to_visible` is false, which means "not yours to see", not "nobody".
+  A switched-off manager comes back with `is_active: false`.
+- `works_with` counts cards the caller can open, open or done in the last 90
+  days, shared as owner, follower or tagged person.
+- `inactive_open` (with `everyone` only, else null): open cards the caller can
+  open whose owner is switched off.
+- `filter` echoes `{ project{ id, name, color }, objective{ id, title },
+  department_id, search }`.
+
+**Board.** Columns hold each person's owned open cards the caller can open,
+sorted with `sortRows(…, 'overdue_age')` (overdue first, then by deadline), in
+the People order. Task rows are `fullRows` plus `maskProjects` (a project the
+caller cannot see comes back as `project_hidden: true` with no names) plus
+`can_edit` (`canEditTask`). `unowned` (`{ tasks[], more, total, department_id,
+project_id, narrowed }`) is the No owner column: open cards the caller can open
+with no owner or a switched-off owner, for `everyone`, `departments` (the
+caller's departments), `projects`
+(the caller's projects), or a `department_id` or `project_id` filter (the
+card's department or project); null otherwise.
+
+- Paging. `offset` and `limit` page the list in the People order, as before.
+  A hand-over changes that order, so the next page by `offset` can skip or
+  repeat people. `exclude_ids` (the people already on screen, at most 600)
+  answers the next `limit` people of the list who are not among them instead;
+  `offset` is ignored then and comes back null. Ids not in the list are just
+  left out. `remaining` is how many people of the list come after this page
+  (for `exclude_ids`, the ones not excluded and not on it), and `has_more` is
+  `remaining > 0`. `total` is the whole list.
+- Refreshing. With `user_ids`, `people` holds the columns of those people who
+  are still in the list, in its order. `gone` lists every asked-for id that
+  is not: the filters no longer keep them (a card they were in the list
+  through was handed over, say), they left the scope (a goal-linked card
+  changed hands), they were switched off, or they were never among the
+  caller's people. The answer is the same for all of these, so it tells
+  nothing about people the caller cannot see. Drop those columns. `remaining` and `has_more` are null, and `gone` is null without
+  `user_ids`.
+- No owner, narrowed. `unowned` adds `department_id` and `project_id` (the one
+  department or project the column is narrowed to, by the scope or a filter;
+  else null) and `narrowed` (true when the column is held to several
+  departments or projects, as `departments` with two of them, which one Board
+  filter cannot repeat; also when a filter leaves none of them). A link to the
+  Board for the rest of the column can carry `department_id` and `project_id`;
+  with `narrowed`, it opens more than the column holds and should say so.
+
+**A person's page.** `tasks[]` are open cards and cards done in the last 14
+days that they own or support (`relation`: `OWNER` or `SUPPORTING`), each with
+`can_edit`. `projects[]`: open projects they lead or are in that the caller can
+see, `{ id, name, color, status, is_lead, health, lead_update, update_age_days,
+progress, open, overdue, person_open, person_overdue }`. `goals.objectives[]`
+they own and `goals.key_results[]` they own or that their cards (ones the
+caller can open) count towards, with `health`, `progress_percent`, `owns` and
+`cards`. `works_with[]` adds shared projects and goals: `{ id, full_name,
+avatar_color, shared, via{ cards, projects, goals }, can_open }`.
+`direct_reports[]` (behind the reporting-lines gate, or your own) and
+`reports_to` carry `can_open`. `review` (`report.view` or yourself): this
+month's `{ month, standing, top_concern }` from the monthly review.
+`managing.departments`: the manager role in their own department; grants
+only for `attendance.policy` (or your own).
+
+**Managers.** `kinds`: `people` (only with the reporting-lines gate, and its
+default), `departments` (the default otherwise), `projects` (Projects on),
+`goals` (Goals on). `stale_days` is the Goals setting
+`okr.attention.staleKeyResultDays` (7 by default), sent even when nobody is
+listed. Each manager: `{ id, full_name, avatar_color, job_title,
+department_name, kinds[], people, departments[], decisions{ changes, blocks,
+oldest_days }, projects[], projects_summary, goals[], goals_summary, own{ open,
+overdue }, attention[{ tone, text }], is_self }`.
+
+- `people` (direct reports; null outside the gate, except your own): `{ count,
+  open, overdue, done_30d, on_time_rate, overloaded, stalled, idle }`.
+- `departments[]`: `{ id, name, color, people, open, overdue, unowned }`, over
+  cards in that department the caller can open.
+- `decisions`: pending deadline changes and blocks the caller can open where
+  the manager is a named approver (`pendingDecisionsByApprover` in
+  services/taskPeople.js): the card's reporter (not the owner), the owner's
+  reporting manager (behind the gate), a "Who sees whom" manager of its
+  department (only for `attendance.policy`), or the manager role in it. Not the
+  blanket approval `task.edit.any` gives, and no appeals. Ages from
+  `requested_at` and `recorded_at`.
+- `projects[]`: open projects they lead that the caller can see, with `health`,
+  `lead_health`, `open`, `overdue`, `unassigned`, `update_days`, `update_due`
+  (the existing 14-day rule, `projectUpdateDue` in services/projects/workspace.js).
+- `goals[]`: open objectives they own with `health`, `progress_percent` and
+  `stale_key_results` (not checked in for `okr.attention.staleKeyResultDays`,
+  from `COALESCE(last_check_in_at, created_at)`, as Goals counts them).
+- `attention`: sentences, worst first, for example "2 of their 5 people are
+  overloaded", "No update from the lead on Website relaunch for 21 days",
+  "3 requests waiting for their answer, oldest 6 days".
+
 ---
 
 ## Account emails

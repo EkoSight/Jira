@@ -584,6 +584,15 @@ export const api = {
   taskSummary: (id) => request('GET', `/tasks/${id}/summary`),
   workloadReport: (params) => request('GET', `/reports/workload${qs(params)}`),
 
+  // My tasks → Team tasks and Managers: read only; handing over, moving and
+  // giving a card go through the task calls above, with all their checks
+  teamWorkAccess: () => request('GET', '/team-work/access'),
+  // `options.signal` lets a screen drop a request it no longer needs
+  teamWorkPeople: (params, options) => request('GET', `/team-work/people${qs(params)}`, undefined, options),
+  teamWorkBoard: (params, options) => request('GET', `/team-work/board${qs(params)}`, undefined, options),
+  teamWorkPerson: (id, params) => request('GET', `/team-work/people/${id}${qs(params)}`),
+  teamWorkManagers: (params) => request('GET', `/team-work/managers${qs(params)}`),
+
   settings: () => request('GET', '/settings'),
   updateSettings: (key, value) => request('PUT', `/settings/${key}`, { value }),
 

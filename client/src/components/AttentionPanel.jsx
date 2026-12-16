@@ -2,6 +2,9 @@ import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { Avatar, Badge, Icon } from './ui.jsx';
 import { SEVERITY_TONE, signalMeta } from '../lib/okr.js';
+import { useAuth, useRefData } from '../state/AppState.jsx';
+import { personLink } from '../lib/teamWork.js';
+import { useTeamWorkAccess } from '../lib/useTeamWorkAccess.js';
 
 /**
  * What the system has noticed on its own. Critical first, because a review opens
@@ -107,6 +110,11 @@ export default function AttentionPanel({ insights, onRunScan, canScan }) {
 
 /** "Who is behind" — the people roll-up, its own small card. */
 export function PeopleBehind({ people }) {
+  const { user } = useAuth();
+  const { userById } = useRefData();
+  // with Team tasks, a name opens that person's work; otherwise it stays plain text, as before
+  const teamWork = useTeamWorkAccess();
+  const opensWork = (id) => Boolean(teamWork.access?.can_use) && Boolean(userById[id]) && id !== user?.id;
   if (!people?.length) return null;
   return (
     <section className="card table-wrap">
@@ -129,7 +137,11 @@ export function PeopleBehind({ people }) {
               <td>
                 <span className="row">
                   <Avatar userId={person.user_id} name={person.name} color={person.color} size={24} />
-                  <span style={{ fontWeight: 600 }}>{person.name}</span>
+                  {opensWork(person.user_id) ? (
+                    <Link to={personLink(person.user_id)} style={{ fontWeight: 600 }}>{person.name}</Link>
+                  ) : (
+                    <span style={{ fontWeight: 600 }}>{person.name}</span>
+                  )}
                 </span>
               </td>
               <td className="num tnum" style={{ color: person.off_track ? 'var(--critical-text)' : 'inherit' }}>

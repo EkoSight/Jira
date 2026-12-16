@@ -338,3 +338,51 @@ Board as today otherwise.
   existing screen's behaviour beyond the links above.
 - No reordering within a column, and no bulk hand-over.
 - No migration: the existing indexes cover every lookup.
+
+## Deviations in the server build
+
+Marked here because the build differs from the text above (December 2026):
+
+1. **A person's own page opens.** `GET /team-work/people/:id` also answers
+   for the viewer themselves when they can use Team tasks (everything on it
+   is their own or a card they can open). The plan listed only the viewer's
+   options and their Managers tab.
+2. **Extra fields, nothing removed.** `/access` adds `scope_counts`; each
+   person adds `reports_to_visible` (false means "not yours to see", so
+   `reports_to: null` is never read as "nobody"); `load` adds `open_tasks`
+   (the public M in "N of M open cards are ones you can open"); `/people` and
+   `/board` add `sort`, `filter` and (board) `per_person` and `unowned.total`;
+   each goal chip adds `objective_id` (so a key-result chip can link to its
+   objective); `/board` adds `remaining`, `has_more` and `gone`, and
+   `unowned` adds `department_id`, `project_id` and `narrowed` (how the No
+   owner column is narrowed, so its link to the Board can say honestly what
+   it opens: `narrowed` means several departments or projects, which one
+   Board filter cannot repeat); the person page adds `person.via`,
+   `person.counts`, `person.is_self`, `partial` and `managing.departments`;
+   `/managers` adds `kind`, `stale_days` (always, even with nobody listed)
+   and `is_self` on each manager.
+3. **Answers the plan left open.** An unknown `scope` or Managers `kind` is
+   400; a `kind` the viewer may not pick is 403 ("You can't list managers
+   this way. Pick another option.") with `details.kinds`. A `user_ids` entry
+   that is no longer in the list is not an error, whatever the reason (kept
+   out by the filters after a hand-over, out of the scope because a
+   goal-linked card changed hands, switched off, never one of the viewer's
+   people): the other columns come back, and that id is listed in `gone`.
+   Every such id gets the same answer, so nothing is said about hidden people.
+4. **The viewer's own line on their own Managers card.** "Waiting for their
+   answer" counts the owner's-manager branch, and "Who sees whom" grants, for
+   everyone only behind their gates, and for the viewer's own card always
+   (their own reporting line and their own grants).
+   `pendingDecisionsByApprover` takes `true`, `false` or a list of approver ids
+   for each of those two branches.
+5. **Stale key results** are counted on active objectives only, as Goals
+   counts them, though the Managers card lists draft and on-hold objectives too.
+6. **"Show more people" leaves out who is on screen.** A hand-over changes
+   the People order, so paging by `offset` could skip or repeat people.
+   `GET /board` also takes `exclude_ids` (the people already shown, at most
+   600) and answers the next `limit` people who are not among them; `offset`
+   still works as before for callers that send it.
+7. **Everyone includes the viewer.** The Everyone option is every active
+   person, the viewer too, so their own card and column sit among everyone
+   else's. The rule that the viewer never appears among their own people
+   holds for every other option.

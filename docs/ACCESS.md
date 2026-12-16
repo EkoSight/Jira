@@ -202,3 +202,22 @@ No new permission; chat sync uses the Sales CRM ones (`docs/WHATSAPP_CHAT_SYNC.m
 | The admin role | Erase a lead's or a contact's synced chats (with a reason); see personal numbers in full |
 
 Every read of someone else's chats is recorded in the audit log.
+
+## Team work
+
+No new permission; My tasks → Team tasks and Managers use the existing ones
+(`docs/TEAM_WORK_PLAN.md`). Every card shown is one the person could already
+open on the Board, and every figure one they could already read elsewhere.
+
+| Who | May |
+|---|---|
+| `user.view` | Use Team work at all (every `/team-work` route checks it) |
+| `user.view` and people in an option | Team tasks with their own people: their direct reports, the members of the open projects they lead (Projects on), the people on their open goals (Goals on and `okr.view`), the people in the departments they manage. Only cards they can open, counted as "cards you can open" |
+| `task.view.all` | The Everyone option (every active person), and every card in the counts |
+| `report.view` | Other people's done and on-time figures and this month's review standing; the Managers tab, and opening the page of anyone listed on it |
+| Everyone using it | Their own figures and review; their own reporting line (who they report to, who reports to them); the load meter of anyone shown (already open to everyone) |
+| `attendance.policy`, `attendance.all` or `payroll.view` | Everyone's reporting lines: "Reports to", direct reports, the Managers tab's people, and the owner's-manager part of "Waiting for their answer". Without them these are left out, never shown as "nobody" |
+| `attendance.policy` | Other people's "Who sees whom" department grants (without it, managing a department means the manager role in one's own department, as the Team page shows); changing "Reports to" from a person's page, through `PUT /attendance/profiles/:userId` |
+| `task.create`, plus `task.assign` for someone else | Give a person a card |
+| `task.assign` | Hand a card over (unchanged server rules) |
+| Edit rights on the card (`can_edit`) | Move it to another status |

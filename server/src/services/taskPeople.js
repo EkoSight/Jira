@@ -14,6 +14,7 @@
  */
 import { query } from '../db/pool.js';
 import { hasPermission } from '../lib/permissions.js';
+import { taskVisibilitySql } from './taskAccess.js';
 
 /** Active managers of a department, by name. */
 export async function departmentManagers(departmentId, runner = { query }) {
@@ -94,6 +95,74 @@ export async function waitingForDecision(user, runner = { query }) {
     appeals = a[0].n;
   }
   return { changes: rows[0].changes, blocks: rows[0].blocks, appeals };
+}
+
+/**
+ * For many people at once: the deadline changes and blocks waiting for each of
+ * them BY NAME, counted only over cards `viewer` can open. Named means one of
+ * APPROVER_SQL's personal branches: the card's reporter (when not the owner),
+ * the owner's reporting manager, a "Who sees whom" manager of the card's
+ * department, or an active manager-role user in it. The blanket approval that
+ * task.edit.any gives is NOT counted (it would put the whole company's queue on
+ * every manager), and neither are black-mark appeals. APPROVER_SQL and
+ * waitingForDecision are unchanged.
+ *
+ * includeReportingManager / includeGrants: true counts that branch for every
+ * approver, false for none, or an array of approver ids counts it only for
+ * them (the reporting line and the grants are HR data: see docs/TEAM_WORK_PLAN.md).
+ *
+ * Returns a Map of approver id → { changes, blocks, oldest_days }; people with
+ * nothing waiting are left out. Ages run from requested_at and recorded_at.
+ */
+export async function pendingDecisionsByApprover(viewer, { approverIds = [], includeReportingManager = false, includeGrants = false } = {}, runner = { query }) {
+  const ids = [...new Set((approverIds || []).map(Number).filter(Boolean))];
+  const out = new Map();
+  if (!ids.length) return out;
+  const branch = (v) => (v === true ? [true, []] : [false, Array.isArray(v) ? v.map(Number) : []]);
+  const [rmAll, rmIds] = branch(includeReportingManager);
+  const [grantAll, grantIds] = branch(includeGrants);
+  const params = [ids, rmAll, rmIds, grantAll, grantIds];
+  const visible = taskVisibilitySql(viewer, params, 't');
+  const { rows } = await runner.query(
+    `WITH pending AS (
+       SELECT 'change' AS kind, c.requested_at AS at, t.assignee_id, t.reporter_id, t.department_id
+         FROM task_deadline_changes c JOIN tasks t ON t.id = c.task_id
+        WHERE c.status = 'PENDING' AND t.is_archived = FALSE AND ${visible}
+       UNION ALL
+       SELECT 'block', b.recorded_at, t.assignee_id, t.reporter_id, t.department_id
+         FROM task_blocks b JOIN tasks t ON t.id = b.task_id
+        WHERE b.status = 'PENDING' AND t.is_archived = FALSE AND ${visible}
+     )
+     SELECT a.approver_id,
+            COUNT(*) FILTER (WHERE p.kind = 'change')::int AS changes,
+            COUNT(*) FILTER (WHERE p.kind = 'block')::int AS blocks,
+            MIN(p.at) AS oldest_at
+       FROM pending p
+       CROSS JOIN LATERAL (
+         SELECT p.reporter_id AS approver_id WHERE p.reporter_id IS NOT NULL
+         UNION
+         SELECT wp.reporting_manager_id FROM employee_work_profiles wp
+          WHERE wp.user_id = p.assignee_id AND wp.reporting_manager_id IS NOT NULL
+            AND ($2::boolean OR wp.reporting_manager_id = ANY($3::int[]))
+         UNION
+         SELECT g.manager_id FROM attendance_team_access g
+          WHERE g.department_id = p.department_id AND ($4::boolean OR g.manager_id = ANY($5::int[]))
+         UNION
+         SELECT u.id FROM users u WHERE u.role = 'manager' AND u.is_active AND u.department_id = p.department_id
+       ) a
+      WHERE a.approver_id = ANY($1::int[]) AND a.approver_id IS DISTINCT FROM p.assignee_id
+      GROUP BY a.approver_id`,
+    params,
+  );
+  const now = Date.now();
+  for (const r of rows) {
+    out.set(r.approver_id, {
+      changes: r.changes,
+      blocks: r.blocks,
+      oldest_days: r.oldest_at ? Math.max(0, Math.floor((now - new Date(r.oldest_at).getTime()) / 86_400_000)) : null,
+    });
+  }
+  return out;
 }
 
 /** The departments a person manages (for scoping review screens and shared views). */

@@ -16,6 +16,9 @@ import Projects from './pages/Projects.jsx';
 import Todos from './pages/Todos.jsx';
 import ProjectDetail from './pages/ProjectDetail.jsx';
 import MyTasks from './pages/MyTasks.jsx';
+import TeamWork from './pages/TeamWork.jsx';
+import PersonWork from './pages/PersonWork.jsx';
+import ManagersWork from './pages/ManagersWork.jsx';
 import Review from './pages/Review.jsx';
 import Team from './pages/Team.jsx';
 import BlackMarks from './pages/BlackMarks.jsx';
@@ -84,6 +87,10 @@ function Shell() {
         <Route path="/projects" element={<Projects />} />
         <Route path="/projects/:id" element={<ProjectDetail />} />
         <Route path="/my-tasks" element={<MyTasks />} />
+        {/* Team tasks and Managers: open to everyone; each page asks the server what the viewer may use */}
+        <Route path="/my-tasks/team" element={<TeamWork />} />
+        <Route path="/my-tasks/team/:userId" element={<PersonWork />} />
+        <Route path="/my-tasks/managers" element={<ManagersWork />} />
         <Route path="/review" element={<Review />} />
         <Route
           path="/team"

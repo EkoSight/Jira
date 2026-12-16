@@ -17,6 +17,8 @@ import {
   HEALTH_LABEL, HEALTH_TONE, OPEN_STATUSES, STATUS_LABEL, STATUS_TONE, activityWords, byMilestone, dateWords, progressWords,
 } from '../lib/projects.js';
 import { shortDateTime } from '../lib/workspace.js';
+import { personLink } from '../lib/teamWork.js';
+import { useTeamWorkAccess } from '../lib/useTeamWorkAccess.js';
 
 const TABS = [['overview', 'Overview'], ['tasks', 'Tasks'], ['milestones', 'Milestones'], ['updates', 'Updates'], ['people', 'People'], ['meetings', 'Meetings'], ['steps', 'Steps'], ['activity', 'Activity']];
 
@@ -277,7 +279,12 @@ function UpdatesTab({ page, setPage }) {
 function PeopleTab({ page, setPage }) {
   const toast = useToast();
   const { users } = useRefData();
+  const { user } = useAuth();
   const { project: p, can_manage: canManage } = page;
+  // with Team tasks, a name opens that person's work in this project; otherwise names stay as they were
+  const teamWork = useTeamWorkAccess();
+  const activeIds = new Set(users.filter((u) => u.is_active !== false).map((u) => u.id));
+  const opensWork = (id) => Boolean(teamWork.access?.can_use) && activeIds.has(id) && id !== user?.id;
   const [adding, setAdding] = useState('');
   const memberIds = new Set(page.members.map((m) => m.id));
   const act = async (fn) => { try { setPage(await fn()); } catch (err) { toast.error(err); } };
@@ -289,7 +296,7 @@ function PeopleTab({ page, setPage }) {
         <ul className="ws-list">
           {page.members.map((m) => (
             <li key={m.id} className="row-between" style={{ gap: 8, padding: '6px 0' }}>
-              <span className="row" style={{ gap: 8 }}><Avatar name={m.full_name} color={m.avatar_color} size={24} userId={m.id} /> {m.full_name}{m.is_lead ? <Badge tone="brand">Lead</Badge> : ''}<span className="small muted">{m.department_name}</span></span>
+              <span className="row" style={{ gap: 8 }}><Avatar name={m.full_name} color={m.avatar_color} size={24} userId={m.id} /> {opensWork(m.id) ? <Link to={personLink(m.id, { projectId: p.id })}>{m.full_name}</Link> : m.full_name}{m.is_lead ? <Badge tone="brand">Lead</Badge> : ''}<span className="small muted">{m.department_name}</span></span>
               {canManage && !m.is_lead && <ConfirmButton label="Remove" confirmLabel={`Remove ${m.full_name}`} className="btn btn-ghost btn-sm" onConfirm={() => act(() => api.del(`/projects/${p.id}/members/${m.id}`))} />}
             </li>
           ))}
@@ -314,7 +321,7 @@ function PeopleTab({ page, setPage }) {
               <tbody>
                 {page.contributors.map((c) => (
                   <tr key={c.id}>
-                    <td><Link to={`/board?project_id=${p.id}&assignee_id=${c.id}`}><Who id={c.id} name={c.full_name} color={c.avatar_color} size={20} /></Link></td>
+                    <td><Link to={opensWork(c.id) ? personLink(c.id, { projectId: p.id }) : `/board?project_id=${p.id}&assignee_id=${c.id}`}><Who id={c.id} name={c.full_name} color={c.avatar_color} size={20} /></Link></td>
                     <td>{c.open}</td><td>{c.overdue ? <span className="pj-overdue">{c.overdue}</span> : 0}</td><td>{c.done}</td>
                   </tr>
                 ))}

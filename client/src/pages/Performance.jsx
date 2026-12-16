@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { useParams, useNavigate } from 'react-router-dom';
+import { Link, useParams, useNavigate } from 'react-router-dom';
 import { api } from '../api/client.js';
 import { useAuth, useRefData, useToast } from '../state/AppState.jsx';
 import { Avatar, Badge, EmptyState, Field, Icon, Modal, Spinner } from '../components/ui.jsx';
@@ -7,6 +7,7 @@ import EvidenceDrawer from '../components/EvidenceDrawer.jsx';
 import TaskDialog from '../components/TaskDialog.jsx';
 import { monthKey, monthLabel } from '../lib/format.js';
 import { PersonAvailability } from '../components/Availability.jsx';
+import { useTeamWorkAccess } from '../lib/useTeamWorkAccess.js';
 
 const STANDING = {
   strong: { label: 'Strong', tone: 'good' },
@@ -69,7 +70,20 @@ function ShareDialog({ review, month, onClose }) {
 }
 
 function ReviewBody({ review, month, canShare }) {
+  const { can, user } = useAuth();
+  const { userById } = useRefData();
+  const teamWork = useTeamWorkAccess();
   const [sharing, setSharing] = useState(false);
+  // "Give a task" from someone else's review: TaskDialog with them as owner and their department
+  const [giving, setGiving] = useState(false);
+  const other = review.user.id !== user?.id;
+  // the team list holds active people only, so someone switched off is not given work
+  const active = Boolean(userById[review.user.id]);
+  const canGive = other && active && can('task.create') && can('task.assign');
+  // their cards open on their work page with Team tasks, otherwise on the Board
+  const theirCards = teamWork.access?.can_use && active
+    ? `/my-tasks/team/${review.user.id}`
+    : `/board?assignee_id=${review.user.id}`;
   // which figure is being opened up, and the task being read inside it
   const [evidence, setEvidence] = useState(null);
   const [openTask, setOpenTask] = useState(null);
@@ -92,8 +106,16 @@ function ReviewBody({ review, month, canShare }) {
               </div>
             </div>
           </div>
-          <div className="row">
+          <div className="row wrap">
             <Badge tone={standing.tone}>{standing.label}</Badge>
+            {other && (
+              <Link className="btn btn-sm" to={theirCards}>Their cards</Link>
+            )}
+            {canGive && (
+              <button type="button" className="btn btn-sm" onClick={() => setGiving(true)}>
+                Give a task
+              </button>
+            )}
             {canShare && (
               <button type="button" className="btn btn-sm btn-primary" onClick={() => setSharing(true)}>
                 Share with them
@@ -250,6 +272,16 @@ function ReviewBody({ review, month, canShare }) {
       {/* a finished task opens on its record, so "why did this go wrong" is
           answered rather than handed back as a form */}
       {openTask && <TaskDialog taskId={openTask} onClose={() => setOpenTask(null)} onSaved={() => {}} />}
+      {giving && (
+        <TaskDialog
+          defaults={{
+            assignee_id: review.user.id,
+            department_id: userById[review.user.id]?.department_id || '',
+          }}
+          onClose={() => setGiving(false)}
+          onSaved={() => {}}
+        />
+      )}
     </div>
   );
 }

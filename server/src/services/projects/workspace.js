@@ -17,7 +17,8 @@ import { PROJECT_SELECT, listProjects, projectNumbers, projectVisibilitySql } fr
 
 const dayOf = (v) => (v ? String(v instanceof Date ? v.toISOString() : v).slice(0, 10) : null);
 const OPEN_STAGES = ['backlog', 'todo', 'in_progress', 'review', 'blocked'];
-const UPDATE_EVERY_DAYS = 14;
+/** A lead posts an update at least this often (an active project only). */
+export const UPDATE_EVERY_DAYS = 14;
 const plural = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 
 // ---------------------------------------------------------------- the widget
@@ -117,7 +118,7 @@ addContributor(async function projectItems(user) {
         record, related: [], when: { date: target, dateOnly: true }, tier: 2, overdue: true, action: { label: 'Open the project', kind: 'OPEN' },
       });
     }
-    if (p.status === 'ACTIVE' && (n.update_age_days === null ? daysSince(p.created_at, c) >= UPDATE_EVERY_DAYS : n.update_age_days >= UPDATE_EVERY_DAYS)) {
+    if (projectUpdateDue(p, n, c).due) {
       out.push({
         key: `PROJECT_UPDATE_DUE:PROJECT:${p.id}:${n.lead_update ? dayOf(n.lead_update.at) : 'none'}`, kind: 'PROJECT_UPDATE_DUE', title: 'Post a project update',
         reason: n.lead_update ? `The last one was ${n.update_age_days} days ago` : 'No update has been posted yet',
@@ -156,6 +157,17 @@ addContributor(async function projectItems(user) {
 
 function daysSince(at, c) {
   return Math.floor((c.now.getTime() - new Date(at).getTime()) / 86_400_000);
+}
+
+/**
+ * Whether the lead's update is due on a project, and how many days since the
+ * last one (since the project was created when none has been posted). Due on
+ * an active project once UPDATE_EVERY_DAYS pass. `numbers` is the project's
+ * entry from projectNumbers().
+ */
+export function projectUpdateDue(project, numbers, c) {
+  const days = numbers?.update_age_days ?? daysSince(project.created_at, c);
+  return { due: project.status === 'ACTIVE' && days >= UPDATE_EVERY_DAYS, days, posted: Boolean(numbers?.lead_update) };
 }
 
 // ---------------------------------------------------------------- reminder rules

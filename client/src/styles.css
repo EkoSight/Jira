@@ -4754,3 +4754,181 @@ button.mkt-tcard:hover, button.mkt-tcard.is-selected { border-color: #073F2A; bo
 .wa-lead-result:focus-visible { outline: 2px solid var(--brand-ink); outline-offset: 2px; }
 .wa-number { display: flex; flex-direction: column; gap: 6px; padding: 10px; border: 1px solid var(--border); border-radius: 10px; }
 .wa-policy { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 320px; overflow-y: auto; padding: 10px; background: var(--surface-2); border: 1px solid var(--border); border-radius: 8px; line-height: 1.55; }
+
+/* ---------------------------------------------------------------- Team tasks and Managers (My tasks tabs)
+   Tokens only, so both themes work. Nothing here widens the page: boards
+   scroll inside their own box, and long names wrap instead of pushing out. */
+.tw-tabs { margin-bottom: -6px; }
+.tw-page { min-width: 0; }
+.tw-wrap { overflow-wrap: anywhere; min-width: 0; }
+
+.tw-filters { display: flex; flex-wrap: wrap; gap: 8px 10px; align-items: flex-end; min-width: 0; }
+.tw-filter { display: flex; flex-direction: column; gap: 3px; min-width: 0; flex: 0 1 auto; }
+.tw-filter .select, .tw-filter .input { height: 34px; width: auto; min-width: 140px; max-width: 100%; }
+.tw-filter-search { flex: 1 1 200px; }
+.tw-filter-search .input { width: 100%; min-width: 0; }
+.tw-filter-label { font-size: 11.5px; font-weight: 600; color: var(--ink-2); }
+.tw-more-btn { align-self: flex-end; }
+
+/* the People grid */
+.tw-people-grid {
+  list-style: none; margin: 0; padding: 0;
+  display: grid; gap: 12px;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 280px), 1fr));
+}
+.tw-people-grid > li { min-width: 0; display: flex; }
+.tw-person, .tw-manager { padding: 14px; display: flex; flex-direction: column; gap: 10px; min-width: 0; width: 100%; }
+.tw-person-head { display: flex; gap: 10px; align-items: flex-start; min-width: 0; }
+.tw-person-head .grow { min-width: 0; }
+.tw-person-name { font-size: 15px; margin: 0; overflow-wrap: anywhere; }
+.tw-person-name a { color: var(--ink); text-decoration: none; }
+.tw-person-name a:hover { color: var(--brand-ink); text-decoration: underline; }
+.tw-via { color: var(--ink-2); margin-top: 2px; overflow-wrap: anywhere; }
+.tw-load { display: flex; flex-direction: column; gap: 6px; }
+
+.tw-counts { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; }
+.tw-count {
+  display: flex; flex-direction: column; align-items: flex-start; gap: 1px;
+  padding: 7px 8px; min-width: 0;
+  border: 1px solid var(--border); border-radius: var(--radius-sm);
+  background: var(--surface-2); color: var(--ink); text-decoration: none;
+}
+.tw-count:hover { border-color: var(--brand-border); }
+.tw-count-value { font-size: 18px; font-weight: 700; line-height: 1.1; }
+.tw-count-label { font-size: 11px; color: var(--ink-2); overflow-wrap: anywhere; }
+.tw-count.is-critical { background: var(--critical-wash); border-color: transparent; }
+.tw-count.is-critical .tw-count-value { color: var(--critical-text); }
+.tw-count.is-warning { background: var(--warning-wash); border-color: transparent; }
+.tw-count.is-warning .tw-count-value { color: var(--warning-text); }
+
+.tw-figures { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
+.tw-figures > li { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 8px; min-width: 0; }
+.tw-figure-value { font-weight: 700; }
+.tw-figure-label { color: var(--ink-2); font-size: 12.5px; }
+.tw-trend { font-size: 12px; color: var(--ink-muted); }
+.tw-trend-up { color: var(--good-text); }
+.tw-trend-down { color: var(--critical-text); }
+.tw-trend-same, .tw-trend-none { color: var(--ink-muted); }
+.tw-arrow { font-weight: 700; }
+
+.tw-chips { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 5px; min-width: 0; }
+.tw-chips > li { min-width: 0; max-width: 100%; }
+.tw-chip {
+  display: inline-flex; align-items: center; gap: 5px; max-width: 100%;
+  padding: 2px 9px; border-radius: 999px; font-size: 12px; line-height: 20px;
+  background: var(--surface-2); border: 1px solid var(--border); color: var(--ink); text-decoration: none;
+}
+.tw-chip:hover { border-color: var(--border-strong); }
+.tw-chip.is-more { color: var(--brand-ink); }
+.tw-chip-note { font-size: 10.5px; font-weight: 650; color: var(--brand-ink); }
+.tw-faces { list-style: none; margin: 0; padding: 0; display: flex; gap: 4px; }
+.tw-actions { gap: 6px; margin-top: auto; }
+
+/* boards: they scroll sideways inside their own box, never the page */
+.tw-board-scroll {
+  display: flex; gap: 12px; align-items: flex-start;
+  overflow-x: auto; max-width: 100%; min-width: 0;
+  padding-bottom: 10px; scroll-snap-type: x proximity;
+  border-radius: var(--radius);
+}
+.tw-col { width: min(286px, calc(100vw - 48px)); }
+.tw-col-head { flex-wrap: wrap; }
+.tw-col-title { font-weight: 650; font-size: 13px; min-width: 0; overflow-wrap: anywhere; }
+.tw-col-title a { color: var(--ink); text-decoration: none; }
+.tw-col-title a:hover { color: var(--brand-ink); text-decoration: underline; }
+.tw-col-sub { padding: 6px 12px 0; }
+.tw-card { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.tw-handover-btn { align-self: flex-start; height: 26px; font-size: 12px; color: var(--ink-2); }
+/* its own class: .card-move is hidden on desktop, this one is always there */
+.tw-move { display: block; height: 30px; font-size: 12px; color: var(--ink-2); }
+/* "Move to…" only picks; the Move button beside it moves the card */
+.tw-move-row { display: flex; gap: 6px; min-width: 0; }
+.tw-move-row .tw-move { flex: 1 1 auto; min-width: 0; width: auto; }
+.tw-move-btn { flex: none; height: 30px; font-size: 12px; }
+.tw-no-move { padding: 2px 2px 0; }
+
+/* Undo after a hand-over: read out, and above the phone's bottom bar */
+.tw-undo {
+  position: fixed; z-index: 60;
+  left: 50%; transform: translateX(-50%);
+  bottom: calc(16px + env(safe-area-inset-bottom));
+  width: max-content; max-width: calc(100vw - 32px);
+  display: flex; align-items: center; gap: 8px;
+  padding: 8px 10px 8px 14px;
+  background: var(--surface); color: var(--ink);
+  border: 1px solid var(--border-strong); border-radius: var(--radius);
+  box-shadow: var(--shadow-lg);
+  opacity: 0; visibility: hidden; pointer-events: none;
+  transition: opacity 0.15s, visibility 0s linear 0.15s;
+}
+/* visible at once when it shows, so Undo can take the focus straight away */
+.tw-undo.is-on { opacity: 1; visibility: visible; pointer-events: auto; transition: opacity 0.15s, visibility 0s; }
+.tw-undo .grow { min-width: 0; overflow-wrap: anywhere; }
+@media (max-width: 900px) {
+  .tw-undo { bottom: calc(78px + env(safe-area-inset-bottom)); }
+}
+
+/* the hand-over dialog */
+.tw-handover-card { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px; padding: 10px 12px; background: var(--surface-2); border: 1px solid var(--border); border-radius: var(--radius-sm); }
+.tw-route { font-weight: 650; overflow-wrap: anywhere; }
+.tw-check { align-items: flex-start; }
+.tw-check input { margin-top: 2px; }
+.tw-picker { border: 0; margin: 0; padding: 0; min-width: 0; display: flex; flex-direction: column; gap: 8px; }
+.tw-picker legend { font-weight: 650; padding: 0; margin-bottom: 6px; }
+.tw-pick-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; max-height: min(320px, 45vh); overflow-y: auto; }
+.tw-pick {
+  display: flex; align-items: center; gap: 10px; padding: 7px 10px; cursor: pointer;
+  border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--surface);
+}
+.tw-pick:hover { border-color: var(--brand-border); }
+.tw-pick.is-on { border-color: var(--brand); background: var(--brand-wash); }
+.tw-pick input { accent-color: var(--brand); margin: 0; flex: none; }
+.tw-pick-text { display: flex; flex-direction: column; min-width: 0; overflow-wrap: anywhere; }
+.tw-pick-name { font-weight: 600; }
+
+/* a person's page */
+.tw-person-header { min-width: 0; }
+.tw-review { align-items: center; }
+.tw-section-title { font-size: 15px; margin: 0; }
+.tw-rows { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
+.tw-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 10px; padding: 8px 0; border-top: 1px solid var(--border); min-width: 0; }
+.tw-row:first-child { border-top: 0; }
+.tw-person-ref { display: inline-flex; align-items: center; gap: 6px; color: var(--ink); text-decoration: none; }
+.tw-person-ref:hover { color: var(--brand-ink); text-decoration: underline; }
+
+/* Managers */
+.tw-manager-grid {
+  list-style: none; margin: 0; padding: 0;
+  display: grid; gap: 12px;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 320px), 1fr));
+}
+.tw-manager-grid > li { min-width: 0; display: flex; }
+.tw-block { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.tw-block-title { font-size: 11.5px; font-weight: 650; text-transform: uppercase; letter-spacing: 0.03em; color: var(--ink-2); margin: 0; }
+.tw-attention { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 5px; }
+.tw-attention-item { display: flex; align-items: flex-start; gap: 8px; min-width: 0; font-size: 13px; }
+.tw-dot { width: 8px; height: 8px; border-radius: 50%; flex: none; margin-top: 6px; background: var(--ink-muted); }
+.tw-dot.is-critical { background: var(--critical); }
+.tw-dot.is-serious { background: var(--serious); }
+.tw-dot.is-warning { background: var(--warning); }
+.tw-dot.is-good { background: var(--good); }
+
+/* keyboard focus is always visible */
+.tw-count:focus-visible, .tw-chip:focus-visible, .tw-pick:focus-within,
+.tw-board-scroll:focus-visible, .tw-person-name a:focus-visible, .tw-col-title a:focus-visible,
+.tw-person-ref:focus-visible, .tw-handover-btn:focus-visible, .tw-move:focus-visible, .tw-move-btn:focus-visible,
+.tw-tabs .tab:focus-visible, .tw-undo .btn:focus-visible {
+  outline: 2px solid var(--brand-ink); outline-offset: 2px;
+}
+
+@media (max-width: 640px) {
+  .tw-filter { flex: 1 1 140px; }
+  .tw-filter .select, .tw-filter .input { width: 100%; min-width: 0; }
+  .tw-counts { gap: 4px; }
+  .tw-count { padding: 6px; }
+  .tw-count-value { font-size: 16px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .tw-undo, .tw-board-scroll { transition: none; scroll-behavior: auto; scroll-snap-type: none; }
+}

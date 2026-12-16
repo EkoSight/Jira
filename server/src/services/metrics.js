@@ -127,6 +127,11 @@ export async function workload(scope = {}) {
     params.push(scope.departmentId);
     filters.push(`u.department_id = $${params.length}`);
   }
+  // only these people (Team work asks for the people on its page, not everyone)
+  if (Array.isArray(scope.userIds)) {
+    params.push(scope.userIds.map(Number));
+    filters.push(`u.id = ANY($${params.length}::int[])`);
+  }
 
   const { rows } = await query(
     `SELECT u.id, u.full_name, u.email, u.role, u.avatar_color, u.job_title,
