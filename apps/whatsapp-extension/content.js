@@ -25,6 +25,7 @@
     NEEDS_UPDATE: 'needs an update: not copying',
     SWITCHED_OFF: 'switched off by TaskFlow',
     ERROR: 'stopped (see the extension)',
+    DIAGNOSE: 'diagnose mode: reading only, nothing is sent',
   };
   const REASONS = { DO_NOT_SYNC: 'on a do-not-sync list: not copied', OWN_NUMBER: 'your own number: not copied' };
 
@@ -42,11 +43,22 @@
       .on .dot { background: #3ebd93; } .warn .dot { background: #f0b429; } .stop .dot { background: #ef4e4e; }
       button { font: inherit; color: #fff; background: transparent; border: 1px solid rgba(255,255,255,.5); border-radius: 999px; padding: 2px 8px; cursor: pointer; }
       button:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
+      .diag .dot { background: #2a78d6; }
+      .r { position: fixed; right: 12px; bottom: 52px; z-index: 2147483647; width: 380px; max-height: 60vh; overflow: auto;
+           font: 12px/1.4 system-ui, sans-serif; background: #fff; color: #1f2933; border: 1px solid #cbd2d9; border-radius: 8px;
+           box-shadow: 0 2px 12px rgba(0,0,0,.2); padding: 10px; }
+      .r ul { margin: 0 0 8px; padding-left: 18px; } .r pre { white-space: pre-wrap; margin: 0 0 8px; font: 11px/1.35 ui-monospace, monospace; }
+      .r button { color: #1f2933; border-color: #9aa5b1; }
     </style>
-    <div class="b" role="status" aria-live="polite"><span class="dot" aria-hidden="true"></span><span class="t">TaskFlow</span><button type="button">Pause</button></div>`;
+    <div class="r" hidden><strong>TaskFlow diagnose</strong> <span>(nothing is sent; no text, names or whole numbers)</span><ul></ul><pre></pre><button type="button" class="copy">Copy report</button></div>
+    <div class="b" role="status" aria-live="polite"><span class="dot" aria-hidden="true"></span><span class="t">TaskFlow</span><button type="button" class="pause">Pause</button></div>`;
   const box = shadow.querySelector('.b');
   const label = shadow.querySelector('.t');
-  const button = shadow.querySelector('button');
+  const button = shadow.querySelector('.pause');
+  const panel = shadow.querySelector('.r');
+  const panelList = panel.querySelector('ul');
+  const panelPre = panel.querySelector('pre');
+  const copyButton = panel.querySelector('.copy');
 
   function show(state) {
     const name = state?.name || 'IDLE';
@@ -54,9 +66,10 @@
     label.textContent = `TaskFlow: ${text}`;
     host.setAttribute('data-state', name);
     host.setAttribute('data-reason', state?.reason || '');
-    box.className = `b ${name === 'SYNCED' || name === 'SYNCING' ? 'on' : ['RETRYING', 'CHECKING', 'NOT_A_LEAD', 'PAUSED'].includes(name) ? 'warn' : ['NEEDS_UPDATE', 'ERROR', 'NOT_IDENTIFIED', 'SIGNED_OUT', 'SWITCHED_OFF'].includes(name) ? 'stop' : ''}`;
+    box.className = name === 'DIAGNOSE' ? 'b diag' : `b ${name === 'SYNCED' || name === 'SYNCING' ? 'on' : ['RETRYING', 'CHECKING', 'NOT_A_LEAD', 'PAUSED'].includes(name) ? 'warn' : ['NEEDS_UPDATE', 'ERROR', 'NOT_IDENTIFIED', 'SIGNED_OUT', 'SWITCHED_OFF'].includes(name) ? 'stop' : ''}`;
     button.textContent = paused ? 'Resume' : 'Pause';
-    button.hidden = name === 'SIGNED_OUT' || name === 'NEEDS_UPDATE';
+    button.hidden = name === 'SIGNED_OUT' || name === 'NEEDS_UPDATE' || name === 'DIAGNOSE';
+    panel.hidden = name !== 'DIAGNOSE';
     chrome.runtime.sendMessage({ type: 'state', state: { name, reason: state?.reason || null } }).catch(() => {});
   }
 
@@ -74,6 +87,8 @@
   };
 
   let paused = false;
+  let diagnosing = false;
+  let lastReport = '';
   let signedIn = false;
   let broken = false;
   const sync = new T.ChatSync({ transport, cache: new T.SyncedCache(store), onState: show, order: T.dateOrder(navigator.language) });
@@ -89,7 +104,24 @@
     sync.openChat(descs).catch((err) => console.warn('TaskFlow for WhatsApp Web:', err));
   }
 
+  // diagnose mode: read and describe the open chat, send nothing (no /check, no /messages)
+  function showDiagnose() {
+    const report = T.diagnose(document, { order: T.dateOrder(navigator.language) });
+    const text = JSON.stringify(report, null, 1);
+    if (text === lastReport) return;
+    lastReport = text;
+    panelList.replaceChildren(...(report.verdict || []).map((v) => { const li = document.createElement('li'); li.textContent = v; return li; }));
+    panelPre.textContent = text;
+  }
+
   function look() {
+    if (diagnosing) {
+      pane = null;
+      headerKey = null;
+      if (sync.state.name !== 'DIAGNOSE') sync.stop('DIAGNOSE');
+      showDiagnose();
+      return;
+    }
     if (!signedIn) { if (sync.state.name !== 'SIGNED_OUT') sync.closeChat('SIGNED_OUT'); return; }
     if (paused) { if (sync.state.name !== 'PAUSED') sync.pause(); return; }
     const check = T.selfCheck(document);
@@ -150,16 +182,29 @@
     look();
   }
 
+  copyButton.addEventListener('click', async () => {
+    try { await navigator.clipboard.writeText(lastReport); copyButton.textContent = 'Copied'; } catch { copyButton.textContent = 'Select the text and copy it'; }
+    setTimeout(() => { copyButton.textContent = 'Copy report'; }, 2000);
+  });
+
   chrome.storage.onChanged.addListener((changes, area) => {
     if (area !== 'local') return;
+    if (changes.diagnose) {
+      diagnosing = changes.diagnose.newValue === true;
+      lastReport = '';
+      if (!diagnosing) { pane = null; headerKey = null; sync.paused = paused; sync.closeChat(paused ? 'PAUSED' : 'IDLE'); }
+      look();
+    }
     if (changes.session) refreshSignIn();
     if (changes.paused) { paused = changes.paused.newValue === true; if (!paused) { pane = null; sync.paused = false; } look(); }
   });
 
   (async () => {
-    paused = (await chrome.storage.local.get('paused')).paused === true;
+    const saved = await chrome.storage.local.get(['paused', 'diagnose']);
+    paused = saved.paused === true;
+    diagnosing = saved.diagnose === true;
     document.documentElement.appendChild(host);
     await refreshSignIn();
-    setInterval(() => { if (!broken) look(); }, 5000);
+    setInterval(() => { if (!broken || diagnosing) look(); }, 5000);
   })();
 }());

@@ -17,6 +17,23 @@
   const DATA_ID = /^(true|false)_(\d{8,15})@c\.us_([A-Za-z0-9]{8,64})$/;
   // ids that show the open chat is not one-to-one with a phone number
   const NOT_ONE_TO_ONE = /@(g\.us|broadcast|newsletter|lid)(?![a-z.])/;
+  // what WhatsApp Web shows since late 2026: the message's own id only, no number (Phase 1: read, not yet synced)
+  const BARE_ID = /^[A-Za-z0-9]{8,64}$/;
+
+  /**
+   * The shape of a row's id, for the diagnose report: OLD (number inside),
+   * BARE (message id only), ALBUM (a group of photos), NOT_ONE_TO_ONE, OTHER.
+   * Never the id itself.
+   */
+  function idShape(raw) {
+    const v = String(raw || '');
+    if (!v) return 'NONE';
+    if (DATA_ID.test(v)) return 'OLD';
+    if (NOT_ONE_TO_ONE.test(v)) return 'NOT_ONE_TO_ONE';
+    if (/^album-/.test(v)) return 'ALBUM';
+    if (BARE_ID.test(v)) return 'BARE';
+    return 'OTHER';
+  }
 
   /** { direction, number, id, raw } or null. */
   function parseDataId(raw) {
@@ -129,5 +146,5 @@
     return { number: [...numbers][0], reason: null };
   }
 
-  Object.assign(TFWA, { DATA_ID, parseDataId, dateOrder, parsePrePlainText, readRow, identifyChat });
+  Object.assign(TFWA, { DATA_ID, BARE_ID, idShape, parseDataId, dateOrder, parsePrePlainText, readRow, identifyChat });
 }(globalThis));

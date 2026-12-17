@@ -136,6 +136,14 @@ chat belongs to a lead.
 
 ## The WhatsApp Web extension (Part D)
 
+> **Status (December 2026): not copying.** WhatsApp Web no longer shows the
+> chat's number in its message ids, so every chat says "cannot tell which chat
+> this is" and nothing is sent. Version 1.0.1 adds a **diagnose mode** to check,
+> with two company phones, whether chats can be told apart by the number the
+> page shows (the header for unsaved contacts, the contact info panel for saved
+> ones). Syncing comes back only once that check passes. The steps are in
+> `apps/whatsapp-extension/README.md` ("The check, with two company phones").
+
 This is the same approach as TeleCRM's WhatsApp CRM extension, built to keep
 the risk as low as possible. The code and its own notes are in
 `apps/whatsapp-extension/`.
