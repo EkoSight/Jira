@@ -4787,15 +4787,17 @@ button.mkt-tcard:hover, button.mkt-tcard.is-selected { border-color: #073F2A; bo
 .tw-load { display: flex; flex-direction: column; gap: 6px; }
 
 .tw-counts { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; }
+/* every tile as tall as its row, so a label on two lines ("Next 7 days") does not make one stand out */
 .tw-count {
   display: flex; flex-direction: column; align-items: flex-start; gap: 1px;
-  padding: 7px 8px; min-width: 0;
+  padding: 7px 6px; min-width: 0; height: 100%;
   border: 1px solid var(--border); border-radius: var(--radius-sm);
   background: var(--surface-2); color: var(--ink); text-decoration: none;
 }
 .tw-count:hover { border-color: var(--brand-border); }
 .tw-count-value { font-size: 18px; font-weight: 700; line-height: 1.1; }
-.tw-count-label { font-size: 11px; color: var(--ink-2); overflow-wrap: anywhere; }
+/* labels break only between words ("Next 7 | days"), never inside one ("Overdu | e"); they fit a 280px card */
+.tw-count-label { font-size: 11px; color: var(--ink-2); overflow-wrap: normal; }
 .tw-count.is-critical { background: var(--critical-wash); border-color: transparent; }
 .tw-count.is-critical .tw-count-value { color: var(--critical-text); }
 .tw-count.is-warning { background: var(--warning-wash); border-color: transparent; }
@@ -4836,7 +4838,8 @@ button.mkt-tcard:hover, button.mkt-tcard.is-selected { border-color: #073F2A; bo
 .tw-col-title { font-weight: 650; font-size: 13px; min-width: 0; overflow-wrap: anywhere; }
 .tw-col-title a { color: var(--ink); text-decoration: none; }
 .tw-col-title a:hover { color: var(--brand-ink); text-decoration: underline; }
-.tw-col-sub { padding: 6px 12px 0; }
+/* never squeezed by a long column: its one truncated line keeps its full height */
+.tw-col-sub { padding: 6px 12px 0; flex: none; }
 .tw-card { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
 .tw-handover-btn { align-self: flex-start; height: 26px; font-size: 12px; color: var(--ink-2); }
 /* its own class: .card-move is hidden on desktop, this one is always there */
@@ -4846,6 +4849,8 @@ button.mkt-tcard:hover, button.mkt-tcard.is-selected { border-color: #073F2A; bo
 .tw-move-row .tw-move { flex: 1 1 auto; min-width: 0; width: auto; }
 .tw-move-btn { flex: none; height: 30px; font-size: 12px; }
 .tw-no-move { padding: 2px 2px 0; }
+/* dark columns: muted text on the column ground is 4.45:1, so the second ink */
+:root[data-theme='dark'] .tw-col .muted { color: var(--ink-2); }
 
 /* Undo after a hand-over: read out, and above the phone's bottom bar */
 .tw-undo {
@@ -4870,6 +4875,8 @@ button.mkt-tcard:hover, button.mkt-tcard.is-selected { border-color: #073F2A; bo
 
 /* the hand-over dialog */
 .tw-handover-card { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px; padding: 10px 12px; background: var(--surface-2); border: 1px solid var(--border); border-radius: var(--radius-sm); }
+/* the muted grey is too faint on these backgrounds in the dark theme */
+.tw-handover-card .task-ref { color: var(--ink-2); }
 .tw-route { font-weight: 650; overflow-wrap: anywhere; }
 .tw-check { align-items: flex-start; }
 .tw-check input { margin-top: 2px; }
@@ -4882,6 +4889,7 @@ button.mkt-tcard:hover, button.mkt-tcard.is-selected { border-color: #073F2A; bo
 }
 .tw-pick:hover { border-color: var(--brand-border); }
 .tw-pick.is-on { border-color: var(--brand); background: var(--brand-wash); }
+.tw-pick.is-on .muted { color: var(--ink-2); }
 .tw-pick input { accent-color: var(--brand); margin: 0; flex: none; }
 .tw-pick-text { display: flex; flex-direction: column; min-width: 0; overflow-wrap: anywhere; }
 .tw-pick-name { font-weight: 600; }
@@ -4893,6 +4901,8 @@ button.mkt-tcard:hover, button.mkt-tcard.is-selected { border-color: #073F2A; bo
 .tw-rows { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
 .tw-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 10px; padding: 8px 0; border-top: 1px solid var(--border); min-width: 0; }
 .tw-row:first-child { border-top: 0; }
+/* a name keeps room for itself: on a phone the figures beside it wrap below rather than squeeze it */
+.tw-row > .grow { flex: 1 1 10rem; }
 .tw-person-ref { display: inline-flex; align-items: center; gap: 6px; color: var(--ink); text-decoration: none; }
 .tw-person-ref:hover { color: var(--brand-ink); text-decoration: underline; }
 
@@ -4927,6 +4937,11 @@ button.mkt-tcard:hover, button.mkt-tcard.is-selected { border-color: #073F2A; bo
   .tw-counts { gap: 4px; }
   .tw-count { padding: 6px; }
   .tw-count-value { font-size: 16px; }
+}
+
+/* a person's section tabs do not fit a narrow phone: they wrap onto a second line instead of hiding past the edge */
+@media (max-width: 420px) {
+  .tw-page [role="tablist"].tabs-scroll { flex-wrap: wrap; }
 }
 
 @media (prefers-reduced-motion: reduce) {

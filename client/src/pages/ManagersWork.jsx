@@ -16,15 +16,16 @@ import WorkTabs from '../components/teamwork/WorkTabs.jsx';
 const TONE_DOT = { critical: 'is-critical', serious: 'is-serious', warning: 'is-warning', good: 'is-good' };
 const plural = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 
-/** The dot's colour is not the only sign of how bad it is: screen readers hear "Critical:" first. */
-function Severity({ tone }) {
+/** The coloured dot for a line's severity. Its colour is never the only sign: see SeverityWord. */
+function SeverityDot({ tone }) {
+  return <span className={`tw-dot ${TONE_DOT[tone] || ''}`} aria-hidden="true" />;
+}
+
+/** "Critical:" or "Warning:" written at the start of the line, for everyone. Neutral lines get no word. */
+function SeverityWord({ tone }) {
   const word = severityLabel(tone);
-  return (
-    <>
-      <span className={`tw-dot ${TONE_DOT[tone] || ''}`} aria-hidden="true" />
-      {word && <span className="sr-only">{word} </span>}
-    </>
-  );
+  if (!word) return null;
+  return <><strong className={tone === 'critical' ? 'critical-text' : undefined}>{word}</strong>{' '}</>;
 }
 
 function AttentionItems({ items, label }) {
@@ -34,8 +35,8 @@ function AttentionItems({ items, label }) {
     <ul className="tw-attention" aria-label={label}>
       {sorted.map((item, i) => (
         <li key={`${item.text}-${i}`} className="tw-attention-item">
-          <Severity tone={item.tone} />
-          <span className="grow tw-wrap">{item.text}</span>
+          <SeverityDot tone={item.tone} />
+          <span className="grow tw-wrap"><SeverityWord tone={item.tone} />{item.text}</span>
         </li>
       ))}
     </ul>
@@ -182,7 +183,8 @@ function ManagerCard({ manager: m, linesOpen }) {
       )}
 
       <div className="tw-actions">
-        <Link className="btn btn-sm" to={`/my-tasks/team/${m.id}`} aria-label={`Open ${m.full_name}'s page`}>Open their page</Link>
+        {/* the name starts with the words on the button, so voice control finds it by what it shows */}
+        <Link className="btn btn-sm" to={`/my-tasks/team/${m.id}`} aria-label={`Open their page: ${m.full_name}`}>Open their page</Link>
       </div>
     </article>
   );
@@ -291,8 +293,9 @@ export default function ManagersWork() {
           <ul className="tw-attention">
             {shownAttention.map((item, i) => (
               <li key={`${item.manager_id}-${i}`} className="tw-attention-item">
-                <Severity tone={item.tone} />
+                <SeverityDot tone={item.tone} />
                 <span className="grow tw-wrap">
+                  <SeverityWord tone={item.tone} />
                   <Link to={`/my-tasks/team/${item.manager_id}`}>{item.manager_name}</Link>: {item.text}
                 </span>
               </li>
@@ -309,9 +312,13 @@ export default function ManagersWork() {
       )}
 
       {managers.length > 0 && (
-        <ul className="tw-manager-grid" aria-label="Managers">
-          {managers.map((m) => <li key={m.id}><ManagerCard manager={m} linesOpen={Boolean(data.hr ?? access?.hr)} /></li>)}
-        </ul>
+        <div>
+          {/* each card's name is an h3, so the grid sits under its own h2, with or without "Needs attention" above */}
+          <h2 id="tw-managers-list" className="sr-only">The managers</h2>
+          <ul className="tw-manager-grid" aria-labelledby="tw-managers-list">
+            {managers.map((m) => <li key={m.id}><ManagerCard manager={m} linesOpen={Boolean(data.hr ?? access?.hr)} /></li>)}
+          </ul>
+        </div>
       )}
 
       {data?.hr === false && kind !== 'people' && (

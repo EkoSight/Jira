@@ -328,6 +328,40 @@ export function managedItems(data) {
   };
 }
 
+/**
+ * Whether a link from another screen (Team, Goals' "Who is behind", a
+ * project's People tab) should open this person's page: only with Team tasks,
+ * and only for someone whose page opens for this viewer. With Everyone that is
+ * every active person; otherwise it is the ids the server sent in
+ * `people_ids`. Anyone else keeps the link those screens had before (the
+ * Board), so nobody is sent to "You can't open this person's page".
+ */
+export function opensPersonPage(access, id) {
+  if (!access?.can_use || id == null) return false;
+  if (access.everyone) return true;
+  return Array.isArray(access.people_ids) && access.people_ids.some((x) => String(x) === String(id));
+}
+
+/** A person id as the page address has it: a whole number above 0, nothing else. */
+export const isPersonId = (id) => /^[1-9]\d*$/.test(String(id ?? ''));
+
+/**
+ * The Owns / Supports switch on a person's page: how many of each are open
+ * and how many were done in the last 14 days, so "Owns" never reads as a
+ * different number from the Open tile above it. "8 open, 2 done", or "8 open".
+ */
+export function relationCounts(tasks) {
+  const out = { OWNER: { open: 0, done: 0 }, SUPPORTING: { open: 0, done: 0 } };
+  for (const t of tasks || []) {
+    const side = out[t.relation || 'OWNER'];
+    if (!side) continue;
+    if (isOpenStage(t.stage)) side.open += 1;
+    else if (t.stage === 'done') side.done += 1;
+  }
+  return out;
+}
+export const relationWords = ({ open = 0, done = 0 } = {}) => (done ? `${open} open, ${done} done` : `${open} open`);
+
 /** The filters a person's page link carries along, so "Give a task" there keeps the project or goal. */
 export function personLink(id, { projectId, objectiveId, section } = {}) {
   const q = new URLSearchParams();
@@ -490,7 +524,7 @@ export function attentionList(managers) {
   return sortAttention(all);
 }
 
-/** The severity a coloured dot shows, in words for screen readers: "Critical:". Empty for the rest. */
+/** The severity a coloured dot shows, in words shown beside it: "Critical:". Empty for the rest (neutral). */
 const SEVERITY_WORD = { critical: 'Critical:', serious: 'Serious:', warning: 'Warning:' };
 export const severityLabel = (tone) => SEVERITY_WORD[tone] || '';
 

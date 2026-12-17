@@ -25,7 +25,11 @@ export function LoadLine({ load, partial }) {
   );
 }
 
-/** The four counts, each a link to the Board filter that gives the same number. */
+/**
+ * The four counts, each a link to the Board filter that gives the same number.
+ * Each link's name starts with what it shows ("8 Open"), so voice control can
+ * reach it by the words on screen.
+ */
 export function CountTiles({ counts, personId, projectId, label }) {
   return (
     <ul className="tw-counts" aria-label={label}>
@@ -34,9 +38,9 @@ export function CountTiles({ counts, personId, projectId, label }) {
           <Link
             className={`tw-count${c.key === 'overdue' && c.value ? ' is-critical' : ''}${c.key === 'blocked' && c.value ? ' is-warning' : ''}`}
             to={c.href}
-            aria-label={`${c.label}: ${c.value}. Show them on the Board`}
+            aria-label={`${c.value} ${c.label}, show them on the Board`}
           >
-            <span className="tw-count-value tnum">{c.value}</span>
+            <span className="tw-count-value tnum">{c.value}</span>{' '}
             <span className="tw-count-label">{c.label}</span>
           </Link>
         </li>
@@ -106,11 +110,12 @@ function Chips({ person, href }) {
   );
 }
 
+/** The people they share cards with (the person's page also counts shared projects and goals). */
 function WorksWith({ people }) {
   if (!people?.length) return null;
   return (
     <div className="row" style={{ gap: 6 }}>
-      <span className="small muted">Works with</span>
+      <span className="small muted">Shares cards with</span>
       <ul className="tw-faces">
         {people.slice(0, 3).map((p) => (
           <li key={p.id} title={`${p.full_name}: ${p.shared} shared`}>
@@ -138,9 +143,10 @@ export default function PersonCard({ person, partial, projectId, objectiveId, ca
       <div className="tw-person-head">
         <Avatar userId={person.id} name={person.full_name} color={person.avatar_color} size={40} />
         <div className="grow">
-          <h3 id={headingId} className="tw-person-name">
+          {/* the page's h1 is "Team tasks", so each person is an h2 (.tw-person-name keeps the size) */}
+          <h2 id={headingId} className="tw-person-name">
             <Link to={page}>{person.full_name}</Link>
-          </h3>
+          </h2>
           <div className="small muted tw-wrap">
             {[person.job_title, person.department_name].filter(Boolean).join(' · ') || 'No department'}
           </div>
@@ -170,7 +176,7 @@ export default function PersonCard({ person, partial, projectId, objectiveId, ca
       <div className="row wrap tw-actions">
         <Link className="btn btn-sm" to={page} aria-label={`Open ${person.full_name}'s page`}>Open</Link>
         {canGive && (
-          <button type="button" className="btn btn-sm btn-primary" onClick={() => onGive(person)} aria-label={`Give ${person.full_name} a task`}>
+          <button type="button" className="btn btn-sm btn-primary" onClick={() => onGive(person)} aria-label={`Give a task to ${person.full_name}`}>
             <Icon name="plus" size={13} /> Give a task
           </button>
         )}

@@ -6,10 +6,11 @@ import {
 import { MY_GROUPS, applyDueFilter, clock as deadlineClock } from '../../shared/deadlineHealth.js';
 import {
   accessCacheKey, accessFailure, attentionList, boardLink, chooseScope, connectionWords, countLinks, countsFromTasks,
-  decisionsText, figureLines, firstName, groupedForList, handOverPlan, handOverWords, managedItems, memberQuestion,
-  followerNote, moveTargets, openCardsLink, partialNote, peopleMatch, peopleSummary, personLink, personName,
-  possessive, refusedNote, reviewLabel, scopeOptions, severityLabel, shouldCheckMembership, sortAttention, sortPeople,
-  statusColumns, summaryText, trendOf, undoBody, updateWords, viaLines, viaText, waitingNote, wipNote, loadWords,
+  decisionsText, figureLines, firstName, groupedForList, handOverPlan, handOverWords, isPersonId, managedItems, memberQuestion,
+  followerNote, moveTargets, openCardsLink, opensPersonPage, partialNote, peopleMatch, peopleSummary, personLink, personName,
+  possessive, refusedNote, relationCounts, relationWords, reviewLabel, scopeOptions, severityLabel, shouldCheckMembership,
+  sortAttention, sortPeople, statusColumns, summaryText, trendOf, undoBody, updateWords, viaLines, viaText, waitingNote,
+  wipNote, loadWords,
 } from '../src/lib/teamWork.js';
 
 // Made-up people only.
@@ -238,6 +239,42 @@ test('personLink carries the section and the project or goal filter', () => {
   assert.equal(personLink(4), '/my-tasks/team/4');
   assert.equal(personLink(4, { projectId: 2, section: 'projects' }), '/my-tasks/team/4?section=projects&project_id=2');
   assert.equal(personLink(4, { objectiveId: 9 }), '/my-tasks/team/4?objective_id=9');
+});
+
+test('opensPersonPage: links elsewhere open a person page only when it opens for the viewer', () => {
+  // with Everyone, every person (the server sends no list)
+  const everyone = { can_use: true, everyone: true, people_ids: null };
+  assert.equal(opensPersonPage(everyone, ANA.id), true);
+  // without it, only the ids the server sent; the rest keep the Board link
+  const partial = { can_use: true, everyone: false, people_ids: [ANA.id, 3] };
+  assert.equal(opensPersonPage(partial, ANA.id), true);
+  assert.equal(opensPersonPage(partial, String(ANA.id)), true, 'an id from the address bar is a string');
+  assert.equal(opensPersonPage(partial, SAM.id), false);
+  // no list (an older answer), no Team tasks, or no answer yet: never the person page
+  assert.equal(opensPersonPage({ can_use: true, everyone: false }, ANA.id), false);
+  assert.equal(opensPersonPage({ can_use: false, everyone: false, people_ids: [ANA.id] }, ANA.id), false);
+  assert.equal(opensPersonPage(null, ANA.id), false);
+  assert.equal(opensPersonPage(everyone, null), false);
+});
+
+test('isPersonId accepts a whole number above 0 only', () => {
+  for (const ok of ['1', '42', 7]) assert.equal(isPersonId(ok), true, String(ok));
+  for (const bad of ['abc', '0', '-1', '1.5', '', '01', ' 3', null, undefined]) assert.equal(isPersonId(bad), false, String(bad));
+});
+
+test('the Owns / Supports switch says how many are open and how many were done', () => {
+  const tasks = [
+    { id: 1, relation: 'OWNER', stage: 'todo' },
+    { id: 2, relation: 'OWNER', stage: 'blocked' },
+    { id: 3, relation: 'OWNER', stage: 'done' },
+    { id: 4, relation: 'SUPPORTING', stage: 'in_progress' },
+    { id: 5, stage: 'review' }, // no relation sent: their own
+  ];
+  const sides = relationCounts(tasks);
+  assert.deepEqual(sides, { OWNER: { open: 3, done: 1 }, SUPPORTING: { open: 1, done: 0 } });
+  assert.equal(relationWords(sides.OWNER), '3 open, 1 done');
+  assert.equal(relationWords(sides.SUPPORTING), '1 open', 'no done cards: just the open ones');
+  assert.equal(relationWords(relationCounts([]).OWNER), '0 open');
 });
 
 test('accessCacheKey changes with the person, their access and the Projects and Goals switches only', () => {

@@ -1,4 +1,4 @@
-import { Children, Component, cloneElement, isValidElement, useEffect, useId, useState } from 'react';
+import { Children, Component, cloneElement, isValidElement, useEffect, useId, useRef, useState } from 'react';
 import { initials } from '../lib/format.js';
 import { BASE, fetchBlobUrl } from '../api/client.js';
 import { usePersonColour, usePhotoUrl } from '../lib/photos.js';
@@ -164,15 +164,70 @@ export function EmptyState({ title, children, action }) {
  */
 let openModals = 0;
 
+const TAB_STOPS = 'a[href], area[href], button, input, select, textarea, iframe, summary, audio[controls], video[controls], [contenteditable=""], [contenteditable="true"], [tabindex]';
+
+/** What Tab can land on inside `root`, in order: enabled, on screen, and not taken out of the tab order. */
+function tabStops(root) {
+  return [...root.querySelectorAll(TAB_STOPS)].filter((el) => (
+    el.tabIndex >= 0
+    && el.type !== 'hidden'
+    && !el.matches(':disabled')
+    && !el.closest('[inert]')
+    && el.getClientRects().length > 0 // not display: none, nor inside something that is
+    && getComputedStyle(el).visibility !== 'hidden'
+  ));
+}
+
+// radio buttons that share a name are one stop: Tab lands on the ticked one
+const sameStop = (a, b) => a === b
+  || (a?.type === 'radio' && b?.type === 'radio' && a.name !== '' && a.name === b.name && a.form === b.form);
+const landingOn = (stops, el) => (el.type === 'radio' && stops.find((s) => sameStop(s, el) && s.checked)) || el;
+
+/**
+ * Tab and Shift+Tab go round inside the dialog instead of leaving it for the
+ * page behind. Only the ends are handled: in between, the browser moves the
+ * focus as usual. A dialog with nothing to focus keeps the focus on itself.
+ */
+function keepTabInside(event, box) {
+  const stops = tabStops(box);
+  if (!stops.length) {
+    event.preventDefault();
+    if (!box.hasAttribute('tabindex')) box.setAttribute('tabindex', '-1');
+    box.focus();
+    return;
+  }
+  const active = document.activeElement;
+  const inside = Boolean(active) && active !== box && box.contains(active);
+  const first = stops[0];
+  const last = stops[stops.length - 1];
+  const loose = inside && !stops.includes(active); // e.g. a heading focused by the dialog itself
+  const atEnd = event.shiftKey
+    ? !inside || sameStop(active, first) || (loose && Boolean(first.compareDocumentPosition(active) & Node.DOCUMENT_POSITION_PRECEDING))
+    : !inside || sameStop(active, last) || (loose && Boolean(last.compareDocumentPosition(active) & Node.DOCUMENT_POSITION_FOLLOWING));
+  if (!atEnd) return;
+  event.preventDefault();
+  landingOn(stops, event.shiftKey ? last : first).focus();
+}
+
 export function Modal({ title, onClose, children, footer, size }) {
+  const box = useRef(null);
+
   useEffect(() => {
     openModals += 1;
     // where this one sits in the stack, so Escape closes the dialog on top
     // rather than every dialog at once
     const depth = openModals;
+    // Tab stays inside the dialog on top only: also the last one on the page,
+    // because a dialog opened from inside another comes after it
+    const onTop = () => {
+      if (depth !== openModals || !box.current) return false;
+      const open = document.querySelectorAll('.modal[aria-modal="true"]');
+      return open[open.length - 1] === box.current;
+    };
 
     const onKey = (event) => {
       if (event.key === 'Escape' && depth === openModals) onClose();
+      if (event.key === 'Tab' && !event.altKey && !event.ctrlKey && !event.metaKey && onTop()) keepTabInside(event, box.current);
     };
     document.addEventListener('keydown', onKey);
     document.body.style.overflow = 'hidden';
@@ -188,7 +243,7 @@ export function Modal({ title, onClose, children, footer, size }) {
     <div className="modal-backdrop" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
       {/* "sheet" only differs on a narrow screen, where it rises from the bottom
           and sizes to its content instead of taking the whole display */}
-      <div className={`modal ${size ? `modal-${size}` : ''}`} role="dialog" aria-modal="true" aria-label={typeof title === 'string' ? title : undefined}>
+      <div ref={box} className={`modal ${size ? `modal-${size}` : ''}`} role="dialog" aria-modal="true" aria-label={typeof title === 'string' ? title : undefined}>
         <div className="modal-head">
           <div className="grow truncate">{typeof title === 'string' ? <h2>{title}</h2> : title}</div>
           <button type="button" className="btn btn-ghost btn-icon" onClick={onClose} aria-label="Close">

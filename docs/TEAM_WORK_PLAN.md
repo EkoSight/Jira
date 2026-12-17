@@ -92,7 +92,8 @@ What the filters narrow:
 - done and on time in the last 30 days, with an up or down arrow against
   the 30 days before. Shown for `report.view`, or on your own card;
 - up to 3 project and goal chips;
-- up to 3 "works with" faces;
+- up to 3 "Shares cards with" faces (shared cards only; the person page's
+  Works with also counts shared projects and goals);
 - **Open** (their page) and **Give a task**.
 
 Sort by most overdue (the default), most loaded, or name. With the Everyone
@@ -329,8 +330,11 @@ These are links only:
 - A project's People tab: person names.
 - Goals' "Who is behind": person names.
 
-Each goes to the person page when the viewer can use Team tasks, and to the
-Board as today otherwise.
+Each goes to the person page when the viewer can use Team tasks and that
+person's page opens for them (anyone, with the Everyone option; otherwise
+someone in `people_ids` from `/access`), and to the Board as today otherwise.
+So a viewer who sees only some people is never sent to "You can't open this
+person's page" from these links (deviation 8).
 
 ## Not in this build
 
@@ -386,3 +390,18 @@ Marked here because the build differs from the text above (December 2026):
    person, the viewer too, so their own card and column sit among everyone
    else's. The rule that the viewer never appears among their own people
    holds for every other option.
+8. **`/access` says whose page opens.** Without the Everyone option it adds
+   `people_ids`: the people whose page opens for the viewer, by the page's own
+   rule (their options, themselves with Team tasks, and their Managers tab).
+   With Everyone it is null, so the list is never the whole company. The
+   links in from Team, Performance, Goals and a project's People tab use it, so a viewer
+   who sees only some people keeps the Board link for the rest instead of
+   reaching "You can't open this person's page".
+9. **Small words on a person's page.** The Owns / Supports switch says
+   "8 open, 2 done", because it also holds the cards done in the last 14
+   days and would otherwise read as a different number from the Open count.
+   Key results they own sit under "Goals and key results they own"; Manages
+   lists the objectives they own. An address that names nobody (`/abc`, `/0`)
+   gets the plain "You can't open this person's page", and a viewer's own
+   page, when they cannot use Team tasks, says "This is you. Your cards are on
+   Mine." with a link there.

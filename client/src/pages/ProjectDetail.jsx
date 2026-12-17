@@ -17,7 +17,7 @@ import {
   HEALTH_LABEL, HEALTH_TONE, OPEN_STATUSES, STATUS_LABEL, STATUS_TONE, activityWords, byMilestone, dateWords, progressWords,
 } from '../lib/projects.js';
 import { shortDateTime } from '../lib/workspace.js';
-import { personLink } from '../lib/teamWork.js';
+import { opensPersonPage, personLink } from '../lib/teamWork.js';
 import { useTeamWorkAccess } from '../lib/useTeamWorkAccess.js';
 
 const TABS = [['overview', 'Overview'], ['tasks', 'Tasks'], ['milestones', 'Milestones'], ['updates', 'Updates'], ['people', 'People'], ['meetings', 'Meetings'], ['steps', 'Steps'], ['activity', 'Activity']];
@@ -281,10 +281,10 @@ function PeopleTab({ page, setPage }) {
   const { users } = useRefData();
   const { user } = useAuth();
   const { project: p, can_manage: canManage } = page;
-  // with Team tasks, a name opens that person's work in this project; otherwise names stay as they were
+  // with Team tasks, a name opens that person's work in this project when it opens for you; otherwise names stay as they were
   const teamWork = useTeamWorkAccess();
   const activeIds = new Set(users.filter((u) => u.is_active !== false).map((u) => u.id));
-  const opensWork = (id) => Boolean(teamWork.access?.can_use) && activeIds.has(id) && id !== user?.id;
+  const opensWork = (id) => activeIds.has(id) && id !== user?.id && opensPersonPage(teamWork.access, id);
   const [adding, setAdding] = useState('');
   const memberIds = new Set(page.members.map((m) => m.id));
   const act = async (fn) => { try { setPage(await fn()); } catch (err) { toast.error(err); } };

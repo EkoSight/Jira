@@ -826,7 +826,7 @@ set-based queries, never one per person.
 
 | Method | Route | Permission |
 |---|---|---|
-| GET | `/team-work/access` | `user.view` — `{ can_use, everyone, figures, managers, hr, partial, can_create, can_assign, can_set_manager, modules{projects, okr}, manages{reports, projects, goals, departments}, scopes[], scope_counts{}, default_scope }` |
+| GET | `/team-work/access` | `user.view` — `{ can_use, everyone, figures, managers, hr, partial, can_create, can_assign, can_set_manager, modules{projects, okr}, manages{reports, projects, goals, departments}, scopes[], scope_counts{}, default_scope, people_ids }` |
 | GET | `/team-work/people` | `user.view`, and `can_use` — `?scope=&department_id=&project_id=&objective_id=&search=&sort=overdue/load/name`. Replies `{ people[], scope, sort, partial, figures, total, inactive_open, filter, calendar }` |
 | GET | `/team-work/board` | `user.view`, and `can_use` — the same filters, plus `&offset=0&limit=12` (at most 30 people) `&per_person=25` (at most 50 cards); or `&exclude_ids=a,b` (at most 600) in place of `offset` for "Show more people"; or `&user_ids=a,b` to refresh some columns. Replies `{ people[{ id, full_name, avatar_color, job_title, department_id, department_name, counts{open, overdue}, tasks[], more }], unowned, scope, total, offset, limit, remaining, has_more, gone, per_person, partial, filter, calendar }` |
 | GET | `/team-work/people/:id` | `user.view`, and the person is in one of the caller's options, is the caller, or is on the caller's Managers tab — `{ person{…, is_self, via, counts}, reports_to, reports_to_visible, direct_reports, tasks[], projects[], goals{objectives[], key_results[]}, works_with[], figures, load, review, managing{reports, projects[], goals[], departments[]}, can{create, assign, set_manager, see_review}, partial, calendar }` |
@@ -842,13 +842,23 @@ their own "Who sees whom" grants). The caller is never among their own people,
 except in `everyone`. The default is `everyone` with `task.view.all`, else
 `mine`. `scopes` lists only options with people in them.
 
+**Whose page opens (`people_ids`).** Without `everyone`, `/access` lists the
+ids of the people whose page (`/people/:id`) opens for the caller, by the same
+rule as that page: the people in their options, the caller themselves when
+`can_use` is true, and the people on their Managers tab. Active people only,
+sorted, `[]` when there is nobody. With `everyone` it is null, because every
+active person's page opens, so the list is never the whole company. Links from
+other screens (Team, Goals' "Who is behind", a project's People tab) go to a
+person's page only for those people, and keep their Board link otherwise.
+
 **Answers.** A viewer with nobody (`can_use` false): 403 on `/people`, `/board`
 and `/people/:id`, with `details.scopes: []`. A scope the caller lacks: 403
 `{ error, details: { scopes } }`; an unknown one: 400. A `project_id` the caller
 cannot see, or any `project_id` while Projects is off: 404. An `objective_id`
 while Goals is off or without `okr.view`: 404. A person outside the caller's
 options, switched off or missing: 404 with the message "You can't open this
-person's page. See the cards you can open on the Board." A `user_ids` entry
+person's page. See the cards you can open on the Board." A person id that is
+not a whole number above 0: 400 (the screen shows the same plain message). A `user_ids` entry
 that is no longer in the list is not an error (see `gone` under Board). An `exclude_ids` or `user_ids` entry that is not a whole number
 above 0, or more than 600 `exclude_ids`: 400. A Managers `kind` the caller may
 not pick: 403 "You can't list managers this way. Pick another option." with

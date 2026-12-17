@@ -265,7 +265,7 @@ export default function TeamWork() {
                   <Icon name="alert" />
                   <span>
                     {data.inactive_open} open card{data.inactive_open === 1 ? '' : 's'} you can open {data.inactive_open === 1 ? 'has an owner' : 'have owners'} who {data.inactive_open === 1 ? 'is' : 'are'} switched off.{' '}
-                    <Link to={openCardsLink('inactive', { projectId: filters.project_id })}>See them on the Board</Link>
+                    <Link to={openCardsLink('inactive', { projectId: filters.project_id })}>{data.inactive_open === 1 ? 'See it on the Board' : 'See them on the Board'}</Link>
                   </span>
                 </div>
               )}

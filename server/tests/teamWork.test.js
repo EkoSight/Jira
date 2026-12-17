@@ -329,6 +329,32 @@ test('access: a member with nobody cannot use it, and every endpoint says so', a
   assert.deepEqual((await call('GET', '/team-work/people', { token: tokens.alone })).body.details, { scopes: [] });
 });
 
+test('access: people_ids lists whose page opens, only without Everyone, and matches the person page exactly', async (t) => {
+  if (skip(t)) return;
+  const sorted = (list) => [...list].sort((a, b) => a - b);
+  // with Everyone every page opens, so no list is sent (never the whole company)
+  assert.equal((await get('admin', '/team-work/access')).people_ids, null);
+  assert.equal((await get('mgra', '/team-work/access')).people_ids, null);
+  // a member: their own people and themselves, nobody else (the switched-off report is left out)
+  assert.deepEqual((await get('boss', '/team-work/access')).people_ids, sorted([ids.boss, ids.rep1, ids.rep2]));
+  assert.deepEqual((await get('lead', '/team-work/access')).people_ids, sorted([ids.lead, ids.pm1]));
+  // nobody to open: an empty list
+  assert.deepEqual((await get('alone', '/team-work/access')).people_ids, []);
+  // no options of their own, but the people on their Managers tab open
+  const hr = (await get('hr', '/team-work/access')).people_ids;
+  assert.ok(hr.includes(ids.boss));
+  assert.ok(!hr.includes(ids.hr), 'their own page does not open without Team tasks');
+  // the list and the page never disagree: a listed id opens, any other is refused
+  for (const who of ['boss', 'lead', 'viewer', 'goal', 'hr', 'alone']) {
+    const listed = new Set((await get(who, '/team-work/access')).people_ids);
+    for (const [key] of PEOPLE) {
+      const res = await call('GET', `/team-work/people/${ids[key]}`, { token: tokens[who] });
+      if (listed.has(ids[key])) assert.equal(res.status, 200, `${who} opens ${key}`);
+      else assert.ok([403, 404].includes(res.status), `${who} is refused ${key} (${res.status})`);
+    }
+  }
+});
+
 // ---------------------------------------------------------------- scopes and filters
 
 test('scopes: Everyone needs task.view.all; a scope you lack lists your scopes; a hidden project is 404', async (t) => {

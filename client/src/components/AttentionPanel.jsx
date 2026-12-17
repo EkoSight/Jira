@@ -3,7 +3,7 @@ import { Link } from 'react-router-dom';
 import { Avatar, Badge, Icon } from './ui.jsx';
 import { SEVERITY_TONE, signalMeta } from '../lib/okr.js';
 import { useAuth, useRefData } from '../state/AppState.jsx';
-import { personLink } from '../lib/teamWork.js';
+import { opensPersonPage, personLink } from '../lib/teamWork.js';
 import { useTeamWorkAccess } from '../lib/useTeamWorkAccess.js';
 
 /**
@@ -112,9 +112,9 @@ export default function AttentionPanel({ insights, onRunScan, canScan }) {
 export function PeopleBehind({ people }) {
   const { user } = useAuth();
   const { userById } = useRefData();
-  // with Team tasks, a name opens that person's work; otherwise it stays plain text, as before
+  // with Team tasks, a name opens that person's work when it opens for you; otherwise it stays plain text, as before
   const teamWork = useTeamWorkAccess();
-  const opensWork = (id) => Boolean(teamWork.access?.can_use) && Boolean(userById[id]) && id !== user?.id;
+  const opensWork = (id) => Boolean(userById[id]) && id !== user?.id && opensPersonPage(teamWork.access, id);
   if (!people?.length) return null;
   return (
     <section className="card table-wrap">

@@ -4,6 +4,7 @@ import {
   appendPage, applyRefresh, createCountdown, createWriteLog, firstBoard, isOverdue, moreCount, refreshPlan, shownIds,
   unownedLinks, withCard, withoutCard,
 } from '../src/components/teamwork/boardState.js';
+import { peopleMatch } from '../src/lib/teamWork.js';
 
 // Made-up people only. The shapes follow real GET /team-work/board answers
 // (captured from a seeded run): people with counts { open, overdue }, tasks
@@ -88,6 +89,15 @@ test('appendPage falls back to the total when the answer has no remaining', () =
   assert.equal(moreCount(next), 5);
 });
 
+test('the first person appendPage adds is the first new column, where Show more people puts the focus', () => {
+  const board = firstBoard(firstPage);
+  // the server repeats Ben (already on screen) before the new people: the focus still goes to Dee, never back to Ben
+  const { added } = appendPage(board, { people: [BEN, DEE, EVE], remaining: 0 });
+  assert.equal(added[0].id, 2);
+  // nobody new: no column to focus, so the page falls back to the board itself
+  assert.equal(appendPage(board, { people: [BEN], remaining: 0 }).added[0], undefined);
+});
+
 test('appendPage with remaining 0 hides the button even when the old total was larger', () => {
   const board = { ...firstBoard(firstPage), total: 12 };
   const { board: next } = appendPage(board, { people: [DEE], total: 12, remaining: 0 });
@@ -145,6 +155,24 @@ test('applyRefresh keeps the board when there is nothing to fold in', () => {
   const board = firstBoard(firstPage);
   assert.equal(applyRefresh(board, null), board);
   assert.equal(applyRefresh(null, { people: [] }), null);
+});
+
+// ---------------------------------------------------------------- the hand-over picker after a drop
+
+test('the person a card was dropped on is found past the picker limit, and only while they match the search', () => {
+  // 60 made-up people; the one dropped on sorts last, past the first 50
+  const users = Array.from({ length: 59 }, (_, i) => ({ id: 100 + i, full_name: `Sample Bulk ${String(i).padStart(2, '0')}`, department_name: 'Sample Operations' }));
+  const dropped = { id: 7, full_name: 'Sample Zed', department_name: 'Sample Field' };
+  const all = [...users, dropped];
+  const listed = peopleMatch(all, '', { excludeIds: [4] });
+  assert.equal(listed.length, 50);
+  assert.equal(listed.some((u) => u.id === 7), false, 'the limit alone would leave them out');
+  // what the dialog adds back
+  assert.deepEqual(peopleMatch([dropped], '', { excludeIds: [4] }), [dropped]);
+  assert.deepEqual(peopleMatch([dropped], 'zed', { excludeIds: [4] }), [dropped]);
+  assert.deepEqual(peopleMatch([dropped], 'bulk', { excludeIds: [4] }), [], 'a search for someone else leaves them out');
+  assert.deepEqual(peopleMatch([dropped], '', { excludeIds: [7] }), [], 'never the card’s own owner');
+  assert.deepEqual(peopleMatch([{ ...dropped, is_active: false }], '', {}), [], 'never someone switched off');
 });
 
 // ---------------------------------------------------------------- the write log

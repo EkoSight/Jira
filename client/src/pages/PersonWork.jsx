@@ -8,8 +8,8 @@ import { deadlineClock, setDeadlineCalendar } from '../lib/format.js';
 import { HEALTH_LABEL, HEALTH_TONE } from '../lib/projects.js';
 import { health as goalHealth } from '../lib/okr.js';
 import {
-  SECTIONS, SECTION_KEYS, STANDING, connectionWords, countLink, countOf, countsFromTasks, firstName, managedItems,
-  partialNote, personName, possessive, publicOpenOf, reviewLabel,
+  SECTIONS, SECTION_KEYS, STANDING, connectionWords, countLink, countOf, countsFromTasks, firstName, isPersonId, managedItems,
+  partialNote, personName, possessive, publicOpenOf, relationCounts, relationWords, reviewLabel,
 } from '../lib/teamWork.js';
 import { LoadState, OfflineNote } from '../components/LoadState.jsx';
 import { Avatar, Badge, EmptyState, Field, Icon, Modal, Spinner, Who } from '../components/ui.jsx';
@@ -23,12 +23,25 @@ import { useGiveDefaults } from '../components/teamwork/useGiveDefaults.js';
 
 const REPORTS_TO_NOTE = 'Their manager sees and approves their attendance and leave, and decides their deadline changes and blocks. This is the same change as in Settings → Attendance & pay, and is recorded.';
 
-/** The plain message for a person outside the viewer's options. */
-function CannotOpen({ userId }) {
+/**
+ * The plain message for a person outside the viewer's options (or an address
+ * that names nobody). Your own page, when you can't use Team tasks, points to
+ * Mine instead.
+ */
+function CannotOpen({ userId, viewerId }) {
+  if (viewerId != null && String(userId) === String(viewerId)) {
+    return (
+      <EmptyState
+        title="This is you. Your cards are on Mine."
+        action={<Link className="btn btn-sm" to="/my-tasks">Go to Mine</Link>}
+      />
+    );
+  }
+  const board = isPersonId(userId) ? `/board?assignee_id=${encodeURIComponent(userId)}` : '/board';
   return (
     <EmptyState
       title="You can't open this person's page."
-      action={<Link className="btn btn-sm" to={`/board?assignee_id=${encodeURIComponent(userId)}`}>See the cards you can open on the Board</Link>}
+      action={<Link className="btn btn-sm" to={board}>See the cards you can open on the Board</Link>}
     />
   );
 }
@@ -76,7 +89,23 @@ function ReportsToDialog({ person, current, onClose, onSaved }) {
   const [value, setValue] = useState(current?.id ? String(current.id) : '');
   const [saving, setSaving] = useState(false);
   const cancelRef = useRef(null);
-  useEffect(() => { cancelRef.current?.focus(); }, []);
+  const openerRef = useRef(null);
+  useEffect(() => {
+    // the Modal sets no focus, so this is still the button that opened the dialog (kept from the first run only)
+    if (!openerRef.current) openerRef.current = document.activeElement;
+    cancelRef.current?.focus();
+  }, []);
+  // focus goes back to that button, after the event: a backdrop click's own mousedown would otherwise clear it again
+  const giveFocusBack = useCallback(() => {
+    const opener = openerRef.current;
+    setTimeout(() => {
+      if (opener && opener !== document.body && opener.isConnected && typeof opener.focus === 'function') opener.focus();
+    }, 0);
+  }, []);
+  const close = useCallback(() => {
+    onClose();
+    giveFocusBack();
+  }, [onClose, giveFocusBack]);
   const choices = users.filter((u) => u.is_active !== false && String(u.id) !== String(person.id))
     .sort((a, b) => a.full_name.localeCompare(b.full_name));
   const currentId = current?.id ? String(current.id) : '';
@@ -89,6 +118,7 @@ function ReportsToDialog({ person, current, onClose, onSaved }) {
       await api.saveWorkProfile(person.id, { reporting_manager_id: value ? Number(value) : null });
       toast.success(`Changed who ${firstName(person.full_name)} reports to`);
       onSaved();
+      giveFocusBack();
     } catch (err) {
       toast.error(err);
       setSaving(false);
@@ -97,11 +127,11 @@ function ReportsToDialog({ person, current, onClose, onSaved }) {
   return (
     <Modal
       title={`Who ${firstName(person.full_name)} reports to`}
-      onClose={onClose}
+      onClose={close}
       size="sheet"
       footer={(
         <>
-          <button type="button" ref={cancelRef} className="btn" onClick={onClose}>Cancel</button>
+          <button type="button" ref={cancelRef} className="btn" onClick={close}>Cancel</button>
           <button type="button" className="btn btn-primary" disabled={saving || unchanged} onClick={save}>
             {saving ? 'Saving…' : 'Change Reports to'}
           </button>
@@ -276,7 +306,7 @@ function ProjectsAndGoals({ data }) {
       )}
       {(objectives.length > 0 || owned.length > 0) && (
         <section className="card card-pad stack-sm" aria-labelledby="tw-goals-title">
-          <h3 id="tw-goals-title">Goals they own</h3>
+          <h3 id="tw-goals-title">Goals and key results they own</h3>
           <ul className="tw-rows">
             {objectives.map((o) => goalRow(o, 'objective'))}
             {owned.map((k) => goalRow(k, 'key_result'))}
@@ -321,7 +351,8 @@ function Manages({ data }) {
   // health and progress come from the page's own project and goal rows, never made up
   const { departments, projects, goals } = managedItems(data);
   const nothing = !reports?.length && !reportCount && !departments.length && !projects.length && !goals.length;
-  if (nothing) return <div className="empty small">They don't manage anyone, lead a project or own a goal that you can see.</div>;
+  // objectives only: a key result they own is on Projects and goals, not here
+  if (nothing) return <div className="empty small">They don't manage anyone, lead a project or own an objective that you can see.</div>;
   return (
     <div className="stack">
       {(reports?.length > 0 || reportCount > 0) && (
@@ -392,7 +423,9 @@ export default function PersonWork() {
   const { status: accessStatus, access } = accessState;
   const allowed = accessStatus === 'ready' && Boolean(access?.can_use || access?.managers);
 
-  const load = useLoad(() => api.teamWorkPerson(userId), [userId, allowed], { enabled: allowed });
+  // an address that names nobody (/abc, /0, /1.5) is not asked about: it gets the plain message below
+  const validId = isPersonId(userId);
+  const load = useLoad(() => api.teamWorkPerson(userId), [userId, allowed], { enabled: allowed && validId });
   const [data, setData] = useState(null);
   const [openTask, setOpenTask] = useState(null);
   const [completing, setCompleting] = useState(null);
@@ -454,9 +487,10 @@ export default function PersonWork() {
   if (accessStatus === 'loading') return <><WorkTabs /><Spinner label="Checking what you can see" /></>;
   // the check itself failed (no connection, a server fault): say so and offer "Try again", not "can't open"
   if (accessStatus === 'error') return <div className="stack"><WorkTabs /><LoadState load={accessState} what="what you can open" /></div>;
-  if (!allowed) return <div className="stack"><WorkTabs /><CannotOpen userId={userId} /></div>;
-  if (load.status === 'error' && (load.error?.status === 404 || load.error?.status === 403)) {
-    return <div className="stack"><WorkTabs /><CannotOpen userId={userId} /></div>;
+  if (!allowed || !validId) return <div className="stack"><WorkTabs /><CannotOpen userId={userId} viewerId={user?.id} /></div>;
+  // refused, nobody there, or an address that names nobody (/abc, /0): the plain message, never "Try again"
+  if (load.status === 'error' && [400, 403, 404].includes(load.error?.status)) {
+    return <div className="stack"><WorkTabs /><CannotOpen userId={userId} viewerId={user?.id} /></div>;
   }
   if (!data) return <div className="stack"><WorkTabs /><LoadState load={load} label="Loading their work" what="their work" /></div>;
 
@@ -465,8 +499,8 @@ export default function PersonWork() {
   const counts = person.counts || data.counts || countsFromTasks(tasks, deadlineClock());
   const partial = Boolean(access?.partial);
   const shown = tasks.filter((t) => (t.relation || 'OWNER') === relation);
-  const ownCount = tasks.filter((t) => (t.relation || 'OWNER') === 'OWNER').length;
-  const supportCount = tasks.length - ownCount;
+  // "8 open, 2 done": the switch also holds cards done in the last 14 days, so it says so beside the Open tile
+  const sides = relationCounts(tasks);
 
   return (
     <div className="stack tw-page" style={{ gap: 14 }}>
@@ -511,10 +545,10 @@ export default function PersonWork() {
             <div className="row-between wrap" style={{ gap: 8 }}>
               <div className="seg" role="group" aria-label="Whose cards">
                 <button type="button" className={relation === 'OWNER' ? 'is-on' : ''} aria-pressed={relation === 'OWNER'} onClick={() => setParam('show', '')}>
-                  Owns <span className="tnum">· {ownCount}</span>
+                  Owns <span className="tnum">· {relationWords(sides.OWNER)}</span>
                 </button>
                 <button type="button" className={relation === 'SUPPORTING' ? 'is-on' : ''} aria-pressed={relation === 'SUPPORTING'} onClick={() => setParam('show', 'supports')}>
-                  Supports <span className="tnum">· {supportCount}</span>
+                  Supports <span className="tnum">· {relationWords(sides.SUPPORTING)}</span>
                 </button>
               </div>
               <span className="small muted">Open cards and cards done in the last 14 days{partial ? ', of the ones you can open' : ''}</span>

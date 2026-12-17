@@ -10,7 +10,7 @@ import { LoadState } from '../LoadState.jsx';
 import { Avatar, Badge, EmptyState, Icon } from '../ui.jsx';
 import TaskCard from '../TaskCard.jsx';
 import TaskDialog from '../TaskDialog.jsx';
-import HandOverDialog from './HandOverDialog.jsx';
+import HandOverDialog, { nameBeside } from './HandOverDialog.jsx';
 import {
   appendPage, applyRefresh, createCountdown, createWriteLog, firstBoard, moreCount, refreshPlan, same, shownIds,
   unownedLinks, withCard, withoutCard,
@@ -81,6 +81,8 @@ export default function PeopleBoard({ query, access, giveDefaults }) {
   const undoBar = useRef(null);
   const undoButton = useRef(null);
   const scrollBox = useRef(null);
+  const moreButton = useRef(null);
+  const focusAfterMore = useRef(null); // { id, keyboard } once a page of people has come
 
   const undoing = Boolean(undo) && undoingOf === undo;
   const held = hold.focus || hold.pointer;
@@ -128,6 +130,21 @@ export default function PeopleBoard({ query, access, giveDefaults }) {
     undoButton.current?.focus();
   }, [undo]);
 
+  // after "Show more people" from the keyboard, or when the button is gone (nobody
+  // left), the focus goes to the first new person's name, else to the board, never
+  // to the top of the page; a focus moved elsewhere meanwhile is left alone
+  useEffect(() => {
+    const want = focusAfterMore.current;
+    if (!want) return;
+    focusAfterMore.current = null;
+    const button = moreButton.current;
+    if (!want.keyboard && button) return;
+    const active = document.activeElement;
+    if (active && active !== document.body && active !== button) return;
+    const link = want.id != null ? document.getElementById(`tw-col-${want.id}`)?.querySelector('a') : null;
+    (link || scrollBox.current)?.focus();
+  }, [board]);
+
   const track = () => {
     const controller = typeof AbortController === 'function' ? new AbortController() : null;
     if (controller) requests.current.add(controller);
@@ -164,9 +181,10 @@ export default function PeopleBoard({ query, access, giveDefaults }) {
     reloadRef.current();
   };
 
-  const showMore = async () => {
+  const showMore = async (event) => {
     const current = boardRef.current;
     if (!current || moreLoading) return;
+    const keyboard = event?.detail === 0; // Enter or Space: a click from the keyboard counts no presses
     const mine = epoch.current;
     const log = writes.current;
     const snapshot = log.now();
@@ -179,6 +197,7 @@ export default function PeopleBoard({ query, access, giveDefaults }) {
         { signal: controller?.signal },
       );
       if (mine !== epoch.current) return;
+      focusAfterMore.current = { id: boardRef.current ? appendPage(boardRef.current, result).added[0]?.id ?? null : null, keyboard };
       setBoard((b) => (b ? appendPage(b, result).board : b));
       // a column changed by a hand-over while this was on its way is asked for again
       const older = (result.people || []).filter((p) => !log.fresh(snapshot, p.id)).map((p) => String(p.id));
@@ -299,7 +318,7 @@ export default function PeopleBoard({ query, access, giveDefaults }) {
       >
         {undo && (
           <>
-            <span className="grow">{undo.ref} is now {firstName(undo.toName)}’s.</span>
+            <span className="grow">{undo.ref} is now {nameBeside(undo.toName, undo.previous?.assignee_name)}’s.</span>
             <button
               ref={undoButton}
               type="button"
@@ -413,7 +432,7 @@ export default function PeopleBoard({ query, access, giveDefaults }) {
 
       {more > 0 && (
         <div className="center">
-          <button type="button" className="btn btn-sm" onClick={showMore} disabled={moreLoading}>
+          <button ref={moreButton} type="button" className="btn btn-sm" onClick={showMore} disabled={moreLoading}>
             {moreLoading ? 'Loading more people…' : `Show more people (${more} more)`}
           </button>
         </div>

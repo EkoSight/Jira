@@ -48,8 +48,12 @@ export async function teamContext(viewer) {
   };
 }
 
-/** The /access answer. */
-export function accessFor(ctx) {
+/**
+ * The /access answer. `peopleIds` is openablePeopleIds() (person.js): whose
+ * page the viewer may open, sent only without Everyone (null with it). Left
+ * out, it is an empty list, so links elsewhere keep going to the Board.
+ */
+export function accessFor(ctx, peopleIds = []) {
   const { viewer } = ctx;
   const count = (k) => ctx.scopes.get(k).size;
   return {
@@ -73,6 +77,8 @@ export function accessFor(ctx) {
     // how many people each option holds (only the options in `scopes`)
     scope_counts: Object.fromEntries((ctx.canUse ? ctx.offered : []).map((k) => [k, count(k)])),
     default_scope: ctx.canUse ? ctx.defaultScope : null,
+    // with Everyone every active person's page opens, so no list is sent
+    people_ids: ctx.everyone ? null : [...(peopleIds || [])],
   };
 }
 

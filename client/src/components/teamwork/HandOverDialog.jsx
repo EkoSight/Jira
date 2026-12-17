@@ -5,8 +5,26 @@ import { Avatar, Icon, Modal } from '../ui.jsx';
 import { AwayBadge } from '../Availability.jsx';
 import { describeConflict } from '../../lib/availability.js';
 import {
-  followerNote, handOverPlan, handOverWords, memberQuestion, peopleMatch, shouldCheckMembership,
+  firstName, followerNote, handOverPlan, handOverWords, memberQuestion, peopleMatch, shouldCheckMembership,
 } from '../../lib/teamWork.js';
+
+/**
+ * A person's first name, or their full name when the other person in the same
+ * words has the same first name: "From Sam Lee to Sam Roy", never "From Sam to Sam".
+ */
+export function nameBeside(name, other) {
+  const first = firstName(name);
+  if (!name || !other) return first;
+  return first.toLowerCase() === firstName(other).toLowerCase() ? String(name).trim() : first;
+}
+
+/** handOverWords, with full names when both people have the same first name. */
+function routeWords(fromName, toName) {
+  const from = nameBeside(fromName, toName);
+  const to = nameBeside(toName, fromName);
+  if (!fromName || to === firstName(toName)) return handOverWords({ fromName, toName });
+  return { route: `From ${from} to ${to}`, notice: `${to} gets a notice; ${from} is not told.` };
+}
 
 /**
  * Handing a card to someone else: the same dialog for a drop and for the
@@ -32,6 +50,8 @@ export default function HandOverDialog({ task, to: preset = null, access, onClos
   const [saving, setSaving] = useState(false);
   const cancelRef = useRef(null);
   const openerRef = useRef(null);
+  const listRef = useRef(null);
+  const presetShown = useRef(false);
 
   useEffect(() => {
     // the Modal sets no focus, so this is still whatever opened the dialog (kept
@@ -39,6 +59,16 @@ export default function HandOverDialog({ task, to: preset = null, access, onClos
     if (!openerRef.current) openerRef.current = document.activeElement;
     cancelRef.current?.focus();
   }, []);
+
+  // opened by a drop: the person it was dropped on is scrolled into view in the
+  // list, once, without taking the focus from Cancel
+  useEffect(() => {
+    if (!preset || presetShown.current || !listRef.current) return;
+    const radio = [...listRef.current.querySelectorAll('input[type="radio"]')].find((el) => el.value === String(preset.id));
+    if (!radio) return;
+    presetShown.current = true;
+    radio.closest('li')?.scrollIntoView?.({ block: 'nearest' });
+  });
 
   const cancel = useCallback(() => {
     const opener = openerRef.current;
@@ -77,8 +107,13 @@ export default function HandOverDialog({ task, to: preset = null, access, onClos
   const target = users.find((u) => String(u.id) === String(toId))
     || (preset && String(preset.id) === String(toId) ? preset : null);
   const options = peopleMatch(users, search, { excludeIds: [task.assignee_id] });
+  // the person a card was dropped on is always in the list while they match the search, even past its length limit
+  if (preset && !options.some((u) => String(u.id) === String(preset.id))) {
+    const presetUser = users.find((u) => String(u.id) === String(preset.id)) || preset;
+    options.push(...peopleMatch([presetUser], search, { excludeIds: [task.assignee_id] }));
+  }
   const plan = toId ? handOverPlan({ task, toId, memberAsk: member.answer, addToProject }) : null;
-  const words = target ? handOverWords({ fromName: task.assignee_name, toName: target.full_name }) : null;
+  const words = target ? routeWords(task.assignee_name, target.full_name) : null;
   const warning = describeConflict(conflict);
   const ready = Boolean(plan && target) && !saving && (!askMembership || member.status === 'done');
 
@@ -104,7 +139,7 @@ export default function HandOverDialog({ task, to: preset = null, access, onClos
         <>
           <button type="button" ref={cancelRef} className="btn" onClick={cancel}>Cancel</button>
           <button type="button" className="btn btn-primary" disabled={!ready} onClick={confirm}>
-            {saving ? 'Handing over…' : target ? `Hand over to ${target.full_name.split(' ')[0]}` : 'Hand over'}
+            {saving ? 'Handing over…' : target ? `Hand over to ${nameBeside(target.full_name, task.assignee_name)}` : 'Hand over'}
           </button>
         </>
       )}
@@ -162,7 +197,7 @@ export default function HandOverDialog({ task, to: preset = null, access, onClos
           {options.length === 0 ? (
             <div className="small muted" style={{ padding: '8px 2px' }}>Nobody matches “{search}”.</div>
           ) : (
-            <ul className="tw-pick-list">
+            <ul className="tw-pick-list" ref={listRef}>
               {options.map((u) => {
                 const on = String(toId) === String(u.id);
                 return (

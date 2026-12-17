@@ -24,13 +24,39 @@ import {
 
 export const OUTSIDE_MESSAGE = "You can't open this person's page. See the cards you can open on the Board.";
 
+/**
+ * Whose page the viewer may open: a person in one of their options, the
+ * viewer themselves (when they can use Team tasks), or a person on their
+ * Managers tab. Every one of those lists holds active people only. The one
+ * rule behind GET /people/:id, its `can_open` flags and /access `people_ids`.
+ */
+export async function openRule(viewer, ctx) {
+  const listed = ctx.managers ? await managersListed(viewer, ctx) : new Map();
+  const inScopes = (uid) => ctx.offered.some((k) => ctx.scopes.get(k).has(uid));
+  const canOpen = (uid, active = true) => Boolean(active) && (inScopes(uid) || (uid === viewer.id && ctx.canUse) || listed.has(uid));
+  return { listed, canOpen };
+}
+
+/**
+ * /access `people_ids`: the ids of the people whose page the viewer may open
+ * (the same rule as the page), so a link from another screen goes there only
+ * when it opens. Null with the Everyone option, where every active person
+ * opens: the list is never the whole company.
+ */
+export async function openablePeopleIds(viewer, ctx) {
+  if (ctx.everyone) return null;
+  const { listed, canOpen } = await openRule(viewer, ctx);
+  const ids = new Set(listed.keys());
+  for (const k of ctx.offered) for (const uid of ctx.scopes.get(k)) ids.add(uid);
+  if (ctx.canUse) ids.add(viewer.id);
+  return [...ids].filter((uid) => canOpen(uid)).sort((a, b) => a - b);
+}
+
 /** GET /team-work/people/:id */
 export async function personPage(viewer, ctx, rawId) {
   const id = idParam(rawId, 'person');
   const self = id === viewer.id;
-  const listed = ctx.managers ? await managersListed(viewer, ctx) : new Map();
-  const inScopes = (uid) => ctx.offered.some((k) => ctx.scopes.get(k).has(uid));
-  const canOpen = (uid, active = true) => Boolean(active) && (inScopes(uid) || (uid === viewer.id && ctx.canUse) || listed.has(uid));
+  const { listed, canOpen } = await openRule(viewer, ctx);
 
   if (!ctx.canUse && !listed.has(id)) assertCanUse(ctx);
   const people = await loadPeople([id]);

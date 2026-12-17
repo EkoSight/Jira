@@ -13,6 +13,7 @@ import EmployeeDetails from '../components/EmployeeDetails.jsx';
 import { BirthdayFields } from '../components/Celebrations.jsx';
 import { birthdayBody, birthdayWords } from '../lib/birthdays.js';
 import { useTeamWorkAccess } from '../lib/useTeamWorkAccess.js';
+import { opensPersonPage } from '../lib/teamWork.js';
 
 const ROLE_NOTE = {
   super_admin: 'The founders: every permission, always. Not part of attendance, check-in, reminders or the standup',
@@ -344,9 +345,9 @@ export default function Team() {
   const { refresh } = useRefData();
   const toast = useToast();
   const navigate = useNavigate();
-  // with Team tasks, a person's cards open on their work page; otherwise on the Board, as before
+  // with Team tasks, a person's cards open on their work page when it opens for you; otherwise on the Board, as before
   const teamWork = useTeamWorkAccess();
-  const opensWork = (member) => Boolean(teamWork.access?.can_use) && member.is_active && member.id !== user.id;
+  const opensWork = (member) => member.is_active && member.id !== user.id && opensPersonPage(teamWork.access, member.id);
 
   const [members, setMembers] = useState([]);
   const [workload, setWorkload] = useState([]);

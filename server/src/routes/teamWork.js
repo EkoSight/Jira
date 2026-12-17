@@ -7,7 +7,7 @@ import { Router } from 'express';
 import { asyncHandler } from '../lib/errors.js';
 import { requirePermission } from '../middleware/auth.js';
 import {
-  accessFor, boardPage, managersPage, peoplePage, personPage, teamContext,
+  accessFor, boardPage, managersPage, openablePeopleIds, peoplePage, personPage, teamContext,
 } from '../services/teamWork/index.js';
 
 const router = Router();
@@ -15,7 +15,8 @@ const router = Router();
 router.use(requirePermission('user.view'));
 
 router.get('/access', asyncHandler(async (req, res) => {
-  res.json(accessFor(await teamContext(req.currentUser)));
+  const ctx = await teamContext(req.currentUser);
+  res.json(accessFor(ctx, await openablePeopleIds(req.currentUser, ctx)));
 }));
 
 router.get('/people', asyncHandler(async (req, res) => {

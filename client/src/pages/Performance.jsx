@@ -8,6 +8,7 @@ import TaskDialog from '../components/TaskDialog.jsx';
 import { monthKey, monthLabel } from '../lib/format.js';
 import { PersonAvailability } from '../components/Availability.jsx';
 import { useTeamWorkAccess } from '../lib/useTeamWorkAccess.js';
+import { opensPersonPage } from '../lib/teamWork.js';
 
 const STANDING = {
   strong: { label: 'Strong', tone: 'good' },
@@ -81,7 +82,8 @@ function ReviewBody({ review, month, canShare }) {
   const active = Boolean(userById[review.user.id]);
   const canGive = other && active && can('task.create') && can('task.assign');
   // their cards open on their work page with Team tasks, otherwise on the Board
-  const theirCards = teamWork.access?.can_use && active
+  // (only someone whose page the viewer may open; the rest keep the Board link)
+  const theirCards = active && opensPersonPage(teamWork.access, review.user.id)
     ? `/my-tasks/team/${review.user.id}`
     : `/board?assignee_id=${review.user.id}`;
   // which figure is being opened up, and the task being read inside it
