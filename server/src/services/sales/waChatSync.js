@@ -67,6 +67,8 @@ export function chatSyncSettings(settings = {}) {
     allowPersonal: c.allowPersonal === true,
     staffPolicy: { version: Number(c.staffPolicy?.version) || 1, en: String(c.staffPolicy?.en || ''), hi: String(c.staffPolicy?.hi || '') },
     waitingHours: Number(c.waitingHours) > 0 ? Number(c.waitingHours) : 24,
+    // Part D: the read-only WhatsApp Web extension, off until an administrator allows it
+    extensionAllowed: c.extensionAllowed === true,
   };
 }
 
@@ -117,6 +119,26 @@ export function nextChatSyncSettings(beforeSales = {}, data = {}) {
     }
   }
   return next;
+}
+
+// ---------------------------------------------------------------- extension sessions (Part D)
+
+/**
+ * Ends the WhatsApp Web extension's sign-ins at once: for one number, one
+ * person, or all of them. Called in the same transaction as whatever stops a
+ * number storing (hand-over, pause, removal, agreement taken back,
+ * deactivation) and when chat sync or the extension is switched off. The
+ * extension's every call checks again, so this is the first of two locks.
+ */
+export async function endExtSessions(client, { numberId = null, userId = null, all = false } = {}, reason, endedBy = null) {
+  if (!all && !numberId && !userId) return 0;
+  const where = all ? 'TRUE' : numberId ? 'staff_number_id = $3' : 'user_id = $3';
+  const params = [reason, endedBy];
+  if (!all) params.push(numberId || userId);
+  const { rowCount } = await run(client).query(
+    `UPDATE crm_wa_ext_sessions SET ended_at = now(), end_reason = $1, ended_by = $2 WHERE ended_at IS NULL AND ${where}`, params,
+  );
+  return rowCount;
 }
 
 // ---------------------------------------------------------------- small helpers
@@ -413,6 +435,7 @@ export async function handOverNumber(actor, id, raw = {}) {
     await client.query('UPDATE crm_wa_staff_holders SET to_date = $2 WHERE staff_number_id = $1 AND to_date IS NULL', [id, fromDate]);
     await client.query('INSERT INTO crm_wa_staff_holders (staff_number_id, user_id, from_date, created_by) VALUES ($1, $2, $3, $4)', [id, person.id, fromDate, actor.id]);
     await client.query(`UPDATE crm_wa_staff_numbers SET state = 'WAITING', state_at = now(), updated_at = now() WHERE id = $1`, [id]);
+    await endExtSessions(client, { numberId: id }, 'NUMBER_HANDED_OVER', actor.id);
     await recordAuditEvent(client, {
       action: 'WA_NUMBER_HANDED_OVER', entityType: 'WA_STAFF_NUMBER', entityId: id, actorId: actor.id,
       summary: `WhatsApp number ${last4(number.number_normalized)} handed over to ${person.full_name} from ${fromDate}`,
@@ -435,6 +458,7 @@ export async function removeStaffNumber(actor, id) {
       `UPDATE crm_wa_staff_numbers SET state = 'REMOVED', state_at = now(), removed_at = now(), removed_by = $2, updated_at = now() WHERE id = $1`,
       [id, actor.id],
     );
+    await endExtSessions(client, { numberId: id }, 'NUMBER_REMOVED', actor.id);
     await recordAuditEvent(client, {
       action: 'WA_NUMBER_REMOVED', entityType: 'WA_STAFF_NUMBER', entityId: id, actorId: actor.id,
       summary: `WhatsApp number ${last4(number.number_normalized)} removed from chat sync`, detail: { had_ids: Boolean(number.phone_number_id) },
@@ -514,6 +538,7 @@ export async function myWhatsApp(user) {
   );
   return {
     enabled: true,
+    extension_allowed: c.extensionAllowed,
     policy: { version: c.staffPolicy.version, en: fill(c.staffPolicy.en), hi: fill(c.staffPolicy.hi), acknowledged: acked },
     numbers,
     attributed: mine,
@@ -557,6 +582,7 @@ export async function pauseNumber(user, id) {
   if (number.state === 'DISCONNECTED') throw conflict('This number is disconnected', { code: 'DISCONNECTED' });
   await withTransaction(async (client) => {
     await client.query(`UPDATE crm_wa_staff_numbers SET state = 'PAUSED', state_at = now(), updated_at = now() WHERE id = $1`, [id]);
+    await endExtSessions(client, { numberId: id }, 'NUMBER_PAUSED', user.id);
     await recordAuditEvent(client, {
       action: 'WA_NUMBER_PAUSED', entityType: 'WA_STAFF_NUMBER', entityId: id, actorId: user.id,
       summary: `WhatsApp number ${last4(number.number_normalized)} paused`,
@@ -574,6 +600,7 @@ export async function withdrawAgreement(user, id, choice) {
   let removed = 0;
   await withTransaction(async (client) => {
     await client.query(`UPDATE crm_wa_staff_numbers SET state = 'DISCONNECTED', state_at = now(), updated_at = now() WHERE id = $1`, [id]);
+    await endExtSessions(client, { numberId: id }, 'AGREEMENT_WITHDRAWN', user.id);
     await client.query(
       `UPDATE crm_wa_staff_holders SET withdrawn_at = now(), withdrawn_choice = $3 WHERE staff_number_id = $1 AND user_id = $2 AND to_date IS NULL`,
       [id, user.id, keep ? 'KEEP' : 'REMOVE'],
@@ -590,6 +617,7 @@ export async function withdrawAgreement(user, id, choice) {
 
 /** A person is deactivated: their numbers stop in the same step, and administrators are told. */
 export async function onUserDeactivated(userId, actorId = null) {
+  await endExtSessions(null, { userId }, 'USER_DEACTIVATED', actorId);
   const { rows } = await query(`${NUMBER_SELECT} WHERE n.state <> 'REMOVED' AND h.user_id = $1`, [userId]);
   if (!rows.length) return;
   await withTransaction(async (client) => {

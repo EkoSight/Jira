@@ -22,6 +22,9 @@ import {
 } from '../services/sales/waChatSync.js';
 import { importChatFile } from '../services/sales/waChatSyncImport.js';
 import { linkChat, notALead, requestHistory, undoNotALead } from '../services/sales/waChatSyncWebhook.js';
+import { createPairingCode, endExtensionSession, listExtensionSessions } from '../services/sales/waChatSyncExtension.js';
+import { extensionPackage } from '../services/sales/waChatSyncExtensionPackage.js';
+import { config } from '../config.js';
 import { canWorkLead, visibleLead } from './sales.js';
 
 const settingsOnly = requirePermission('crm.settings');
@@ -79,6 +82,27 @@ myWhatsAppRoutes.post('/remove', asyncHandler(async (req, res) => {
     message_ids: z.array(z.coerce.number().int().positive()).max(500).optional(),
   }).parse(req.body || {});
   res.json(await removeOwnChats(req.currentUser, { leadId: data.lead_id, contactId: data.contact_id, messageIds: data.message_ids }));
+}));
+
+// Part D: the WhatsApp Web extension. A one-time code to pair it with one of my numbers; my sign-ins.
+myWhatsAppRoutes.post('/numbers/:id/extension-code', requirePermission('crm.activity.log'), asyncHandler(async (req, res) => {
+  res.status(201).json(await createPairingCode(req.currentUser, id(req.params.id)));
+}));
+
+myWhatsAppRoutes.get('/extension-sessions', asyncHandler(async (req, res) => {
+  res.json({ sessions: await listExtensionSessions({ userId: req.currentUser.id }) });
+}));
+
+myWhatsAppRoutes.post('/extension-sessions/:id/end', asyncHandler(async (req, res) => res.json(await endExtensionSession(req.currentUser, id(req.params.id)))));
+
+/** The extension as a .zip, made for this server's address. */
+myWhatsAppRoutes.get('/extension.zip', requirePermission('crm.activity.log'), asyncHandler(async (req, res) => {
+  await chatSyncOn();
+  if (!chatSyncSettings(await salesSettings()).extensionAllowed) throw conflict('The WhatsApp Web extension is not allowed', { code: 'EXTENSION_OFF' });
+  const apiBase = `${req.protocol}://${req.get('host')}${config.apiPrefix}`;
+  const pkg = extensionPackage(apiBase);
+  res.set({ 'Content-Type': 'application/zip', 'Content-Disposition': `attachment; filename="${pkg.fileName}"`, 'Cache-Control': 'no-store' });
+  res.send(pkg.zip);
 }));
 
 // ---------------------------------------------------------------- settings, numbers, report (behind check-in)
@@ -177,6 +201,10 @@ router.post('/wa-chat/links/:id/link', requirePermission('crm.activity.log'), as
   }
   res.json(await linkChat(req.currentUser, id(req.params.id), { lead, contact, numberChoice: data.number_choice || null }));
 }));
+
+/** Part D: every open WhatsApp Web extension sign-in, for the settings card; End stops one at once. */
+router.get('/wa-chat/extension-sessions', settingsOnly, asyncHandler(async (req, res) => res.json({ sessions: await listExtensionSessions() })));
+router.post('/wa-chat/extension-sessions/:id/end', settingsOnly, asyncHandler(async (req, res) => res.json(await endExtensionSession(req.currentUser, id(req.params.id)))));
 
 router.get('/wa-chat/do-not-sync', asyncHandler(async (req, res) => {
   const scope = req.query.scope === 'COMPANY' ? 'COMPANY' : 'PERSON';

@@ -1,0 +1,10 @@
+{
+  "name": "taskflow-whatsapp-web",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "TaskFlow's read-only WhatsApp Web extension (WhatsApp chat sync, Part D). See README.md.",
+  "scripts": {
+    "test": "node --test \"tests/**/*.test.js\""
+  }
+}

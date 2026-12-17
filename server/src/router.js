@@ -52,6 +52,7 @@ import salesWorkRoutes from './routes/salesWork.js';
 import salesPhoneRoutes from './routes/salesPhone.js';
 import chatSyncRoutes, { myWhatsAppRoutes } from './routes/waChatSync.js';
 import deviceRoutes from './routes/device.js';
+import waExtensionRoutes from './routes/waExtension.js';
 import photoRoutes from './routes/photos.js';
 import { brandingAdminRouter, publicBrandingRouter } from './routes/branding.js';
 import { requireMarketingEnabled } from './middleware/marketing.js';
@@ -83,6 +84,8 @@ export function createTaskFlowRouter() {
   router.use('/s', requireCrmEnabled, salesPublicRoutes);
   // the TaskFlow Android app, in the background: its own device token, nothing else
   router.use('/device', requireCrmEnabled, deviceRoutes);
+  // the WhatsApp Web extension (chat sync Part D): its own token, nothing else
+  router.use('/wa-extension', requireCrmEnabled, waExtensionRoutes);
 
   // everything below needs a signed-in caller
   router.use(authenticate, touchActivity);

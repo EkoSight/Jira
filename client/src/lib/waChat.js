@@ -163,4 +163,12 @@ export const waChat = {
   notALead: (linkId) => api.sales.post(`/my-whatsapp/links/${linkId}/not-a-lead`),
   undoNotALead: (linkId) => api.sales.post(`/my-whatsapp/links/${linkId}/undo`),
   removeMine: (body) => api.sales.post('/my-whatsapp/remove', body),
+
+  // the WhatsApp Web extension (Part D)
+  extensionCode: (numberId) => api.sales.post(`/my-whatsapp/numbers/${numberId}/extension-code`),
+  myExtensionSessions: () => api.sales.get('/my-whatsapp/extension-sessions'),
+  endMyExtensionSession: (id) => api.sales.post(`/my-whatsapp/extension-sessions/${id}/end`),
+  extensionZipUrl: () => api.sales.url('/my-whatsapp/extension.zip'),
+  extensionSessions: () => api.sales.get('/wa-chat/extension-sessions'),
+  endExtensionSession: (id) => api.sales.post(`/wa-chat/extension-sessions/${id}/end`),
 };
