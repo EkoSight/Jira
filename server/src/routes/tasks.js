@@ -248,7 +248,8 @@ router.get(
     );
     const owns = new Map(rows.map((r) => [r.id, r.owns]));
     const tasks = sortRows(await maskProjects(req.currentUser, await fullRows(rows.map((r) => r.id), c)), 'due_date', c)
-      .map((t) => ({ ...t, relation: owns.get(t.id) ? 'OWNER' : 'SUPPORTING' }));
+      // can_edit: whether "Done" (a move) is open to them, by the same rule the move uses
+      .map((t) => ({ ...t, relation: owns.get(t.id) ? 'OWNER' : 'SUPPORTING', can_edit: canEdit(req.currentUser, t) }));
     const counts = { OWNER: {}, SUPPORTING: {} };
     for (const t of tasks) counts[t.relation][t.group] = (counts[t.relation][t.group] || 0) + 1;
     res.json({ tasks, counts, groups: MY_GROUPS, calendar: clientCalendar(c) });

@@ -20,6 +20,36 @@ export const setUnauthorizedHandler = (fn) => {
   onUnauthorized = fn;
 };
 
+/**
+ * Whether a failed request means this device has no connection, as opposed to
+ * a server that is not answering (a gateway page, status 0 too): the words
+ * differ, "you're offline" against "the server is not answering".
+ */
+export const lostConnection = (err) => err?.status === 0 && err?.details?.code !== 'UNREADABLE_ANSWER';
+
+/**
+ * The answer's JSON. A body that is not JSON did not come from TaskFlow: a
+ * gateway's 502 or 504 page while the server restarts, a proxy's block page.
+ * It counts as no answer at all, status 0 like a lost connection, so offline
+ * queues keep their work and opening the app keeps the sign-in. The status
+ * the gateway gave is kept in details.http_status.
+ */
+export function readAnswer(text, response) {
+  if (!text && [502, 503, 504].includes(response?.status)) {
+    throw new ApiError('The server is not answering right now. Try again in a moment.', 0, { code: 'UNREADABLE_ANSWER', http_status: response.status });
+  }
+  if (!text) return {};
+  try {
+    return JSON.parse(text);
+  } catch {
+    const status = response?.status;
+    const message = [502, 503, 504].includes(status)
+      ? 'The server is not answering right now. Try again in a moment.'
+      : `The server sent an answer TaskFlow could not read (${status})`;
+    throw new ApiError(message, 0, { code: 'UNREADABLE_ANSWER', http_status: status });
+  }
+}
+
 async function request(method, path, body, options = {}) {
   const token = tokenStore.get();
   const headers = { ...(body ? { 'Content-Type': 'application/json' } : {}), ...options.headers };
@@ -39,7 +69,7 @@ async function request(method, path, body, options = {}) {
 
   const offline = response.headers.get('X-Taskflow-Offline') === 'true';
   const text = await response.text();
-  const data = text ? JSON.parse(text) : {};
+  const data = readAnswer(text, response);
 
   if (!response.ok) {
     if (response.status === 401) onUnauthorized();
@@ -61,14 +91,19 @@ async function upload(path, file, title) {
   if (title) form.append('title', title);
 
   const token = tokenStore.get();
-  const response = await fetch(`${BASE}${path}`, {
-    method: 'POST',
-    headers: token ? { Authorization: `Bearer ${token}` } : {},
-    body: form,
-  });
+  let response;
+  try {
+    response = await fetch(`${BASE}${path}`, {
+      method: 'POST',
+      headers: token ? { Authorization: `Bearer ${token}` } : {},
+      body: form,
+    });
+  } catch {
+    throw new ApiError('Cannot reach the server — check your connection', 0);
+  }
 
   const text = await response.text();
-  const data = text ? JSON.parse(text) : {};
+  const data = readAnswer(text, response);
   if (!response.ok) {
     if (response.status === 401) onUnauthorized();
     throw new ApiError(data.error || `Upload failed (${response.status})`, response.status);
@@ -190,7 +225,7 @@ export const api = {
   token: tokenStore,
 
   login: (email, password) => request('POST', '/auth/login', { email, password }),
-  me: () => request('GET', '/auth/me'),
+  me: (options) => request('GET', '/auth/me', undefined, options),
   changePassword: (currentPassword, newPassword) =>
     request('POST', '/auth/change-password', { currentPassword, newPassword }),
   authOptions: () => request('GET', '/auth/options'),

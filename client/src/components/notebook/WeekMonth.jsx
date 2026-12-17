@@ -13,6 +13,7 @@ import { Spinner } from '../ui.jsx';
 import { addMonths, longDay, monthGrid, monthLabel, shortDay } from '../../lib/notebook.js';
 import { announceTodosChanged, todoApi } from '../../lib/todos.js';
 import { PenTick } from './Line.jsx';
+import { lostConnection } from '../../api/client.js';
 
 /**
  * Drag a line to another day: a mouse drags at once; a finger after a long
@@ -147,7 +148,7 @@ export function WeekSpread({ day, onOpenDay }) {
       setMessage(`Moved “${item.title}” to ${shortDay(to)}`);
       announceTodosChanged();
       load();
-    } catch (e) { setMessage(e.status === 0 ? 'Not saved: you’re offline' : e.message); }
+    } catch (e) { setMessage(lostConnection(e) ? 'Not saved: you’re offline' : e.message); }
   }, [load]);
   const tick = async (item, done) => {
     setWeek((w) => ({ ...w, days: w.days.map((d) => ({ ...d, items: d.items.map((i) => (i.key === item.key ? { ...i, done } : i)) })) }));
@@ -157,7 +158,7 @@ export function WeekSpread({ day, onOpenDay }) {
     } catch (e) { setMessage(e.message); load(); }
   };
   const { start, startTouch, ghostEl } = useDragToDay(move);
-  if (error) return <p className="nb-status" role="alert">{error.status === 0 ? 'The week needs a connection. Today’s page works offline.' : error.message}</p>;
+  if (error) return <p className="nb-status" role="alert">{lostConnection(error) ? 'The week needs a connection. Today’s page works offline.' : error.message}</p>;
   if (!week) return <Spinner label="Opening the week" />;
   const left = week.days.slice(0, 3);
   const right = week.days.slice(3);

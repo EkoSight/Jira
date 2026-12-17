@@ -6,7 +6,7 @@
  * readers, and every open plan is told to refresh.
  */
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { api } from '../../api/client.js';
+import { api, lostConnection } from '../../api/client.js';
 import { useRefData, useToast } from '../../state/AppState.jsx';
 import CompleteTaskDialog from '../CompleteTaskDialog.jsx';
 import TaskDialog from '../TaskDialog.jsx';
@@ -37,7 +37,7 @@ export function useTodoActions({ reload, patchLocal, today }) {
 
   const say = useCallback((words) => { setMessage(''); requestAnimationFrame(() => setMessage(words)); }, []);
   const changed = useCallback(async () => { announceTodosChanged(); await reload?.(); }, [reload]);
-  const failed = useCallback((e) => toast.error(e.status === 0 ? 'Not saved: you’re offline' : e.message), [toast]);
+  const failed = useCallback((e) => toast.error(lostConnection(e) ? 'Not saved: you’re offline' : e.message), [toast]);
 
   const setDone = useCallback(async (item, done) => {
     if (item.source === 'TODO') return todoApi.change(item.id, { done });

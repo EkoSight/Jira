@@ -18,6 +18,7 @@ import AddTodo from './AddTodo.jsx';
 import TodoRow from './TodoRow.jsx';
 import { useTodoActions } from './useTodoActions.jsx';
 import { announceTodosChanged, dayLabel, groupByProject, leftWords, moveKey, todoApi } from '../../lib/todos.js';
+import { lostConnection } from '../../api/client.js';
 
 const GROUP_KEY = 'taskflow.todos.groupByProject';
 const readGroup = () => { try { return localStorage.getItem(GROUP_KEY) === '1'; } catch { return false; } };
@@ -53,7 +54,7 @@ export default function TodayPlan({ compact = false, showAdd = true, autoFocusAd
   if (error && !plan) {
     return (
       <div className="td-plan">
-        <p role="alert" className="small">{error.status === 0 ? 'You’re offline, and today’s plan has not been loaded on this device yet.' : error.message}</p>
+        <p role="alert" className="small">{lostConnection(error) ? 'You’re offline, and today’s plan has not been loaded on this device yet.' : error.message}</p>
         <button type="button" className="btn btn-sm" onClick={load}>Try again</button>
       </div>
     );

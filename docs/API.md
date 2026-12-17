@@ -30,7 +30,7 @@ duplicate.
 | Method | Route | Permission |
 |---|---|---|
 | GET | `/tasks` | view scope applies |
-| GET | `/tasks/mine` | signed in |
+| GET | `/tasks/mine` | signed in | Each card carries `relation` (OWNER / SUPPORTING) and `can_edit` (whether the caller may move it, so "Done" is offered only then) |
 | GET | `/tasks/:id` | view scope applies |
 | POST | `/tasks` | `task.create` |
 | PATCH | `/tasks/:id` | `task.edit.any` or `task.edit.own` |

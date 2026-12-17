@@ -85,7 +85,8 @@ function Section({ title, relation, tasks, counts, userId, onOpen, onDone, note,
                       )}
                       <TaskCard task={task} onOpen={() => onOpen(task.id)} onOpenParent={(parentId) => onOpen(parentId)} compact />
                     </div>
-                    {relation === 'OWNER' && (
+                    {/* only when they may move it: a viewer owns cards but cannot close them */}
+                    {relation === 'OWNER' && task.can_edit !== false && (
                       <button type="button" className="btn btn-sm" onClick={() => onDone(task)} title="Mark done" style={{ alignSelf: 'center' }}>
                         <Icon name="check" size={14} /> Done
                       </button>

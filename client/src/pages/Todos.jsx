@@ -11,7 +11,7 @@ import AddTodo from '../components/todos/AddTodo.jsx';
 import TodoRow from '../components/todos/TodoRow.jsx';
 import { LinkPicker, RoutineDialog } from '../components/todos/Pickers.jsx';
 import { useTodoActions } from '../components/todos/useTodoActions.jsx';
-import { api } from '../api/client.js';
+import { api, lostConnection } from '../api/client.js';
 import { WHAT_I_DID, announceTodosChanged, dayLabel, relativeDay, todoApi } from '../lib/todos.js';
 
 const VIEWS = [
@@ -39,7 +39,7 @@ function useView(loader) {
 }
 
 function ViewState({ error, data, children }) {
-  if (error) return <p role="alert" className="small">{error.status === 0 ? 'You’re offline. This view needs a connection.' : error.message}</p>;
+  if (error) return <p role="alert" className="small">{lostConnection(error) ? 'You’re offline. This view needs a connection.' : error.message}</p>;
   if (!data) return <Spinner label="Loading" />;
   return children;
 }

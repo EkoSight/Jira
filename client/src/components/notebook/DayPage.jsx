@@ -17,6 +17,7 @@ import Line, { MovedLine, PenTick as PenTickRef } from './Line.jsx';
 import { MonthIndex } from './WeekMonth.jsx';
 import { isUndoKey, longDay, shortDay } from '../../lib/notebook.js';
 import { announceTodosChanged, moveKey, splitLines, todoApi, typingIn } from '../../lib/todos.js';
+import { lostConnection } from '../../api/client.js';
 
 const REF_HINT = /\b[A-Z][A-Z0-9]{1,9}-\d{1,6}\b/;
 
@@ -268,7 +269,7 @@ export default function DayPage({ day = null, variant = 'full', onOpenDay, addRe
   if (error && !page) {
     return (
       <div className={`nb-page nb-${variant}`} role="region" aria-label="Notebook page">
-        <p className="nb-status" role="alert">{error.status === 0 ? 'You’re offline, and this page has not been kept on this device. Today’s page works offline once it has been opened here.' : error.message}</p>
+        <p className="nb-status" role="alert">{lostConnection(error) ? 'You’re offline, and this page has not been kept on this device. Today’s page works offline once it has been opened here.' : error.message}</p>
         <button type="button" className="nb-small-btn" onClick={reload}>Try again</button>
       </div>
     );
