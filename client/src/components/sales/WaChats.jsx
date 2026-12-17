@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { api } from '../../api/client.js';
+import { api, downloadFile } from '../../api/client.js';
 import { useAuth, useToast } from '../../state/AppState.jsx';
 import { Badge, ConfirmButton, EmptyState, Field, Icon, Modal, Spinner } from '../ui.jsx';
 import { ChatChips, ChatGroups, chatTime } from './WaChatThread.jsx';
@@ -493,6 +493,79 @@ function Attributed({ rows, onDone }) {
 }
 
 /**
+ * The WhatsApp Web extension (Part D): download it, pair it with a one-time
+ * code, and see or end this person's sign-ins.
+ */
+function ExtensionCard({ numbers, acknowledged }) {
+  const toast = useToast();
+  const [sessions, setSessions] = useState(null);
+  const [code, setCode] = useState(null);
+  const [busy, setBusy] = useState(false);
+  const load = useCallback(() => waChat.myExtensionSessions().then((r) => setSessions(r.sessions)).catch(() => setSessions([])), []);
+  useEffect(() => { load(); }, [load]);
+  const eligible = numbers.filter((n) => n.state === 'ON' && acknowledged && n.route === 'CHAT_FILE');
+  const makeCode = async (n) => {
+    setBusy(true);
+    try { setCode({ ...(await waChat.extensionCode(n.id)), number: n }); } catch (err) { toast.error(err); } finally { setBusy(false); }
+  };
+  const copy = () => navigator.clipboard?.writeText(code.code).then(() => toast.success('Code copied')).catch(() => {});
+  return (
+    <section className="card card-pad stack-sm" aria-labelledby="wa-ext-title">
+      <h3 id="wa-ext-title" style={{ margin: 0 }}>WhatsApp Web extension</h3>
+      <p className="small muted" style={{ margin: 0 }}>
+        Copies your chats with leads and customers while you have them open in WhatsApp Web on a computer, so you need not export them. It only reads
+        the chat on your screen: it never sends, clicks or scrolls, and chats with anyone who is not a lead stay in your browser. Messages you only see
+        on your phone, photos and voice notes without a caption, and chats with people who show no phone number are not copied.
+      </p>
+      <ol className="small stack-xs" style={{ margin: 0, paddingLeft: 18 }}>
+        <li>
+          <button type="button" className="btn btn-sm" onClick={() => downloadFile(waChat.extensionZipUrl(), 'taskflow-whatsapp-web.zip').catch(toast.error)}>
+            <Icon name="download" size={13} /> Download the extension
+          </button>{' '}
+          and unzip it.
+        </li>
+        <li>In Chrome, open <code>chrome://extensions</code>, switch on <strong>Developer mode</strong>, press <strong>Load unpacked</strong> and choose the unzipped folder.</li>
+        <li>Make a code below and type it into the extension (its icon in Chrome’s toolbar). The code works once, for 10 minutes.</li>
+      </ol>
+      {eligible.length === 0 ? <div className="small muted">Switch a number on above first. A number that already syncs automatically does not need the extension.</div> : (
+        <div className="row wrap" style={{ gap: 6 }}>
+          {eligible.map((n) => (
+            <button key={n.id} type="button" className="btn btn-sm btn-primary" disabled={busy} onClick={() => makeCode(n)}>
+              Connect WhatsApp Web extension{eligible.length > 1 ? ` for ${n.label || n.number}` : ''}
+            </button>
+          ))}
+        </div>
+      )}
+      {code && (
+        <div className="mkt-callout small stack-xs" role="status">
+          <div>Your code for {code.number.label || code.number.number}:</div>
+          <div className="row" style={{ gap: 8 }}>
+            <strong style={{ fontSize: '1.3em', letterSpacing: '0.08em', fontFamily: 'monospace' }}>{code.code}</strong>
+            <button type="button" className="btn btn-sm" onClick={copy}>Copy</button>
+          </div>
+          <div className="muted">It stops working at {new Date(code.expires_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}, after one use, or when you make a new one.</div>
+          <button type="button" className="btn btn-sm btn-ghost" onClick={() => { setCode(null); load(); }}>Done</button>
+        </div>
+      )}
+      {sessions?.length > 0 && (
+        <div className="stack-xs">
+          <strong className="small">Signed in</strong>
+          <ul className="plain-list stack-xs">
+            {sessions.map((x) => (
+              <li key={x.id} className="row-between wrap small" style={{ gap: 6 }}>
+                <span>{x.browser_label || 'A browser'} · number {x.number.label ? `${x.number.label} ` : ''}{x.number.last4} · last used {new Date(x.last_used_at).toLocaleString()}</span>
+                <ConfirmButton label="Sign out" confirmLabel="Sign this browser out?" onConfirm={() => waChat.endMyExtensionSession(x.id).then(() => { toast.success('Signed out'); load(); }).catch(toast.error)} />
+              </li>
+            ))}
+          </ul>
+          <div className="small muted">Pausing your number, or handing it over, signs every browser out at once.</div>
+        </div>
+      )}
+    </section>
+  );
+}
+
+/**
  * "My WhatsApp": the salesperson's own numbers, the staff policy they tick
  * before a number is switched on, pausing, their do-not-sync list, chats to
  * link and the chats attributed to them.
@@ -532,6 +605,7 @@ export function MyWhatsApp() {
             : <label className="row small" style={{ gap: 6 }}><input type="checkbox" checked={ticked} onChange={(e) => setTicked(e.target.checked)} /> I have read this policy, and agree to chats on my number being copied as it says. Then press Switch on.</label>}
         </section>
       )}
+      {data.extension_allowed && data.numbers.length > 0 && <ExtensionCard numbers={data.numbers} acknowledged={policy.acknowledged} />}
       <ChatsToLink links={data.chats_to_link || []} onDone={load} />
       <Attributed rows={data.attributed || []} onDone={load} />
       <DoNotSync entries={data.do_not_sync || []} onDone={load} />

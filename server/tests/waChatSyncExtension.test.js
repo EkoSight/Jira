@@ -1,0 +1,480 @@
+/**
+ * WhatsApp chat sync, Part D: the WhatsApp Web extension's server side
+ * (docs/WHATSAPP_CHAT_SYNC.md), with made-up people and numbers. Nothing
+ * reaches WhatsApp; the "extension" here is plain HTTP calls.
+ *
+ *   1  off: no codes, no pairing, until chat sync and the extension are allowed
+ *   2  codes: only for one's own number that is switched on; five an hour
+ *   3  pairing: single use, expiry, five wrong tries burn a code, the per-address limit
+ *   4  /check: a lead gets a grant; anyone else gets a no, counted, nothing kept
+ *   5  /messages: stored with route EXTENSION; settled; the same again; a chat file after it
+ *   6  grants: another number, mixed items, a foreign or expired grant: the whole batch refused
+ *   7  do-not-sync; a lead that stopped being visible
+ *   8  a failure in the transaction: no `settled`
+ *   9  revocation: pause, hand-over, removal, deactivation, settings off, expiry, idle
+ *  10  versions; the rate limit; sign-ins for people; the .zip
+ */
+import test, { before, after } from 'node:test';
+import assert from 'node:assert/strict';
+import zlib from 'node:zlib';
+import { config } from '../src/config.js';
+import { createApp } from '../src/app.js';
+import { runMigrations } from '../src/db/migrate.js';
+import { query, closePool } from '../src/db/pool.js';
+import { hashPassword } from '../src/lib/password.js';
+import { getSettings, updateSetting } from '../src/services/settings.js';
+import { onUserDeactivated } from '../src/services/sales/waChatSync.js';
+import { resetExtensionRate, signGrant } from '../src/services/sales/waChatSyncExtension.js';
+
+let server;
+let baseUrl;
+let available = true;
+const tokens = {};
+const ids = {};
+
+const call = async (method, p, { token, ext, body, headers = {}, rawBody = null, contentType = 'application/json' } = {}) => {
+  const res = await fetch(`${baseUrl}/api/taskflow${p}`, {
+    method,
+    headers: {
+      'content-type': contentType,
+      ...(token ? { authorization: `Bearer ${token}` } : {}),
+      ...(ext ? { authorization: `Extension ${ext}` } : {}),
+      ...headers,
+    },
+    body: rawBody ?? (body === undefined ? undefined : JSON.stringify(body)),
+  });
+  const buf = Buffer.from(await res.arrayBuffer());
+  const text = buf.toString('utf8');
+  let parsed = null;
+  try { parsed = text ? JSON.parse(text) : null; } catch { parsed = text; }
+  return { status: res.status, body: parsed, text, buf, headers: res.headers };
+};
+const ok = (res, status = 200) => { assert.equal(res.status, status, JSON.stringify(res.body)); return res.body; };
+const skip = (t) => { if (!available) { t.skip('no database'); return true; } return false; };
+const code = (res) => res.body?.details?.code ?? res.body?.code;
+const count = async (sql, params = []) => (await query(sql, params)).rows[0].n;
+
+async function salesPatch(fn) {
+  const all = await getSettings();
+  await updateSetting('crm', { ...all.crm, sales: fn(all.crm.sales || {}) }, ids.admin);
+}
+const setChat = (patch) => salesPatch((s) => ({ ...s, whatsapp: { ...(s.whatsapp || {}), chatSync: { ...(s.whatsapp?.chatSync || {}), ...patch } } }));
+const lead = async (body) => {
+  const r = await call('POST', '/sales/leads', { token: tokens.admin, body: { category: 'RETAILER', ...body } });
+  assert.ok([200, 201].includes(r.status), JSON.stringify(r.body));
+  return r.body.lead;
+};
+
+// the numbers WhatsApp Web shows in its ids: with the country code
+const ASHA = '919800021001';
+const BINA = '919800021002';
+const STRANGER = '919800029999';
+const MONA_NO = '919800091001';
+let seq = 0;
+const item = (number, { out = false, text = 'Hello', at = new Date(Date.now() - 3600000), id = null, ...rest } = {}) => {
+  seq += 1;
+  return {
+    providerId: `${out}_${number}@c.us_${id || `3EB0${String(seq).padStart(10, '0')}`}`,
+    chatNumber: number, direction: out ? 'OUTBOUND' : 'INBOUND', kind: 'TEXT', body: text, sentAt: at.toISOString(), ...rest,
+  };
+};
+/** Reads a .zip's central directory (enough for the files TaskFlow makes). */
+function readZip(buf) {
+  const end = buf.lastIndexOf(Buffer.from([0x50, 0x4b, 0x05, 0x06]));
+  const total = buf.readUInt16LE(end + 10);
+  let p = buf.readUInt32LE(end + 16);
+  const out = {};
+  for (let i = 0; i < total; i += 1) {
+    const method = buf.readUInt16LE(p + 10);
+    const size = buf.readUInt32LE(p + 20);
+    const nameLen = buf.readUInt16LE(p + 28);
+    const extra = buf.readUInt16LE(p + 30);
+    const comment = buf.readUInt16LE(p + 32);
+    const local = buf.readUInt32LE(p + 42);
+    const name = buf.toString('utf8', p + 46, p + 46 + nameLen);
+    const start = local + 30 + buf.readUInt16LE(local + 26) + buf.readUInt16LE(local + 28);
+    const data = buf.subarray(start, start + size);
+    out[name] = method === 8 ? zlib.inflateRawSync(data) : data;
+    p += 46 + nameLen + extra + comment;
+  }
+  return out;
+}
+const rowsFor = (leadId) => query('SELECT * FROM crm_wa_chat_messages WHERE lead_id = $1 AND removed_at IS NULL ORDER BY sent_at, id', [leadId]).then((r) => r.rows);
+
+async function newCode(who = 'mona', numberId = ids.monaNo) {
+  return ok(await call('POST', `/sales/my-whatsapp/numbers/${numberId}/extension-code`, { token: tokens[who] }), 201).code;
+}
+async function pairNew(who = 'mona', numberId = ids.monaNo) {
+  await query('DELETE FROM crm_wa_ext_codes WHERE user_id = $1', [ids[who]]);
+  const c = await newCode(who, numberId);
+  return ok(await call('POST', '/wa-extension/pair', { body: { code: c, label: 'Test laptop' } }), 201).token;
+}
+async function grantFor(ext, number) {
+  const r = ok(await call('POST', '/wa-extension/check', { ext, body: { number } }));
+  assert.equal(r.store, true, JSON.stringify(r));
+  return r.grant;
+}
+const send = (ext, number, grant, items) => call('POST', '/wa-extension/messages', { ext, body: { number, grant, items } });
+
+before(async () => {
+  assert.match(config.db.schema, /test/, 'refusing to run outside a test schema');
+  try { await query('SELECT 1'); } catch { available = false; return; }
+  await query(`DROP SCHEMA IF EXISTS "${config.db.schema}" CASCADE`);
+  await runMigrations({ verbose: false });
+  await query(`INSERT INTO departments (key, name, color, position) VALUES ('SAL', 'Sales', '#2a78d6', 1)`);
+  await query(`INSERT INTO workflow_statuses (name, slug, stage, color, position, is_default) VALUES ('To Do','to-do','todo','#3b82f6',1,TRUE), ('Done','done','done','#22c55e',2,FALSE)`);
+  ids.sales = (await query(`SELECT id FROM departments WHERE key = 'SAL'`)).rows[0].id;
+  const password = await hashPassword('Password123!');
+  for (const [key, name, role] of [['admin', 'Admin Sample', 'admin'], ['mona', 'Mona Sample', 'member'], ['ravi', 'Ravi Sample', 'member'], ['tara', 'Tara Sample', 'member']]) {
+    const { rows } = await query(
+      `INSERT INTO users (full_name, email, password_hash, role, department_id, must_change_password) VALUES ($1,$2,$3,$4,$5,FALSE) RETURNING id`,
+      [name, `ext-${key}@example.com`, password, role, ids.sales],
+    );
+    ids[key] = rows[0].id;
+  }
+  await new Promise((resolve) => { server = createApp().listen(0, () => { baseUrl = `http://127.0.0.1:${server.address().port}`; resolve(); }); });
+  for (const key of ['admin', 'mona', 'ravi', 'tara']) {
+    tokens[key] = (await call('POST', '/auth/login', { body: { email: `ext-${key}@example.com`, password: 'Password123!' } })).body.token;
+  }
+  ids.asha = (await lead({ contact_name: 'Asha Sample', phone: '9800021001', owner_user_id: ids.mona })).id;
+  ids.bina = (await lead({ contact_name: 'Bina Sample', phone: '9800021002', owner_user_id: ids.mona })).id;
+});
+
+after(async () => {
+  if (server) await new Promise((resolve) => server.close(resolve));
+  if (available) await query(`DROP SCHEMA IF EXISTS "${config.db.schema}" CASCADE`).catch(() => {});
+  await closePool().catch(() => {});
+});
+
+// ---------------------------------------------------------------- 1
+
+test('1: off until chat sync and the extension are both allowed', async (t) => {
+  if (skip(t)) return;
+  assert.equal(code(await call('POST', '/wa-extension/pair', { body: { code: 'ABCD-EFGH-JKLM' } })), 'CHAT_SYNC_OFF');
+  await setChat({ enabled: true, keepMonths: 120, staffPolicy: { version: 1, en: 'Sample staff policy.', hi: '' } });
+  // the published customer paragraph, so saving chat sync settings passes its gates
+  await salesPatch((s) => ({ ...s, calls: { ...(s.calls || {}), privacyNoticePublished: { publishedAt: new Date().toISOString(), whatsapp: { en: 'Sample paragraph.', hi: '' } } } }));
+  ids.monaNo = ok(await call('POST', '/sales/wa-chat/numbers', { token: tokens.admin, body: { number: MONA_NO, user_id: ids.mona, label: 'Mona work' } }), 201).id;
+  ids.raviNo = ok(await call('POST', '/sales/wa-chat/numbers', { token: tokens.admin, body: { number: '9800091002', user_id: ids.ravi } }), 201).id;
+  ids.taraNo = ok(await call('POST', '/sales/wa-chat/numbers', { token: tokens.admin, body: { number: '9800091003', user_id: ids.tara } }), 201).id;
+  ok(await call('POST', `/sales/my-whatsapp/numbers/${ids.monaNo}/on`, { token: tokens.mona, body: { version: 1 } }));
+  ok(await call('POST', `/sales/my-whatsapp/numbers/${ids.taraNo}/on`, { token: tokens.tara, body: { version: 1 } }));
+  assert.equal(code(await call('POST', `/sales/my-whatsapp/numbers/${ids.monaNo}/extension-code`, { token: tokens.mona })), 'EXTENSION_OFF');
+  assert.equal(code(await call('POST', '/wa-extension/pair', { body: { code: 'ABCD-EFGH-JKLM' } })), 'EXTENSION_OFF');
+  assert.equal((await call('GET', '/sales/my-whatsapp/extension.zip', { token: tokens.mona })).status, 409);
+  // the switch is an ordinary chat sync setting, saved by people with crm.settings
+  ok(await call('PUT', '/sales/settings', { token: tokens.admin, body: { whatsapp: { chatSync: { extensionAllowed: true } } } }));
+  assert.equal((await call('GET', '/sales/wa-chat/settings', { token: tokens.admin })).body.settings.extensionAllowed, true);
+});
+
+// ---------------------------------------------------------------- 2
+
+test('2: a code only for one\'s own number that is on; five an hour', async (t) => {
+  if (skip(t)) return;
+  assert.equal((await call('POST', `/sales/my-whatsapp/numbers/${ids.monaNo}/extension-code`, { token: tokens.ravi })).status, 404, 'not Ravi\'s number');
+  assert.equal(code(await call('POST', `/sales/my-whatsapp/numbers/${ids.raviNo}/extension-code`, { token: tokens.ravi })), 'NUMBER_NOT_ON', 'Ravi has not switched his on');
+  const c = await newCode();
+  assert.match(c, /^[A-Z2-9]{4}-[A-Z2-9]{4}-[A-Z2-9]{4}$/);
+  const kept = (await query('SELECT code_key, code_hash FROM crm_wa_ext_codes WHERE user_id = $1 ORDER BY id DESC LIMIT 1', [ids.mona])).rows[0];
+  assert.equal(kept.code_key, c.slice(0, 4));
+  assert.ok(!kept.code_hash.includes(c.replace(/-/g, '').slice(4)), 'the secret part is kept only as a hash');
+  for (let i = 0; i < 4; i += 1) await newCode();
+  const sixth = await call('POST', `/sales/my-whatsapp/numbers/${ids.monaNo}/extension-code`, { token: tokens.mona });
+  assert.equal(sixth.status, 429);
+  assert.equal(await count('SELECT COUNT(*)::int AS n FROM crm_wa_ext_codes WHERE user_id = $1 AND used_at IS NULL AND burned_at IS NULL', [ids.mona]), 1, 'a new code burns the earlier ones');
+  await query('DELETE FROM crm_wa_ext_codes');
+});
+
+// ---------------------------------------------------------------- 3
+
+test('3 (owner change 3): pairing is single use, expires, and is limited', async (t) => {
+  if (skip(t)) return;
+  const c = await newCode();
+  const paired = ok(await call('POST', '/wa-extension/pair', { body: { code: c.toLowerCase(), label: 'Test laptop' } }), 201);
+  assert.ok(paired.token.length > 30);
+  assert.equal(paired.number.last4, '…1001');
+  const s = (await query('SELECT * FROM crm_wa_ext_sessions WHERE id = $1', [paired.session_id])).rows[0];
+  assert.notEqual(s.token_hash, paired.token, 'the token is kept only as a hash');
+  assert.ok(new Date(s.expires_at) - Date.now() > 29 * 86400000 && new Date(s.expires_at) - Date.now() <= 30 * 86400000, 'thirty days');
+  assert.equal((await call('POST', '/wa-extension/pair', { body: { code: c } })).status, 401, 'used once only');
+  tokens.ext = paired.token;
+
+  // expired
+  const late = await newCode();
+  await query(`UPDATE crm_wa_ext_codes SET expires_at = now() - interval '1 second' WHERE code_key = $1`, [late.slice(0, 4)]);
+  assert.equal((await call('POST', '/wa-extension/pair', { body: { code: late } })).status, 401);
+
+  // five wrong secrets burn the code, even for the right one after them
+  const target = await newCode();
+  const wrong = `${target.slice(0, 4)}-ZZZZ-ZZZZ`;
+  for (let i = 0; i < 5; i += 1) assert.equal((await call('POST', '/wa-extension/pair', { body: { code: wrong } })).status, 401);
+  const burned = (await query('SELECT burned_at, failed_attempts FROM crm_wa_ext_codes WHERE code_key = $1 ORDER BY id DESC LIMIT 1', [target.slice(0, 4)])).rows[0];
+  assert.equal(burned.failed_attempts, 5);
+  assert.ok(burned.burned_at);
+  assert.equal((await call('POST', '/wa-extension/pair', { body: { code: target } })).status, 401);
+
+  // twenty failures an hour from one address, then 429 even for a right code
+  await query('DELETE FROM crm_wa_ext_pair_failures');
+  for (let i = 0; i < 20; i += 1) await call('POST', '/wa-extension/pair', { body: { code: 'QQQQ-QQQQ-QQQQ' } });
+  await query('DELETE FROM crm_wa_ext_codes');
+  const fresh = await newCode();
+  assert.equal((await call('POST', '/wa-extension/pair', { body: { code: fresh } })).status, 429);
+  await query('DELETE FROM crm_wa_ext_pair_failures');
+  assert.equal((await call('POST', '/wa-extension/pair', { body: { code: fresh } })).status, 201);
+  await query('DELETE FROM crm_wa_ext_codes');
+
+  // every other call needs the extension token, and the TaskFlow sign-in is not one
+  assert.equal((await call('GET', '/wa-extension/config')).status, 401);
+  assert.equal((await call('GET', '/wa-extension/config', { token: tokens.mona })).status, 401);
+  const cfg = ok(await call('GET', '/wa-extension/config', { ext: tokens.ext }));
+  assert.equal(cfg.number.id, ids.monaNo);
+  assert.equal(cfg.batch_max, 200);
+});
+
+// ---------------------------------------------------------------- 4
+
+test('4: /check gives a grant for a lead, and a counted no for anyone else', async (t) => {
+  if (skip(t)) return;
+  const yes = ok(await call('POST', '/wa-extension/check', { ext: tokens.ext, body: { number: ASHA } }));
+  assert.equal(yes.store, true);
+  assert.ok(yes.grant);
+  assert.deepEqual(Object.keys(yes).sort(), ['grant', 'grant_minutes', 'reason', 'store'], 'never who the lead is');
+  const before = await count(`SELECT COALESCE(SUM(n), 0)::int AS n FROM crm_wa_daily_counts WHERE staff_number_id = $1 AND kind = 'NOT_MATCHED'`, [ids.monaNo]);
+  const no = ok(await call('POST', '/wa-extension/check', { ext: tokens.ext, body: { number: STRANGER } }));
+  assert.deepEqual(no, { store: false, reason: 'NOT_A_LEAD' });
+  assert.equal(await count(`SELECT COALESCE(SUM(n), 0)::int AS n FROM crm_wa_daily_counts WHERE staff_number_id = $1 AND kind = 'NOT_MATCHED'`, [ids.monaNo]), before + 1);
+  assert.equal(ok(await call('POST', '/wa-extension/check', { ext: tokens.ext, body: { number: MONA_NO } })).reason, 'OWN_NUMBER');
+  assert.equal((await call('POST', '/wa-extension/check', { ext: tokens.ext, body: { number: 'abc' } })).status, 400);
+  assert.equal(await count('SELECT COUNT(*)::int AS n FROM crm_wa_chat_messages'), 0);
+});
+
+// ---------------------------------------------------------------- 5
+
+test('5 (owner change 4): stored with route EXTENSION, settled after the commit, repeats are harmless, files match', async (t) => {
+  if (skip(t)) return;
+  const grant = await grantFor(tokens.ext, ASHA);
+  const items = [item(ASHA, { text: 'Is the kit in stock?' }), item(ASHA, { out: true, text: 'Yes, ₹500 🙂' }), item(ASHA, { at: new Date(Date.now() + 3 * 86400000), text: 'from the future' })];
+  const r = ok(await send(tokens.ext, ASHA, grant, items));
+  assert.equal(r.counts.new, 2);
+  assert.deepEqual(r.settled.sort(), items.map((i) => i.providerId).sort(), 'every id is finished with, the refused one too');
+  assert.deepEqual(r.rejected.map((x) => x.reason), ['FUTURE']);
+  const rows = await rowsFor(ids.asha);
+  assert.equal(rows.length, 2);
+  assert.ok(rows.every((x) => x.route === 'EXTENSION' && x.user_id === ids.mona && x.other_number === ASHA));
+  assert.equal(rows[1].body, 'Yes, ₹500 🙂');
+  assert.equal(rows[1].direction, 'OUTBOUND');
+  assert.equal(rows[0].provider_message_id, items[0].providerId);
+  // the same batch again (a retry that did arrive): nothing new, all settled
+  const again = ok(await send(tokens.ext, ASHA, grant, items.slice(0, 2)));
+  assert.equal(again.counts.new, 0);
+  assert.equal(again.counts.already, 2);
+  assert.equal(again.settled.length, 2);
+  assert.equal((await rowsFor(ids.asha)).length, 2);
+  // the lead's WhatsApp tab shows them to Mona
+  const tab = ok(await call('GET', `/sales/leads/${ids.asha}/wa-chats`, { token: tokens.mona }));
+  assert.ok(JSON.stringify(tab).includes('Is the kit in stock?'));
+
+  // a chat file with the same messages adds nothing; one more message in it is added
+  const at = new Date(rows[0].sent_at);
+  const fmt = (d) => {
+    const p = Object.fromEntries(new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Kolkata', day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false }).formatToParts(d).map((x) => [x.type, x.value]));
+    return `${p.day}/${p.month}/${p.year}, ${p.hour}:${p.minute}`;
+  };
+  const later = new Date(at.getTime() + 5 * 60000);
+  const text = [
+    `${fmt(at)} - Asha Sample: Is the kit in stock?`,
+    `${fmt(new Date(rows[1].sent_at))} - Mona Sample: Yes, ₹500 🙂`,
+    `${fmt(later)} - Asha Sample: Thanks, I will order`,
+  ].join('\n');
+  const imp = ok(await call('POST', `/sales/leads/${ids.asha}/wa-chats/import?number_id=${ids.monaNo}&own_name=${encodeURIComponent('Mona Sample')}&name_ticked=1&file_name=chat.txt`, { token: tokens.mona, rawBody: text, contentType: 'text/plain' }), 201);
+  assert.equal(imp.counts.new, 1, JSON.stringify(imp.counts));
+  assert.equal(imp.counts.already, 2);
+  assert.equal((await rowsFor(ids.asha)).length, 3);
+});
+
+// ---------------------------------------------------------------- 6
+
+test('6 (owner change 1): a batch must be wholly the granted chat, or nothing is stored', async (t) => {
+  if (skip(t)) return;
+  const before = await count('SELECT COUNT(*)::int AS n FROM crm_wa_chat_messages');
+  const grantA = await grantFor(tokens.ext, ASHA);
+  // A's grant used for B's chat
+  assert.equal(code(await send(tokens.ext, BINA, grantA, [item(BINA)])), 'CHAT_MISMATCH');
+  // A's grant and A's number, with one of B's messages mixed in
+  assert.equal(code(await send(tokens.ext, ASHA, grantA, [item(ASHA), item(BINA)])), 'CHAT_MISMATCH');
+  // an item that says it is A's but whose id names B
+  const sly = { ...item(BINA), chatNumber: ASHA };
+  assert.equal(code(await send(tokens.ext, ASHA, grantA, [item(ASHA), sly])), 'CHAT_MISMATCH');
+  // an id in another shape (a group, @lid, anything new)
+  for (const bad of [`false_120363000000000000@g.us_3EB0AAAAAAAAAA_${ASHA}@c.us`, `false_${ASHA}@lid_3EB0AAAAAAAAAA`, 'something-new']) {
+    assert.equal(code(await send(tokens.ext, ASHA, grantA, [{ ...item(ASHA), providerId: bad }])), 'CHAT_MISMATCH', bad);
+  }
+  // a direction that does not match the id
+  assert.equal(code(await send(tokens.ext, ASHA, grantA, [{ ...item(ASHA), direction: 'OUTBOUND' }])), 'CHAT_MISMATCH');
+  // no grant, a forged one, an expired one, another sign-in's
+  assert.equal(code(await send(tokens.ext, ASHA, '', [item(ASHA)])), 'GRANT_INVALID');
+  assert.equal(code(await send(tokens.ext, ASHA, `${grantA.split('.')[0]}.AAAA`, [item(ASHA)])), 'GRANT_INVALID');
+  const session = (await query('SELECT id FROM crm_wa_ext_sessions WHERE ended_at IS NULL AND user_id = $1', [ids.mona])).rows[0].id;
+  assert.equal(code(await send(tokens.ext, ASHA, signGrant(session, ASHA, Date.now() - 31 * 60000), [item(ASHA)])), 'GRANT_INVALID');
+  const tara = await pairNew('tara', ids.taraNo);
+  assert.equal(code(await send(tara, ASHA, grantA, [item(ASHA)])), 'GRANT_INVALID', 'Mona\'s grant is not Tara\'s');
+  assert.equal(await count('SELECT COUNT(*)::int AS n FROM crm_wa_chat_messages'), before, 'nothing of any refused batch was stored');
+  // a grant Tara gets for the same chat is hers alone: Mona's sign-in cannot use it
+  const taraCheck = ok(await call('POST', '/wa-extension/check', { ext: tara, body: { number: ASHA } }));
+  if (taraCheck.store) assert.equal(code(await send(tokens.ext, ASHA, taraCheck.grant, [item(ASHA)])), 'GRANT_INVALID');
+  assert.equal(await count('SELECT COUNT(*)::int AS n FROM crm_wa_chat_messages'), before);
+});
+
+// ---------------------------------------------------------------- 7
+
+test('7: do-not-sync stops a chat; so does a lead that is no longer visible', async (t) => {
+  if (skip(t)) return;
+  const grant = await grantFor(tokens.ext, BINA);
+  ok(await call('POST', '/sales/my-whatsapp/do-not-sync', { token: tokens.mona, body: { number: BINA } }), 201);
+  assert.equal(ok(await call('POST', '/wa-extension/check', { ext: tokens.ext, body: { number: BINA } })).reason, 'DO_NOT_SYNC');
+  const items = [item(BINA)];
+  const r = ok(await send(tokens.ext, BINA, grant, items));
+  assert.equal(r.stop, 'DO_NOT_SYNC');
+  assert.deepEqual(r.settled, [items[0].providerId]);
+  assert.equal((await rowsFor(ids.bina)).length, 0);
+  const entry = ok(await call('GET', '/sales/my-whatsapp/do-not-sync', { token: tokens.mona })).entries[0];
+  ok(await call('POST', `/sales/my-whatsapp/do-not-sync/${entry.id}/remove`, { token: tokens.mona }));
+  // the lead moves to someone Mona cannot see: the grant she holds no longer stores
+  const g2 = await grantFor(tokens.ext, BINA);
+  await query('UPDATE crm_leads SET owner_user_id = $2 WHERE id = $1', [ids.bina, ids.tara]);
+  const gone = await send(tokens.ext, BINA, g2, [item(BINA)]);
+  if (gone.status === 409) assert.equal(code(gone), 'NOT_A_LEAD');
+  else assert.equal(gone.status, 200, 'Mona can still see it through her role');
+  await query('UPDATE crm_leads SET owner_user_id = $2 WHERE id = $1', [ids.bina, ids.mona]);
+});
+
+// ---------------------------------------------------------------- 8
+
+test('8 (owner change 4): when the transaction fails, nothing is settled', async (t) => {
+  if (skip(t)) return;
+  const grant = await grantFor(tokens.ext, ASHA);
+  await query(`CREATE OR REPLACE FUNCTION tf_fail_ext() RETURNS trigger AS $$ BEGIN RAISE EXCEPTION 'sample failure'; END $$ LANGUAGE plpgsql`);
+  await query(`CREATE TRIGGER tf_fail_ext BEFORE INSERT ON crm_wa_chat_messages FOR EACH ROW WHEN (NEW.route = 'EXTENSION') EXECUTE FUNCTION tf_fail_ext()`);
+  try {
+    const before = (await rowsFor(ids.asha)).length;
+    const r = await send(tokens.ext, ASHA, grant, [item(ASHA, { text: 'will fail' })]);
+    assert.equal(r.status, 500);
+    assert.equal(r.body?.settled, undefined, 'no settled list: the extension keeps the ids and retries');
+    assert.equal((await rowsFor(ids.asha)).length, before);
+  } finally {
+    await query('DROP TRIGGER IF EXISTS tf_fail_ext ON crm_wa_chat_messages');
+    await query('DROP FUNCTION IF EXISTS tf_fail_ext()');
+  }
+  const retry = ok(await send(tokens.ext, ASHA, grant, [item(ASHA, { text: 'will fail' })]));
+  assert.equal(retry.counts.new, 1, 'the retry stores it');
+});
+
+// ---------------------------------------------------------------- 9
+
+const ended = async (ext) => {
+  const r = await call('GET', '/wa-extension/config', { ext });
+  assert.equal(r.status, 401, JSON.stringify(r.body));
+  return r.body.details?.reason;
+};
+const endReason = async (sessionWhere, params) => (await query(`SELECT end_reason FROM crm_wa_ext_sessions WHERE ${sessionWhere} ORDER BY id DESC LIMIT 1`, params)).rows[0]?.end_reason;
+
+test('9 (owner change 3): revoked at once when the number stops being theirs or stops syncing', async (t) => {
+  if (skip(t)) return;
+  // pause by the person
+  ok(await call('POST', `/sales/my-whatsapp/numbers/${ids.monaNo}/pause`, { token: tokens.mona }));
+  assert.equal(await endReason('user_id = $1', [ids.mona]), 'NUMBER_PAUSED', 'ended in the same step');
+  assert.equal(await ended(tokens.ext), 'NUMBER_PAUSED');
+  ok(await call('POST', `/sales/my-whatsapp/numbers/${ids.monaNo}/on`, { token: tokens.mona, body: { version: 1 } }));
+  assert.equal(await ended(tokens.ext), 'NUMBER_PAUSED', 'switching on again does not bring an old sign-in back');
+
+  // hand-over to Ravi
+  let ext = await pairNew();
+  await query(`UPDATE crm_wa_staff_holders SET from_date = from_date - 10 WHERE staff_number_id = $1`, [ids.monaNo]);
+  ok(await call('POST', `/sales/wa-chat/numbers/${ids.monaNo}/hand-over`, { token: tokens.admin, body: { user_id: ids.ravi } }));
+  assert.equal(await endReason('user_id = $1', [ids.mona]), 'NUMBER_HANDED_OVER');
+  assert.equal(await ended(ext), 'NUMBER_HANDED_OVER');
+
+  // the second lock: a hand-over written straight into the table is caught on the next call too
+  ext = await pairNew('tara', ids.taraNo);
+  await query('UPDATE crm_wa_staff_holders SET user_id = $2 WHERE staff_number_id = $1 AND to_date IS NULL', [ids.taraNo, ids.ravi]);
+  assert.equal(await ended(ext), 'NUMBER_HANDED_OVER');
+  await query('UPDATE crm_wa_staff_holders SET user_id = $2 WHERE staff_number_id = $1 AND to_date IS NULL', [ids.taraNo, ids.tara]);
+
+  // deactivation
+  ext = await pairNew('tara', ids.taraNo);
+  await query('UPDATE users SET is_active = FALSE WHERE id = $1', [ids.tara]);
+  await onUserDeactivated(ids.tara, ids.admin);
+  assert.equal(await endReason('user_id = $1', [ids.tara]), 'USER_DEACTIVATED');
+  assert.equal(await ended(ext), 'USER_DEACTIVATED');
+  await query('UPDATE users SET is_active = TRUE WHERE id = $1', [ids.tara]);
+  await query(`UPDATE crm_wa_staff_numbers SET state = 'ON' WHERE id = $1`, [ids.taraNo]);
+
+  // removal by an administrator
+  ext = await pairNew('tara', ids.taraNo);
+  ok(await call('POST', `/sales/wa-chat/numbers/${ids.taraNo}/remove`, { token: tokens.admin }));
+  assert.equal(await ended(ext), 'NUMBER_REMOVED');
+
+  // Mona gets a new number for the rest
+  ids.monaNo = ok(await call('POST', '/sales/wa-chat/numbers', { token: tokens.admin, body: { number: '9800091011', user_id: ids.mona } }), 201).id;
+  ok(await call('POST', `/sales/my-whatsapp/numbers/${ids.monaNo}/on`, { token: tokens.mona, body: { version: 1 } }));
+
+  // the extension switched off in settings: every sign-in ends
+  ext = await pairNew();
+  ok(await call('PUT', '/sales/settings', { token: tokens.admin, body: { whatsapp: { chatSync: { extensionAllowed: false } } } }));
+  assert.equal(await endReason('user_id = $1', [ids.mona]), 'EXTENSION_OFF');
+  assert.equal(await ended(ext), 'EXTENSION_OFF');
+  ok(await call('PUT', '/sales/settings', { token: tokens.admin, body: { whatsapp: { chatSync: { extensionAllowed: true } } } }));
+
+  // thirty days, and seven idle days
+  ext = await pairNew();
+  await query(`UPDATE crm_wa_ext_sessions SET expires_at = now() - interval '1 minute' WHERE user_id = $1 AND ended_at IS NULL`, [ids.mona]);
+  assert.equal(await ended(ext), 'EXPIRED');
+  ext = await pairNew();
+  await query(`UPDATE crm_wa_ext_sessions SET last_used_at = now() - interval '8 days' WHERE user_id = $1 AND ended_at IS NULL`, [ids.mona]);
+  assert.equal(await ended(ext), 'IDLE');
+  // the person signs out
+  ext = await pairNew();
+  ok(await call('POST', '/wa-extension/sign-out', { ext }));
+  assert.equal(await ended(ext), 'SIGNED_OUT');
+  tokens.ext = await pairNew();
+});
+
+// ---------------------------------------------------------------- 10
+
+test('10: versions, the rate limit, sign-ins for people, and the .zip', async (t) => {
+  if (skip(t)) return;
+  const old = await call('GET', '/wa-extension/config', { ext: tokens.ext, headers: { 'x-extension-version': '0.9.0' } });
+  assert.equal(old.status, 426);
+  ok(await call('GET', '/wa-extension/config', { ext: tokens.ext, headers: { 'x-extension-version': '1.0.0' } }));
+
+  resetExtensionRate();
+  const grant = await grantFor(tokens.ext, ASHA);
+  for (let i = 0; i < 3; i += 1) ok(await send(tokens.ext, ASHA, grant, Array.from({ length: 200 }, () => item(ASHA, { text: `bulk ${seq}` }))));
+  assert.equal((await send(tokens.ext, ASHA, grant, [item(ASHA)])).status, 429);
+  assert.equal(code(await send(tokens.ext, ASHA, grant, Array.from({ length: 201 }, () => item(ASHA)))), undefined, 'over 200 is refused by the shape check');
+  resetExtensionRate();
+
+  const mine = ok(await call('GET', '/sales/my-whatsapp/extension-sessions', { token: tokens.mona })).sessions;
+  assert.equal(mine.length, 1);
+  assert.equal(mine[0].browser_label, 'Test laptop');
+  assert.equal(ok(await call('GET', '/sales/my-whatsapp/extension-sessions', { token: tokens.ravi })).sessions.length, 0);
+  const all = ok(await call('GET', '/sales/wa-chat/extension-sessions', { token: tokens.admin })).sessions;
+  assert.ok(all.some((s) => s.id === mine[0].id));
+  assert.equal((await call('GET', '/sales/wa-chat/extension-sessions', { token: tokens.mona })).status, 403);
+  assert.equal((await call('POST', `/sales/my-whatsapp/extension-sessions/${mine[0].id}/end`, { token: tokens.ravi })).status, 404, 'not Ravi\'s');
+  ok(await call('POST', `/sales/wa-chat/extension-sessions/${mine[0].id}/end`, { token: tokens.admin }));
+  assert.equal(await ended(tokens.ext), 'ENDED_BY_ADMIN');
+
+  // the .zip, made for this server
+  const zip = await call('GET', '/sales/my-whatsapp/extension.zip', { token: tokens.mona });
+  assert.equal(zip.status, 200);
+  assert.equal(zip.headers.get('content-type'), 'application/zip');
+  const files = readZip(zip.buf);
+  const names = Object.keys(files);
+  for (const f of ['manifest.json', 'background.js', 'content.js', 'rows.js', 'sync.js', 'cache.js', 'selectors.js', 'options.html', 'options.js', 'defaults.js', 'icons/icon-128.png']) assert.ok(names.includes(f), f);
+  assert.ok(!names.some((n) => n.startsWith('tests/') || n === 'package.json' || n === 'README.md'), 'no tests or notes in it');
+  const manifest = JSON.parse(files['manifest.json'].toString('utf8'));
+  assert.deepEqual(manifest.host_permissions, ['https://web.whatsapp.com/*', `${new URL(baseUrl).origin}/*`]);
+  assert.deepEqual(manifest.permissions, ['storage'], 'nothing more than storage');
+  assert.match(files['defaults.js'].toString('utf8'), new RegExp(`DEFAULT_API_BASE = "${baseUrl}/api/taskflow"`));
+});

@@ -1564,6 +1564,10 @@ contacts take `whatsapp`.
 | POST | `/sales/my-whatsapp/do-not-sync/:id/remove` | |
 | POST | `/sales/my-whatsapp/links/:id/not-a-lead`, `/undo` | A chat with no number: its name and time go at once; undo offers it again |
 | POST | `/sales/my-whatsapp/remove` | `{ lead_id? , contact_id?, message_ids? }`: chats attributed to the caller |
+| POST | `/sales/my-whatsapp/numbers/:id/extension-code` | `crm.activity.log`: a one-time code (`KEY-XXXX-XXXX`, 10 minutes) to pair the WhatsApp Web extension with one of the caller's switched-on numbers. 201; 429 after five an hour |
+| GET | `/sales/my-whatsapp/extension-sessions` | The caller's open extension sign-ins |
+| POST | `/sales/my-whatsapp/extension-sessions/:id/end` | Signs that browser out |
+| GET | `/sales/my-whatsapp/extension.zip` | `crm.activity.log`: the extension, built for this server's address (409 while the extension is not allowed) |
 
 **Settings and numbers** (`/sales`, behind the CRM's check-in guard):
 
@@ -1583,6 +1587,20 @@ contacts take `whatsapp`.
 | POST | `/sales/wa-chat/do-not-sync/:id/remove` | `crm.settings` |
 | GET | `/sales/wa-chat/report?from=&to=&waiting_hours=` | Per person and number: leads, sent, received, waiting; only the people the caller may see in the agents report |
 | GET | `/sales/wa-chat/number-picker?q=` | Staff numbers for the lead list's filter |
+| GET | `/sales/wa-chat/extension-sessions` | `crm.settings`: every open WhatsApp Web extension sign-in |
+| POST | `/sales/wa-chat/extension-sessions/:id/end` | `crm.settings`: signs it out at once |
+
+**The WhatsApp Web extension** (`/wa-extension`, before the sign-in; `Authorization: Extension <token>`, `X-Extension-Version`; nothing else in TaskFlow takes this token):
+
+| Method | Route | Notes |
+|---|---|---|
+| POST | `/wa-extension/pair` | `{ code, label? }` → 201 `{ token, expires_at, number, user }`. 401 for a wrong, used or expired code (five wrong tries end a code); 429 after 20 failures an hour from one address |
+| GET | `/wa-extension/config` | `{ min_version, latest_version, batch_max, grant_minutes, number, user, expires_at }` |
+| POST | `/wa-extension/check` | `{ number }` → `{ store: false, reason: NOT_A_LEAD / DO_NOT_SYNC / OWN_NUMBER }` or `{ store: true, reason: LEAD, grant, grant_minutes }`. Never says who the lead is |
+| POST | `/wa-extension/messages` | `{ number, grant, items[≤200]: { providerId (the message's data-id), chatNumber, direction?, kind?, body?, fileName?, sentAt, live?, deleted?, edited? } }` → `{ counts, settled, rejected, stop? }` after the commit. 409 `CHAT_MISMATCH` (nothing stored) unless the grant, `number`, and every item's `chatNumber` and id name the same chat; 409 `GRANT_INVALID`; 429 over 600 a minute |
+| POST | `/wa-extension/sign-out` | |
+
+Every call answers 401 (`details.reason`) once the sign-in has ended: expired (30 days), idle (7 days), the number paused, handed over or removed, the person deactivated, or chat sync or the extension switched off. 426 for an extension older than `WA_EXTENSION_MIN_VERSION`.
 
 **On the lead and the organization:**
 

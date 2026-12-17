@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>TaskFlow for WhatsApp Web</title>
+  <link rel="stylesheet" href="options.css">
+</head>
+<body>
+  <main>
+    <h1>TaskFlow for WhatsApp Web</h1>
+    <p class="muted">Copies your one-to-one chats with TaskFlow leads and customers onto the lead, while the chat is open in WhatsApp Web. It never sends, clicks or scrolls, and chats with anyone else never leave this browser.</p>
+
+    <section id="signed-in" hidden>
+      <h2>Signed in</h2>
+      <p id="who"></p>
+      <p class="muted" id="expires"></p>
+      <p><label><input type="checkbox" id="paused"> Paused (nothing is copied)</label></p>
+      <button type="button" id="sign-out">Sign out</button>
+    </section>
+
+    <section id="pair" hidden>
+      <h2>Pair with TaskFlow</h2>
+      <ol class="muted">
+        <li>In TaskFlow, open Sales CRM → My WhatsApp and press <strong>Connect WhatsApp Web extension</strong> on your number.</li>
+        <li>Type the code it shows here. It works once, for 10 minutes.</li>
+      </ol>
+      <form id="pair-form">
+        <label for="api">TaskFlow address</label>
+        <input id="api" type="url" required placeholder="https://taskflow.example.com/api/taskflow" autocomplete="off">
+        <label for="code">Code</label>
+        <input id="code" required placeholder="ABCD-EFGH-JKLM" autocomplete="one-time-code" spellcheck="false" maxlength="20">
+        <label for="label">This computer (optional)</label>
+        <input id="label" maxlength="80" placeholder="Office laptop">
+        <button type="submit">Pair</button>
+      </form>
+    </section>
+
+    <p id="message" role="status" aria-live="polite"></p>
+  </main>
+  <script type="module" src="options.js"></script>
+</body>
+</html>

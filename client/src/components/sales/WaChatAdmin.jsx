@@ -26,6 +26,7 @@ function ChatSyncSettings({ meta, onSaved, goTo, data, reload }) {
   const s = data.settings;
   const [f, setF] = useState(() => ({
     enabled: s.enabled, keepMonths: s.keepMonths ?? '', allowPersonal: s.allowPersonal, waitingHours: s.waitingHours ?? 24,
+    extensionAllowed: s.extensionAllowed === true,
     en: s.staffPolicy.en, hi: s.staffPolicy.hi,
   }));
   const [busy, setBusy] = useState(false);
@@ -46,7 +47,7 @@ function ChatSyncSettings({ meta, onSaved, goTo, data, reload }) {
         whatsapp: {
           chatSync: {
             enabled: f.enabled === true, keepMonths: f.keepMonths === '' ? null : keep, allowPersonal: f.allowPersonal === true,
-            waitingHours: Number(f.waitingHours), staffPolicy: { en: f.en, hi: f.hi },
+            waitingHours: Number(f.waitingHours), staffPolicy: { en: f.en, hi: f.hi }, extensionAllowed: f.extensionAllowed === true,
           },
         },
       });
@@ -122,6 +123,25 @@ function ChatSyncSettings({ meta, onSaved, goTo, data, reload }) {
           <span className="field-hint" style={{ display: 'block' }}>A salesperson’s own number, used for work. Others see it only as its last four digits; it is never handed over or connected automatically.</span>
         </span>
       </label>
+
+      <label className="row small" style={{ gap: 6, alignItems: 'flex-start' }}>
+        <input type="checkbox" checked={f.extensionAllowed} onChange={(e) => set('extensionAllowed', e.target.checked)} />
+        <span>
+          Allow the WhatsApp Web extension
+          <span className="field-hint" style={{ display: 'block' }}>
+            A Chrome extension that copies a chat while the salesperson has it open in WhatsApp Web on a computer. It only reads what is on the
+            screen: it never sends, clicks or scrolls, and a chat leaves the browser only after TaskFlow confirms it is with a lead or customer.
+            Each salesperson pairs it with a one-time code from My WhatsApp.
+          </span>
+        </span>
+      </label>
+      {f.extensionAllowed && (
+        <div className="mkt-callout is-warning small">
+          WhatsApp’s terms do not allow automated collection from WhatsApp Web. The extension is built to keep the risk low (read-only, one open chat at a
+          time, nothing from people who are not leads), but WhatsApp could still restrict a number that uses it. Use it on company numbers, and try it on
+          one first. Switching this off signs every extension out at once.
+        </div>
+      )}
 
       <div className="stack-xs">
         <strong className="small">The WhatsApp paragraph for customers</strong>
@@ -495,6 +515,44 @@ function CompanyDoNotSync() {
   );
 }
 
+// ---------------------------------------------------------------- WhatsApp Web extension sign-ins
+
+function ExtensionSessions() {
+  const toast = useToast();
+  const [sessions, setSessions] = useState(null);
+  const load = useCallback(() => waChat.extensionSessions().then((r) => setSessions(r.sessions)).catch((err) => setSessions({ error: err.message })), []);
+  useEffect(() => { load(); }, [load]);
+  return (
+    <section className="card card-pad stack" aria-labelledby="wa-ext-title">
+      <h3 id="wa-ext-title">WhatsApp Web extension sign-ins</h3>
+      <p className="small muted">
+        Browsers where a salesperson paired the extension. A sign-in lasts 30 days (7 unused), and ends at once when its number is paused, handed over
+        or removed, or its holder is deactivated. End one here to sign that browser out now.
+      </p>
+      {!sessions && <Spinner />}
+      {sessions?.error && <div className="small critical-text">{sessions.error}</div>}
+      {Array.isArray(sessions) && (sessions.length === 0 ? <div className="small muted">No browser is signed in.</div> : (
+        <div className="table-scroll">
+          <table className="data-table">
+            <thead><tr><th>Person</th><th>Number</th><th>Browser</th><th>Last used</th><th aria-label="Actions" /></tr></thead>
+            <tbody>
+              {sessions.map((s) => (
+                <tr key={s.id}>
+                  <td>{s.user.name}</td>
+                  <td>{s.number.label ? `${s.number.label} · ` : ''}{s.number.last4}</td>
+                  <td className="small">{s.browser_label || '—'}{s.extension_version ? ` · v${s.extension_version}` : ''}</td>
+                  <td className="small">{when(s.last_used_at)}</td>
+                  <td><ConfirmButton label="End" confirmLabel="Sign it out?" onConfirm={() => waChat.endExtensionSession(s.id).then(() => { toast.success('Signed out'); load(); }).catch(toast.error)} /></td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      ))}
+    </section>
+  );
+}
+
 // ---------------------------------------------------------------- the section
 
 export default function WaChatAdmin({ meta, onSaved, goTo }) {
@@ -508,6 +566,7 @@ export default function WaChatAdmin({ meta, onSaved, goTo }) {
       <ChatSyncSettings key={JSON.stringify(data.settings)} meta={meta} onSaved={onSaved} goTo={goTo} data={data} reload={load} />
       <ChatSyncNumbers meta={meta} allowPersonal={data.settings.allowPersonal} />
       <CompanyDoNotSync />
+      {data.settings.extensionAllowed && <ExtensionSessions />}
     </div>
   );
 }

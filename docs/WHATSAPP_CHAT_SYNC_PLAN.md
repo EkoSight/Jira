@@ -184,11 +184,17 @@ phone number id.
 - A partner address is a secret path, 404 until its secret is set.
 - 3 MB on the two webhook addresses only.
 
-**Part D, the Chrome extension.** Not built.
+**Part D, the Chrome extension.** Built later, at the owner's request, and off
+by default (`extensionAllowed`). It is read-only and DOM only. It works with
+per-chat grants, strict ids that fail closed, revocable and expiring sign-ins,
+and ids marked synced only after the server confirms them. See "The WhatsApp
+Web extension" in `docs/WHATSAPP_CHAT_SYNC.md` and `apps/whatsapp-extension/`.
+Migration 050 adds its sign-ins, codes and failed-attempt counts.
 
 ## 5. Decisions (defaults used)
 
-1. Automatic route: the official one, built and switched off. No extension.
+1. Automatic route: the official one, built and switched off. The extension
+   (Part D) came later, also switched off.
 2. Numbers: company numbers. Personal numbers are refused unless "Allow
    personal numbers" is on, and then only by chat file.
 3. Kept: chats with leads and contacts the salesperson may see.
