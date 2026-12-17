@@ -52,7 +52,7 @@ function Message({ m, timeZone, showContact }) {
         <span>{chatTime(m.sent_at, timeZone)}</span>
         {m.direction === 'OUTBOUND' && <span>{whoseName(m)}</span>}
         {m.edited && <span>Edited</span>}
-        <span>{m.route === 'FILE' ? 'Chat file' : m.route === 'HISTORY' ? 'History' : 'Automatic'}</span>
+        <span>{m.route === 'FILE' ? 'Chat file' : m.route === 'HISTORY' ? 'History' : m.route === 'EXTENSION' ? 'WhatsApp Web' : 'Automatic'}</span>
       </div>
     </div>
   );

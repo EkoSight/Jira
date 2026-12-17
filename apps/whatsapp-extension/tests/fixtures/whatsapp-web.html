@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>WhatsApp (stand-in)</title>
+  <!--
+    A made-up stand-in for WhatsApp Web's page, with the same element shapes
+    the extension reads (selectors.js). Used only by the end-to-end check.
+    Made-up people and numbers.
+  -->
+</head>
+<body>
+  <div id="app">
+    <div id="pane-side">chat list</div>
+    <div id="main-slot"></div>
+  </div>
+  <script>
+    const CHATS = {};
+    window.defineChat = (key, title, rows) => { CHATS[key] = { title, rows }; };
+    const rowHtml = (r) => {
+      const media = r.media === 'DOCUMENT'
+        ? `<span data-icon="document-generic"></span><span title="${r.file || 'file.pdf'}">${r.file || 'file.pdf'}</span>`
+        : r.media === 'AUDIO' ? '<span data-icon="ptt-play"></span>' : '';
+      const copy = r.time
+        ? `<div class="copyable-text" data-pre-plain-text="[${r.time}] ${r.out ? 'Me' : 'Them'}: "><span class="selectable-text">${r.text || ''}</span></div>`
+        : '';
+      return `<div role="row"><div data-id="${r.id}"><div class="msg">${media}${copy}<span class="time">${r.time ? r.time.split(',')[0] : ''}</span></div></div></div>`;
+    };
+    window.openChat = (key) => {
+      const c = CHATS[key];
+      document.getElementById('main-slot').innerHTML = `
+        <div id="main">
+          <header><div><span dir="auto" title="${c.title}">${c.title}</span></div><div><span>online</span></div></header>
+          <div role="application">${c.rows.map(rowHtml).join('')}</div>
+        </div>`;
+    };
+    window.closeChat = () => { document.getElementById('main-slot').innerHTML = ''; };
+    window.addRow = (key, r) => {
+      CHATS[key].rows.push(r);
+      const list = document.querySelector('#main [role="application"]');
+      if (list) list.insertAdjacentHTML('beforeend', rowHtml(r));
+    };
+    window.breakPage = () => { const h = document.querySelector('#main header'); if (h) h.remove(); };
+  </script>
+</body>
+</html>

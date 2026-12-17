@@ -11,7 +11,7 @@ The plan, the research behind it and the decisions are in
 
 ## What it does, in short
 
-- **Two ways in.**
+- **Three ways in.**
   - **Chat file (works today, no outside account).** On the phone, in
     WhatsApp: open the chat → ⋮ → More → Export chat (Without media is
     enough). Share it to TaskFlow, or save it and use **Add a WhatsApp chat**
@@ -24,6 +24,12 @@ The plan, the research behind it and the decisions are in
     phone, and once, up to six months of history, arrive by themselves. This
     is built to Meta's published documentation and **has not been tried with
     a real number**.
+  - **WhatsApp Web extension (Part D, off by default).** A Chrome extension
+    copies a chat while the salesperson has it open in WhatsApp Web on a
+    computer. It only reads what is on screen, and sends a chat only after
+    TaskFlow confirms it is with a lead or customer. WhatsApp's terms do not
+    allow automated collection, so a number that uses it carries some risk.
+    See "The WhatsApp Web extension" below.
 - **Only leads and customers.** A chat is kept only when the other person's
   number is a lead's phone or WhatsApp number, or an organization contact's.
   Everyone else is counted (per number, per day), never stored. Group chats,
@@ -128,6 +134,87 @@ removed at once; Undo offers it again). This and confirming a name in a chat
 file are the only two places where a person, not TaskFlow, decides that a
 chat belongs to a lead.
 
+## The WhatsApp Web extension (Part D)
+
+This is the same approach as TeleCRM's WhatsApp CRM extension, built to keep
+the risk as low as possible. The code and its own notes are in
+`apps/whatsapp-extension/`.
+
+**Before switching it on:** WhatsApp's terms do not allow automated
+collection from WhatsApp Web. The extension never sends, clicks, types or
+scrolls, and it reads only the chat the person has open. Even so, WhatsApp
+could restrict a number that uses it. Use it on company numbers, and try it on
+one first.
+
+**For an administrator:**
+
+1. Sales CRM → Settings → WhatsApp chat sync: tick **Allow the WhatsApp Web
+   extension**, then save.
+2. The **WhatsApp Web extension sign-ins** card lists each paired browser, with
+   **End** to sign one out at once.
+3. Unticking the box signs every browser out at once.
+4. To refuse an old version of the extension, set `WA_EXTENSION_MIN_VERSION`
+   on the server (for example `1.0.1`).
+
+**For a salesperson:** in My WhatsApp, the **WhatsApp Web extension** card
+(shown once your number is on):
+
+1. **Download the extension.** The zip is made for this TaskFlow server.
+2. Unzip it. In Chrome, open `chrome://extensions`, switch on Developer mode,
+   press **Load unpacked** and choose the folder.
+3. Press **Connect WhatsApp Web extension** and type the code into the
+   extension (its icon in the toolbar). The code works once, for 10 minutes.
+4. Open WhatsApp Web. A small TaskFlow badge at the bottom right says what it
+   is doing, and has a **Pause** button.
+
+**How it keeps chats apart and safe:**
+
+- **Only leads.** When a chat opens, the extension asks TaskFlow about that
+  one number.
+  - If it isn't a lead or customer you may see, nothing more leaves the
+    browser. The chat is only counted, as for automatic sync.
+  - If it is, TaskFlow gives a short-lived grant (30 minutes) signed for this
+    browser and this number only.
+- **One chat at a time.** Opening another chat, pausing, or any doubt about
+  which chat is open drops the old chat's queue, cancels its uploads and
+  forgets its grant. The server refuses a whole batch unless the grant, the
+  chat number, and every message's own number and message id all name the
+  same chat. Nothing of a refused batch is stored.
+- **It reads strictly, or stops.**
+  - Only one-to-one message ids of WhatsApp Web's exact form are read.
+  - Groups, broadcasts, channels, chats with no phone number (`@lid`) and any
+    new id format are skipped.
+  - When the chat cannot be told for sure, the badge says "cannot tell which
+    chat this is" and nothing is sent.
+  - When WhatsApp Web's page changes so the extension cannot find its parts,
+    the badge says "needs an update" and nothing is sent.
+- **Confirmed or retried.** A message counts as synced in the browser only
+  after TaskFlow confirms it saved it. A failed upload is retried (2 seconds,
+  doubling up to a minute), and sent again next time the chat is opened.
+  Sending something twice is harmless: TaskFlow matches it, also against chat
+  files.
+- **The sign-in:**
+  - A pairing code is single use and lasts 10 minutes.
+  - Five wrong tries end a code, and too many wrong codes from one address are
+    refused for an hour. Each person can make five codes an hour.
+  - A sign-in lasts 30 days, or 7 days unused.
+  - It ends at once when the number is paused, handed over or removed, its
+    agreement is taken back, the person is deactivated, or chat sync or the
+    extension is switched off. Every call checks all of this again.
+  - After a pause, switch the number on and pair again.
+- **What it does not copy:**
+  - chats you never open on the computer;
+  - messages that are only on the phone;
+  - photos, voice notes and files without a caption (WhatsApp Web shows no
+    readable time for them);
+  - chats with people who show no phone number;
+  - a number that already syncs automatically (it doesn't need the
+    extension).
+
+  Messages already on screen when a chat opens are kept like history: they
+  move none of the lead's clocks. Messages that arrive while it is open are
+  kept as live.
+
 ## For a salesperson
 
 **My WhatsApp** (a Sales CRM tab, and under Settings → My WhatsApp, which
@@ -209,7 +296,43 @@ deliveries):
   findings left are in dark mode and come from colours the whole app already
   uses (muted text on raised surfaces, 4.45:1; the green badge, 3.9:1).
 
-**Not tested, and cannot be here:** sharing from WhatsApp on a real phone;
+Part D, the WhatsApp Web extension:
+
+- server: `server/tests/waChatSyncExtension.test.js` (10 tests). It covers:
+  - the gates;
+  - codes and pairing (single use, expiry, five wrong tries, the per-address
+    limit);
+  - `/check`;
+  - storing and `settled`;
+  - repeats, and a chat file after the extension;
+  - a batch with another chat's number, mixed items, odd ids, a forged,
+    expired or foreign grant: all refused, nothing stored;
+  - do-not-sync;
+  - a failed transaction (no `settled`);
+  - every way a sign-in ends;
+  - versions, the rate limit, sign-ins for people, the zip;
+- extension: `apps/whatsapp-extension/tests/sync.test.js` (14 tests). It
+  covers the strict id and time reader, identifying the chat, the
+  confirmed-only cache, and the engine. The engine tests are: a switch
+  mid-upload (cancelled, never marked synced, nothing of the old chat in the
+  new one's batch), retries with backoff, partial confirmation, signed out,
+  outdated, a stale grant, and pause;
+- `apps/whatsapp-extension/tests/e2e.mjs`: the real extension, loaded
+  unpacked in Chromium, on a stand-in for WhatsApp Web, against a local
+  TaskFlow. It checks:
+  - pairing;
+  - a lead's chat copied, then a live message;
+  - a stranger's chat never sent;
+  - switching chats mid-way leaks nothing;
+  - an unreadable page stops it;
+  - pausing the number signs it out.
+
+  No request went to WhatsApp.
+
+**Not tested, and cannot be here:** the extension on the real WhatsApp Web
+with a logged-in number (its selectors are written against WhatsApp Web's
+current page and must be checked there first, between two company test
+phones); sharing from WhatsApp on a real phone;
 the Android manifest change and the native share code on a device; real
 export files from many phones and languages; Meta, a partner and real
 numbers (the automatic route is built to Meta's documentation only).
@@ -229,7 +352,15 @@ set to Hindi, between two **company test phones** (never a real lead):
 5. Check the preview: names, times (in the company time zone), counts, Hindi
    and emoji; save; bring it in again and see "already" counts.
 6. Check a colleague without the right to read sees no words.
-7. Remove the chats from My WhatsApp; remove the numbers.
+7. With the extension allowed: on a computer, pair the WhatsApp Web extension
+   with the first test number. Open the chat with the test lead in WhatsApp
+   Web and check the badge says "synced". Then check that the messages
+   (including emoji and Hindi) appear on the lead as "WhatsApp Web". Send one
+   more message from the other phone and see it arrive. Open a chat with a
+   number that is not a lead and check that nothing appears. Open a group and
+   check that the badge says it cannot tell the chat. Pause the number and
+   check that the badge says it is signed out.
+8. Remove the chats from My WhatsApp; remove the numbers.
 
 ## Switching off
 

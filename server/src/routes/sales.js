@@ -28,7 +28,7 @@ import {
 import { createCaptureKey } from '../services/sales/capture.js';
 import { mergeRecords, previewMerge } from '../services/sales/merge.js';
 import { cleanLocation } from '../services/sales/location.js';
-import { chipsFor, nextChatSyncSettings, readerContext } from '../services/sales/waChatSync.js';
+import { chipsFor, endExtSessions, nextChatSyncSettings, readerContext } from '../services/sales/waChatSync.js';
 import { sendTable } from '../services/sales/files.js';
 
 /**
@@ -621,7 +621,7 @@ router.put('/settings', settingsOnly, asyncHandler(async (req, res) => {
       // WhatsApp chat sync (docs/WHATSAPP_CHAT_SYNC.md)
       chatSync: z.object({
         enabled: z.boolean().optional(), keepMonths: z.number().int().min(1).max(120).nullable().optional(),
-        allowPersonal: z.boolean().optional(), waitingHours: z.number().min(1).max(720).optional(),
+        allowPersonal: z.boolean().optional(), waitingHours: z.number().min(1).max(720).optional(), extensionAllowed: z.boolean().optional(),
         staffPolicy: z.object({ en: z.string().max(20000).optional(), hi: z.string().max(20000).optional() }).optional(),
       }).optional(),
     }).optional(),
@@ -646,6 +646,11 @@ router.put('/settings', settingsOnly, asyncHandler(async (req, res) => {
   if (data.whatsapp?.chatSync) merged.whatsapp.chatSync = nextChatSyncSettings({ ...before, calls: before.calls }, data.whatsapp.chatSync);
   await updateSetting('crm', { ...current, sales: merged }, req.currentUser.id);
   rememberRouting(merged);
+  // chat sync or the WhatsApp Web extension switched off: every extension sign-in ends now
+  if (data.whatsapp?.chatSync) {
+    const c = merged.whatsapp.chatSync;
+    if (c.enabled !== true || c.extensionAllowed !== true) await endExtSessions(null, { all: true }, c.enabled !== true ? 'CHAT_SYNC_OFF' : 'EXTENSION_OFF', req.currentUser.id);
+  }
   await recordAuditEvent(null, { action: 'CRM_SETTINGS_CHANGED', entityType: 'SETTINGS', actorId: req.currentUser.id, summary: `Sales CRM settings: ${Object.keys(data).join(', ')}`, detail: { before: Object.fromEntries(Object.keys(data).map((k) => [k, before[k]])), after: data } });
   res.json({ settings: merged });
 }));
