@@ -58,14 +58,18 @@ folded in. The main changes are listed under "How this plan was put together".
 **Before phase 1, the owner answered** questions 1 to 9 under "Left for the
 owner to decide", approving each recommended answer (17 December 2026).
 
-**Not built in phase 1:** no files kept in TaskFlow and no outside links
-(phase 2), no reminders (phase 3), no change to sharing at Google or Canva, no
-fetching of pasted addresses, nothing sent by TaskFlow, no deleting for good.
+**Never built:** files kept in TaskFlow. A document is only a link to where
+the file lives (Google Drive, Canva, OneDrive or any web address), opened from
+there when needed. The owner decided this on 18 December 2026.
+
+**Not built in phase 1:** no outside links (phase 2), no reminders (phase 3),
+no change to sharing at Google or Canva, no fetching of pasted addresses,
+nothing sent by TaskFlow, no deleting for good.
 
 ## The idea in a paragraph
 
-A **document** is usually a **link** to where the file really lives. Documents
-sit in **spaces** and in **folders** inside them, and **where a document sits
+A **document** is a **link** to where the file really lives. TaskFlow never
+keeps the file itself. Documents sit in **spaces** and in **folders** inside them, and **where a document sits
 decides who may see it**. A space is open to everyone or limited to named
 people (and, in some spaces, departments). A folder can be made more private,
 never more open. Every document shows **two locks** side by side: who can find
@@ -132,7 +136,7 @@ is recorded where it cannot be edited.
   normally has the space's people. From 1b it can be made **more private**,
   with its own list of named people ("Term sheets: only Ana and Sam"). It can
   never be more open than its space. A folder stays in its space for good.
-- A **document** is one link (or, from phase 2, one file), with its versions.
+- A **document** is one link, with its versions. TaskFlow keeps no files.
   It sits in a space and usually in a folder.
 
 **Access only narrows going down.** To see a document you must be allowed by
@@ -836,8 +840,9 @@ are not in. The library keeps its own history.
   document's folder, to the same space.
 - **No addresses in the history**, and no place names: history rows hold ids,
   and names are looked up when read (see "Audit").
-- **Phase 1 accepts no `file_id`** in any request. The zod schemas leave it
-  out, so phase 2's foreign key can never fail on a stray value.
+- **No request accepts `file_id`.** The zod schemas leave it out. Since the
+  owner decided on 18 December 2026 that TaskFlow keeps no files, the column
+  stays empty for good; migration 051 is not changed.
 - **Phones and shared devices:** sw.js adds `/library` to the never-cached
   list, as `/payroll` is.
 
@@ -1134,9 +1139,8 @@ Notes on the tables:
   `migrations.test.js` that checks this for files from 051 on, so no existing
   migration is judged again.
 - **Nothing in the Library is removed at run time** except: a person's own
-  star; their own `library_opens` rows older than 90 days; and (phase 2) files
-  never attached within 24 hours. Spaces, folders and documents are archived,
-  grants ended with a reason, versions superseded or withdrawn. So library rows
+  star; and their own `library_opens` rows older than 90 days. Spaces,
+  folders and documents are archived, grants ended with a reason, versions superseded or withdrawn. So library rows
   have plain foreign keys with no cascade, and nothing cascades into the
   append-only history.
 - **The current version** is the one with `superseded_at IS NULL`. The unique
@@ -1399,8 +1403,8 @@ the app's words are tuned to the result:
    accepted? If not, only the note is shown.
 5. **The company's Android app:** does rich-text copy work, and does Share fall
    back to copy?
-6. *Phase 2:* PDFs inline under the page's rules in Chrome, Safari and
-   Firefox; the WhatsApp preview card of an outside link; the "Continue" page.
+6. *Phase 2:* the WhatsApp preview card of an outside link; the "Continue"
+   page.
 
 ## Not in this build
 
@@ -1572,8 +1576,9 @@ recommended answer to each of 1 to 9)
     admins and admins; give it to named people in marketing or sales as an
     extra permission.
 11. **Files at all.** Should TaskFlow hold file bytes, or links only?
-    *Recommended:* yes, in the database, because a PDF copy is what makes an
-    outside link truly take-back-able.
+    *Decided on 18 December 2026: links only.* TaskFlow keeps no files and no
+    PDF copies; documents are links to Google Drive, Canva or any other place
+    they can be opened from later. Questions 12 and 13 fall away with it.
 12. **File size.** Decks exported from Canva or PowerPoint with photos are
     often 20 to 60 MB (a general estimate, not measured here). Raise the limit
     to 50 MB on the library's upload address only, or keep 15 MB and ask
@@ -1670,8 +1675,9 @@ recommended answer to each of 1 to 9)
 
 **Later**
 
-- **Phase 2:** outside links (to a PDF copy or a recognised provider's
-  original) and files kept in TaskFlow, after answers 10 to 20.
+- **Phase 2:** outside links to a recognised provider's original, after
+  answers 10 and 14 to 20. No files are kept in TaskFlow (decided 18 December
+  2026).
 - **Phase 3:** reminders for dates, key dates, the Dates view, links to
   records, Send to a colleague, Check-ups.
 - **Phase 4:** sharing into the Library from Android, Also linked from,

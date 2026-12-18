@@ -2,37 +2,43 @@
 
 Split out of `docs/LIBRARY_PLAN.md` when phase 1 was adopted (17 December
 2026). Nothing here is built. Phase 2 needs the owner's answers to questions 10
-to 20 in the plan first.
+and 14 to 20 in the plan first.
+
+**TaskFlow keeps no files (the owner's decision, 18 December 2026).** A
+document is only a link to where the file lives, opened from there. Uploaded
+files, PDF copies, file checks and file serving are dropped from every phase
+below, and so are questions 11 to 13.
 
 
-## Phase 2: outside links and files
+## Phase 2: outside links
 
-Needs answers 10 to 20 first.
+Needs answers 10 and 14 to 20 first. No files: an outside link always leads
+to the original.
 
-**Three ways to share outside, and what each can take back**
+**Two ways to share outside, and what each can take back**
 
 | | What it is | Can it be taken back? | Can you see who opened it? |
 |---|---|---|---|
 | **Original link** (phase 1) | the Google, Canva or OneDrive address | only by changing its sharing there | no |
 | **Outside link to the original** | a TaskFlow page whose button leads on to the original | the page, yes, at once. Anyone who already went through keeps whatever Google or Canva lets them do. **The dialog says this** | page views, and presses of "Open" |
-| **Outside link to a file** (an uploaded PDF, or the PDF copy of a Google or Canva document) | a page that serves the file itself | yes, at once, except a copy they already saved | views and downloads |
 
-So the advice in the dialog for limited places is: **"To be able to take it
-back, send a PDF copy, not the Google link."**
+With no copies kept in TaskFlow, what someone outside has already opened can
+be taken back only at Google or Canva, by changing the file's sharing there.
+The dialog says so in limited places.
 
 **Making a link:** for whom (a label for you; their email optionally); what
-they get (the PDF copy by default, or the original); which version ("always
+they get (always the original); which version ("always
 the current" or "this version only", the latter by default in limited
 places); an end date within the space's limit (90 days at most); a passcode
 (always in spaces that require it, "send it another way"); an optional email
-check ("a check, not proof"); allow download; tell me on first open; a note;
+check ("a check, not proof"); tell me on first open; a note;
 a preview; one summary sentence; then the link and passcode **shown once**,
 already copied, with Copy, Copy for email, Gmail, WhatsApp and Share….
 
 **Only recognised providers** (Google, Canva, OneDrive/SharePoint, Dropbox)
-can be shared as the original. Any other web address can go outside only as a
-PDF copy, so TaskFlow never becomes a company-branded redirect to an address
-someone typed. The page prints the destination's host beside the button.
+can be shared outside. Any other web address gets no outside link, so
+TaskFlow never becomes a company-branded redirect to an address someone
+typed. The page prints the destination's host beside the button.
 
 **A link works only while all of this holds**, checked on every request: the
 document is Current and its version not withdrawn; its space and folder are
@@ -68,7 +74,6 @@ links never count as an open.
   applies to redirects after a form, and Google and Canva often redirect on
   to their sign-in hosts. A test checks the page's rules and that the link is
   the stored address.
-- For a file, the POST answers 303 to the same site's file address.
 
 **Address and logs:** the token (24 random bytes, only its SHA-256 stored)
 sits in the path, so nginx's access log would keep it. DEPLOY.md gains
@@ -100,33 +105,7 @@ document was read."
 **Pause all outside links** (super admins), with a reason. The reason and who
 paused are in `library_activity`; settings hold only the on/off and limits.
 
-**Files:**
-
-- in PostgreSQL (`library_files.data BYTEA`), which survives deploys and is in
-  every `pg_dump`; lists never read the bytes;
-- PDF, PPTX, DOCX, XLSX, PNG and JPEG, at the size the owner chooses
-  (question 12), with nginx's limit raised on the library's upload address
-  only;
-- **a file belongs to the one document it was first attached to.** Attaching
-  needs the uploader to be the caller and the file unattached, checked under
-  `SELECT … FOR UPDATE`. One file can be the main file or copy of one version
-  only. An unlinked copy stays bound to its document. The sweep removes only
-  never-attached files older than 24 hours;
-- checks: `checkAttachment()` moves unchanged into `lib/fileChecks.js`, and
-  email marketing keeps today's behaviour, 5 MB limit and tests. The library
-  calls it with `{ strict: true }`, which decodes `#xx`-escaped PDF names,
-  inflates compressed PDF streams and Office parts up to a fixed total (and
-  refuses beyond it), and refuses `/JavaScript`, `/JS`, `/Launch`, embedded
-  files, `/RichMedia`, `/OpenAction`, `/AA`, `/XFA`, `/SubmitForm`, Office
-  macros, embeddings, ActiveX and external template links. Images are
-  re-encoded with `sharp` (already a dependency) to strip location and camera
-  data. There is no virus scanner (question 13), and the outside-link dialog
-  warns that PDF and Office details (author, comments) go with the file;
-- serving: the type the server verified, never the browser's guess;
-  `nosniff`, `default-src 'none'; frame-ancestors 'none'; sandbox` where the
-  browser still shows the file (tried per browser, otherwise Download),
-  no-store, no-referrer, noindex. Signed-in viewing makes a blob only for
-  verified PDF, PNG or JPEG; Office files always download.
+**Files:** none. TaskFlow keeps no files (decided 18 December 2026).
 
 **Phase 2 tables (the next free number).** The SQL was drafted and tried with
 phase 1's (see "Notes on the tables"); it is kept beside this plan as
@@ -135,32 +114,24 @@ phase 1's (see "Notes on the tables"); it is kept beside this plan as
 | Change | What it holds |
 |---|---|
 | `library_spaces` gains `outside_links` (NONE, MANAGERS, ADDERS, VIEWERS; default NONE), `passcode_required` (default on), `default_link_days` and `max_link_days` (1 to 90), `page_brand` (SOIL_DOCTOR or COMPANY, chosen when outside links are switched on) | each space's outside-link rules, as named CHECKs |
-| `library_files` | the bytes, name, type, size and SHA-256, the uploader, and `item_id` with `attached_at`: set at first attach, never changed |
-| `library_versions` gains the foreign key on `file_id`, and `copy_file_id`; one unique index on each | one file is the main file or the copy of one version only |
 | `library_outside_links` | `token_hash` (unique) and a 6-character `prefix`, never the link; `passcode_hash` and its version; `allowed_emails` and a `wrong_emails` count; `expires_at` (always set); tries, locks, `suspended_at`; open counts; `ended_at` with `end_reason` (including WITHDRAWN); `details_cleared_at` |
 | `library_link_events` | append-only (the 022 trigger): time, event, device, per-link `network_key`, "likely automatic". Nothing personal |
 | `library_link_emails` | only addresses that passed an email check, apart so they can be cleared |
 
-**Phase 2 API, in short.** Signed in: `POST /files` (raw body, the size
-limit, 413 "Files can be up to N MB"); `file_id` accepted by `POST /items`,
-`POST /items/:id/versions` and `PUT /items/:id/versions/:versionId/copy`
-under the binding rule; `GET /items/:id/file`; `POST /items/:id/outside-links`
+**Phase 2 API, in short.** Signed in: `POST /items/:id/outside-links`
 (the only answer that ever holds `url` and `passcode`); `GET /outside-links`
 (prefixes only); events; end, end-all, extend, unlock, new passcode;
 `PUT /outside/pause`; stricter space rules answer
 `409 LINKS_STILL_OPEN` unless `end_links` is sent. Public, before sign-in and
 before CORS: `GET /l/:token`, `POST /l/:token/unlock`, `POST /l/:token/open`,
-`GET /l/:token/file`, `GET|POST /l/:token/not-for-me`.
+`GET|POST /l/:token/not-for-me`.
 
 **Phase 2 tests:** no answer except creation holds a token or its hash;
 passcodes hashed and the lock surviving a restart; every failure the same page;
 the public headers, no CORS, no Google Fonts; `/open` only on POST and only to
 the stored address; each re-check in "A link works only while" ends access at
 once (maker switched off, key removed, document moved to a private folder,
-space archived, version withdrawn); a file id from another space gets 404 when
-attached; each file refusal (fake PDF, escaped `/JavaScript`, `/OpenAction`,
-macros, embeddings, SVG, oversize as 413); email marketing's attachment tests
-still pass.
+space archived, version withdrawn); no request accepts `file_id`.
 
 ## Phase 3: the library where the work is
 
@@ -238,8 +209,9 @@ the owner's answers.
 ### Phase 2 draft
 
 ```sql
--- Company library, phase 2 (draft): files kept in TaskFlow, PDF copies and
--- outside links. Additive only. The final shape follows the owner's answers.
+-- Company library, phase 2 (draft): outside links to the original. Additive
+-- only. The final shape follows the owner's answers. Trimmed on 18 December
+-- 2026 when files were dropped (TaskFlow keeps no files); not run again since.
 
 ALTER TABLE library_spaces ADD COLUMN IF NOT EXISTS outside_links TEXT NOT NULL DEFAULT 'NONE';
 ALTER TABLE library_spaces ADD CONSTRAINT library_spaces_outside_links_check
@@ -253,32 +225,10 @@ ALTER TABLE library_spaces ADD COLUMN IF NOT EXISTS page_brand TEXT;    -- chose
 ALTER TABLE library_spaces ADD CONSTRAINT library_spaces_page_brand_check
   CHECK (page_brand IN ('SOIL_DOCTOR', 'COMPANY'));
 
--- a file belongs to the one document it was first attached to, for good
-CREATE TABLE IF NOT EXISTS library_files (
-  id          SERIAL PRIMARY KEY,
-  item_id     INTEGER REFERENCES library_items(id),   -- set at first attach, never changed
-  attached_at TIMESTAMPTZ,
-  filename    TEXT NOT NULL,
-  mime        TEXT NOT NULL,
-  ext         TEXT NOT NULL,
-  size_bytes  INTEGER NOT NULL,
-  sha256      TEXT NOT NULL,
-  data        BYTEA NOT NULL,
-  uploaded_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
-  uploaded_at TIMESTAMPTZ NOT NULL DEFAULT now(),
-  CHECK ((item_id IS NULL) = (attached_at IS NULL))
-);
-CREATE INDEX IF NOT EXISTS library_files_unattached ON library_files (uploaded_at) WHERE item_id IS NULL;
-ALTER TABLE library_versions ADD CONSTRAINT library_versions_file_fk FOREIGN KEY (file_id) REFERENCES library_files(id);
-ALTER TABLE library_versions ADD COLUMN IF NOT EXISTS copy_file_id INTEGER REFERENCES library_files(id);
-CREATE UNIQUE INDEX IF NOT EXISTS library_versions_one_file ON library_versions (file_id) WHERE file_id IS NOT NULL;
-CREATE UNIQUE INDEX IF NOT EXISTS library_versions_one_copy ON library_versions (copy_file_id) WHERE copy_file_id IS NOT NULL;
-
 CREATE TABLE IF NOT EXISTS library_outside_links (
   id                SERIAL PRIMARY KEY,
   item_id           INTEGER NOT NULL REFERENCES library_items(id),
   version_id        INTEGER REFERENCES library_versions(id),   -- NULL: always the current version
-  serves            TEXT NOT NULL DEFAULT 'COPY',
   label             TEXT,                                      -- for the maker; never shown outside; blanked after the keeping period
   note              TEXT,                                      -- shown on the page
   token_hash        TEXT NOT NULL UNIQUE,                      -- SHA-256; the link itself is never kept
@@ -287,7 +237,6 @@ CREATE TABLE IF NOT EXISTS library_outside_links (
   passcode_version  INTEGER NOT NULL DEFAULT 0,
   allowed_emails    TEXT[] NOT NULL DEFAULT '{}',              -- empty means no email check
   wrong_emails      INTEGER NOT NULL DEFAULT 0,                -- addresses that did not match are counted, not kept
-  allow_download    BOOLEAN NOT NULL DEFAULT FALSE,
   notify_first_open BOOLEAN NOT NULL DEFAULT TRUE,
   expires_at        TIMESTAMPTZ NOT NULL,
   failed_tries      INTEGER NOT NULL DEFAULT 0,
@@ -305,8 +254,6 @@ CREATE TABLE IF NOT EXISTS library_outside_links (
   details_cleared_at TIMESTAMPTZ,
   CHECK (expires_at > created_at)
 );
-ALTER TABLE library_outside_links ADD CONSTRAINT library_outside_links_serves_check
-  CHECK (serves IN ('COPY', 'SOURCE'));
 ALTER TABLE library_outside_links ADD CONSTRAINT library_outside_links_end_reason_check
   CHECK (end_reason IN ('BY_PERSON', 'NOT_FOR_ME', 'ARCHIVED', 'MOVED', 'WITHDRAWN', 'POLICY'));
 CREATE INDEX IF NOT EXISTS library_outside_links_item ON library_outside_links (item_id, created_at DESC);
@@ -323,7 +270,7 @@ CREATE TABLE IF NOT EXISTS library_link_events (
   likely_automatic BOOLEAN NOT NULL DEFAULT FALSE
 );
 ALTER TABLE library_link_events ADD CONSTRAINT library_link_events_event_check
-  CHECK (event IN ('PAGE', 'OPEN', 'DOWNLOAD', 'GATE_PASSED', 'GATE_FAILED', 'LOCKED', 'NOT_FOR_ME'));
+  CHECK (event IN ('PAGE', 'OPEN', 'GATE_PASSED', 'GATE_FAILED', 'LOCKED', 'NOT_FOR_ME'));
 CREATE INDEX IF NOT EXISTS library_link_events_link ON library_link_events (link_id, at DESC);
 CREATE TRIGGER library_link_events_append_only
   BEFORE UPDATE OR DELETE ON library_link_events
