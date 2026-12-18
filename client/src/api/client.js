@@ -77,11 +77,34 @@ async function request(method, path, body, options = {}) {
     if (data.details?.code === 'ATTENDANCE_REQUIRED' && typeof window !== 'undefined') {
       window.dispatchEvent(new CustomEvent('taskflow:attendance-required'));
     }
-    throw new ApiError(data.error || `Request failed (${response.status})`, response.status, data.details);
+    const error = new ApiError(data.error || `Request failed (${response.status})`, response.status, data.details);
+    // the whole answer, for refusals that carry their numbers at the top
+    // (the library's 409 WIDENS_ACCESS and ALREADY_HERE)
+    error.body = data;
+    throw error;
   }
 
   if (offline && data && typeof data === 'object') data.__offline = true;
   return data;
+}
+
+/**
+ * A small note to the server that must survive the tab leaving (the library's
+ * "used" record after Open). Sent with keepalive; it never throws and nobody
+ * waits for it.
+ */
+function keepalivePost(path, body) {
+  try {
+    const token = tokenStore.get();
+    return fetch(`${BASE}${path}`, {
+      method: 'POST',
+      keepalive: true,
+      headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}) },
+      body: JSON.stringify(body || {}),
+    }).then(() => undefined, () => undefined);
+  } catch {
+    return Promise.resolve();
+  }
 }
 
 /** Multipart upload — the browser sets its own Content-Type boundary. */
@@ -655,4 +678,64 @@ export const api = {
 
   notifications: () => request('GET', '/notifications'),
   markNotificationsRead: (ids) => request('POST', '/notifications/read', ids ? { ids } : {}),
+
+  // The company library (docs/LIBRARY_PLAN.md, "Phase 1 API"). A hidden or
+  // missing id answers 404 { error: 'Not found' }; refusals with numbers
+  // (409 WIDENS_ACCESS, ALREADY_HERE, NAMED_PEOPLE_ONLY; 403 NEEDS_MANAGER)
+  // carry them in err.details or err.body (read both with problemOf in
+  // lib/library.js). `options.signal` lets a screen drop a stale request.
+  library: {
+    // overview and search
+    access: (options) => request('GET', '/library/access', undefined, options),
+    home: (options) => request('GET', '/library/home', undefined, options),
+    // { q, space_id, folder_id, kind, type, status, sharing, owner_id, tag, has_date_within, archived, sort, limit, cursor }
+    search: (params, options) => request('GET', `/library/search${qs(params)}`, undefined, options),
+
+    // spaces
+    createStarterSpaces: (spaces) => request('POST', '/library/spaces/starter', { spaces }),
+    createSpace: (data) => request('POST', '/library/spaces', data),
+    space: (id, options) => request('GET', `/library/spaces/${id}`, undefined, options),
+    updateSpace: (id, data) => request('PATCH', `/library/spaces/${id}`, data),
+    spacePeople: (id, options) => request('GET', `/library/spaces/${id}/people`, undefined, options),
+    previewSpacePeople: (id, data) => request('POST', `/library/spaces/${id}/people/preview`, data),
+    setSpacePeople: (id, data) => request('PUT', `/library/spaces/${id}/people`, data),
+    archiveSpace: (id) => request('POST', `/library/spaces/${id}/archive`, {}),
+    restoreSpace: (id, data) => request('POST', `/library/spaces/${id}/restore`, data || {}),
+    spaceActivity: (id, params) => request('GET', `/library/spaces/${id}/activity${qs(params)}`),
+    // { resolved: 1 } lists the items already resolved
+    needsLook: (id, params) => request('GET', `/library/spaces/${id}/needs-look${qs(params)}`),
+    resolveFlag: (id, note) => request('POST', `/library/flags/${id}/resolve`, note ? { note } : {}),
+
+    // folders
+    createFolder: (data) => request('POST', '/library/folders', data),
+    updateFolder: (id, data) => request('PATCH', `/library/folders/${id}`, data),
+    // { with_documents: true } archives it with what is still in it (409 FOLDER_HAS_DOCUMENTS otherwise)
+    archiveFolder: (id, data) => request('POST', `/library/folders/${id}/archive`, data || {}),
+    restoreFolder: (id, data) => request('POST', `/library/folders/${id}/restore`, data || {}),
+
+    // documents
+    // { space_id, folder_id, kind, status, sharing, tag, owner_id, starred, archived, sort, limit, cursor }
+    items: (params, options) => request('GET', `/library/items${qs(params)}`, undefined, options),
+    // a POST, so pasted addresses stay out of server logs
+    checkUrl: (data) => request('POST', '/library/items/check-url', data),
+    item: (id, options) => request('GET', `/library/items/${id}`, undefined, options),
+    createItem: (data) => request('POST', '/library/items', data),
+    bulkItems: (data) => request('POST', '/library/items/bulk', data),
+    updateItem: (id, data) => request('PATCH', `/library/items/${id}`, data),
+    setSharing: (id, sourceSharing) => request('PUT', `/library/items/${id}/sharing`, { source_sharing: sourceSharing }),
+    addVersion: (id, data) => request('POST', `/library/items/${id}/versions`, data),
+    fixVersion: (id, versionId, data) => request('PATCH', `/library/items/${id}/versions/${versionId}`, data),
+    withdrawVersion: (id, versionId, reason) => request('POST', `/library/items/${id}/versions/${versionId}/withdraw`, { reason }),
+    restoreVersion: (id, versionId) => request('POST', `/library/items/${id}/versions/${versionId}/restore`, {}),
+    // { item_ids, space_id, folder_id?, confirm_widen? }
+    previewMove: (data) => request('POST', '/library/items/move/preview', data),
+    moveItems: (data) => request('POST', '/library/items/move', data),
+    archiveItems: (itemIds) => request('POST', '/library/items/archive', { item_ids: itemIds }),
+    restoreItem: (id) => request('POST', `/library/items/${id}/restore`, {}),
+    star: (id) => request('PUT', `/library/items/${id}/star`, {}),
+    unstar: (id) => request('DELETE', `/library/items/${id}/star`),
+    // 'OPEN' | 'COPY' | 'EMAIL' | 'SHARE': feeds the person's own Recent; never blocks the action
+    used: (id, action) => keepalivePost(`/library/items/${id}/used`, { action }),
+    itemActivity: (id, params) => request('GET', `/library/items/${id}/activity${qs(params)}`),
+  },
 };

@@ -1,0 +1,323 @@
+# The company library
+
+A guide for everyone at the company. The Library is one place to find the
+company's documents: pitch decks, MOUs, policies, price lists, brand files.
+Most of them stay where they already are, in Google Drive, Canva or OneDrive.
+The Library keeps a **link** to each one, says where it belongs, and makes it
+quick to find and send.
+
+The Library shows in the menu once someone has switched it on (Settings →
+Workspace → Modules) and you can see at least one space. On a phone, use the
+**Library** button (the folder) in the top bar.
+
+How it works on the inside is in `docs/LIBRARY_PLAN.md`. The routes are in
+`docs/API.md`, under "Library".
+
+## Contents
+
+- [Spaces, folders and documents](#spaces-folders-and-documents)
+- [Who sees what](#who-sees-what)
+- [The two locks](#the-two-locks)
+- [Finding a document](#finding-a-document)
+- [Adding a document](#adding-a-document)
+- [Adding several at once](#adding-several-at-once)
+- [Versions: new version, fix this link, withdraw](#versions-new-version-fix-this-link-withdraw)
+- [Copy, email and share](#copy-email-and-share)
+- [What Gmail does with a pasted link](#what-gmail-does-with-a-pasted-link)
+- [Moving and archiving](#moving-and-archiving)
+- [Stars and Recent](#stars-and-recent)
+- [Needs a look and history (for managers)](#needs-a-look-and-history-for-managers)
+- [What the Library does not do](#what-the-library-does-not-do)
+
+## Spaces, folders and documents
+
+- A **space** is a top-level area with its own people, for example Investors,
+  Marketing or Agreements & MOUs.
+- A **folder** sits inside a space, up to three levels deep. A folder has the
+  space's people. A folder can be made more private (a later update), never
+  more open.
+- A **document** is one link, with its versions. It sits in a space, and
+  usually in a folder.
+
+**Where a document sits decides who can see it.** Being its owner, having
+added it, starring it or having its TaskFlow link never lets anyone see it.
+To keep a document from people, put it in a place they are not in.
+
+The **kind** (Pitch deck, MOU, Policy, Trademark…) and the **tags** say what a
+document is. The place says where it lives. So a search for "MOU" finds MOUs in
+every space you can see.
+
+## Who sees what
+
+| | Who |
+|---|---|
+| A space open to **Everyone** | everyone who uses the Library, viewers included |
+| A **Limited** space, its name, and everything in it | the people on its list (by name, or through their department) and the super admins. Nobody else learns that it exists |
+| A space that expects **Restricted** sharing | named people only, never a department |
+| An archived space or folder | the space's managers and the super admins |
+| A document and its address | everyone who can see where it sits |
+| A withdrawn version | the space's managers and the super admins |
+| A space's people list | everyone who can see the space |
+| Your stars and your Recent | you only |
+
+| You can… | If you are |
+|---|---|
+| Open, copy, email, share or star a document | anyone who can see it |
+| Add documents and folders | **Can add** or **Manages** in the space (or anyone, when the space has "Everyone can add" on) |
+| Edit a document, add a new version, fix its link, archive it | its owner, the person who added it, or a manager of its space, while you can still see it |
+| Move a document | someone who may edit it, and may add where it goes. A move that lets more people see it needs a manager of the space it leaves |
+| Withdraw or restore a version | a manager of its space, or a super admin |
+| Read a document's history | its owner and the space's managers |
+| Change a space's people and rules | the space's managers |
+
+**Admins are treated like everyone else:** they see a limited space only when
+they are on its list. Super admins see every space, so the founders are never
+locked out of the company's papers.
+
+**The honest limit.** People who can reset passwords on the Team page could
+sign in as someone on a list. TaskFlow does not stop that, but it records it:
+when the password or sign-in email of someone in a limited space is reset by
+another person, the space's managers see it under **Needs a look**. Department
+moves that give or take away access are recorded there too.
+
+**Something you cannot see does not exist for you.** It never shows in search,
+counts, lists, "Already here" or history. Asking for it by its number gets the
+same answer as a number that was never used: "This document isn't available to
+you. It may have been moved or archived, or it is in a space you're not in."
+
+## The two locks
+
+Every document shows two things side by side:
+
+| In TaskFlow | At Google or Canva |
+|---|---|
+| Who can find it here, for example "Investors: 4 people". TaskFlow enforces this | How the file is shared at Google or Canva, **as someone recorded it**. TaskFlow does not check it |
+
+The answers at Google or Canva are:
+
+- **Restricted**: only people added in Google can open it;
+- **Anyone at the company with the link**;
+- **Anyone with the link**: anyone who gets the link can open it, even people
+  with no TaskFlow account;
+- **Published on the web**: worked out from the link's own address;
+- **Not checked**: nobody has said yet.
+
+The answer is kept with who gave it and when: "Restricted (recorded by Priya,
+3 Dec). TaskFlow did not check." Each space says what it expects (Investors
+expects Restricted; Marketing allows Anyone with the link). A document shared
+more widely than its space expects carries an amber badge.
+
+**Saving a link changes nobody's access at Google or Canva.** If a limited
+place holds a file that anyone with the link can open, open it in Google,
+press **Share**, set **General access** to **Restricted**, and add the people
+who need it.
+
+When you add a new version or fix a link to point at another file, the
+recorded answer goes back to **Not checked**, because it was about the old
+file. You can say how the new one is shared at the same time.
+
+## Finding a document
+
+- Use the search box at the top of the Library, or press **Ctrl K** (⌘ K on a
+  Mac) on any page of TaskFlow.
+- It searches **titles, kinds, tags, places, the other party, the reference
+  no. and the description**. It does not search the words inside documents.
+- **Every word you type must match.** Words such as "latest", "final", "the"
+  and "v8" are skipped, and plurals are folded, so "latest investor deck" finds
+  the Pitch deck in Investors › Pitch decks, "mous" finds MOUs, and "sample agro
+  mou" finds the MOU whose other party is Sample Agro.
+- Matching folders come first, as **Go to folder**.
+- Filters: space, kind, link type, owner, status, sharing (including **Not
+  checked**), tag and starred.
+- Archived documents are left out and counted ("3 archived not shown"). Choose
+  to show them if you need one.
+
+## Adding a document
+
+Press **+ Add**, or paste a link anywhere on a Library page.
+
+1. **Paste the address.** TaskFlow shows what it is (Google Slides, Canva
+   design, PDF, web link). It never opens or fetches the address.
+2. **Give it a title** a colleague would search for.
+3. **Choose where it goes.** Only places you may add to are offered.
+4. **Kind** is suggested from the link, the title and the folder. Change it if
+   it is wrong.
+5. **How is it shared in Google or Canva?** Optional. **Not checked** is
+   chosen until you say.
+6. **More details**: description, owner (someone who can see the place),
+   other party, reference no., dates and tags.
+
+**Already here.** If the same file is already saved in a place you can see,
+the Library says so ("Already here: Investor deck in Investors › Pitch decks")
+and offers **Open it**, **Add as a new version** or **Save anyway**. It only
+ever mentions copies you can see. If the title starts like a Current document
+in the same folder, it asks whether this is a new version of it. A Google file
+edited in place keeps its link and needs no new version.
+
+**Canva edit links** (ending in `/edit`) get a note: anyone the link reaches
+can change the design if Canva lets them. For a view-only link, open **Share**
+in Canva and copy the view link.
+
+Addresses must start with http or https. Addresses on this computer or the
+office network, and addresses with a user name or password in them, cannot be
+saved. Titles and tags cannot hold web addresses.
+
+## Adding several at once
+
+For bringing in the links the company already has (an "important links" Doc,
+a Sheet, an email): copy them, then paste into the Library, or choose **+ Add →
+Add several**. It reads, in this order:
+
+1. links with their text, as copied from a Doc, Sheet or email (the titles
+   come for free);
+2. rows copied from a Sheet, with the title and the link in two columns;
+3. lines like "Title - link";
+4. bare links.
+
+Check the table: every row needs a title, and each row can go to its own
+folder. One sharing answer covers all the rows. Up to 100 are saved at a time.
+Rows that cannot be saved come back with the reason, for example "Already
+here", and the rest are saved.
+
+## Versions: new version, fix this link, withdraw
+
+A document is "the investor deck", not one file. Its **versions** are listed
+under it, newest first, each with a label ("v8", "Signed copy"), a note, who
+added it and when.
+
+- **New version…** adds a link and makes it the current one. The old one is
+  marked superseded and stays listed. The document keeps its TaskFlow link,
+  its place, its stars and its history, so "the investor deck" is always one
+  result and its link always opens the latest.
+- **Fix this link** corrects a wrong or mistyped address on a version without
+  making a false "v2". TaskFlow does not keep the wrong address anywhere.
+- **Withdraw this version** (the space's managers) hides a version and its
+  address from everyone except the space's managers and the super admins, with
+  a reason. If it was the current one, the latest earlier version that is not
+  withdrawn becomes current again. If none is left, the document shows "No
+  link" until one is added. A manager can restore a withdrawn version; it comes
+  back as an older version, so the current link does not change under anyone.
+
+There is always exactly one current version, or none.
+
+## Copy, email and share
+
+Every document, in any list, has:
+
+- **Open**: opens it in a new tab, without telling the other site where you
+  came from.
+- **Copy link**: the clean address, as plain text, the way Drive's and Canva's
+  own Copy link do. TaskFlow takes out the parts of a Google address that would
+  send someone to the wrong Google account (`/u/1/`, `authuser=`).
+- **Copy for email**: the title as a clickable link, with the type and the
+  version under it. Pasted into somewhere plain, it becomes "Title (Google
+  Slides, v8): link".
+- **Open in Gmail** (desktop): a new Gmail message with the title and the link,
+  in the Gmail account last used in this browser.
+- **Email** (phones; **Other email** on desktop): your phone's email app.
+- **WhatsApp**: your own WhatsApp, with the title and the link. TaskFlow's
+  WhatsApp Business number is never used.
+- **Share…** (phones): the phone's share sheet. Where there is none, as in the
+  company's Android app, it copies the link instead and says so.
+- **The TaskFlow link (for colleagues)**: opens the document's page in
+  TaskFlow, always at its current version. It works only for people who can
+  see the document.
+
+**TaskFlow sends nothing.** Every one of these hands the link to you or to your
+own app.
+
+**Sending outside the company** from a limited place, the Share window first
+says what will happen, from the recorded sharing:
+
+- **Restricted:** people outside can open it only if you share it with them in
+  Google first.
+- **Anyone with the link:** anyone you send it to can open it and pass it on.
+  Taking it back means changing its sharing in Google.
+- **Not checked:** TaskFlow doesn't know how it is shared. They may see
+  "Request access".
+
+## What Gmail does with a pasted link
+
+**A pasted link never becomes an attached file. That much is certain.** The
+rest comes from Google's own behaviour and has not yet been tried in the
+company's Gmail:
+
+| You paste | What the person gets | How sure |
+|---|---|---|
+| **Copy link** of a Google Doc, Sheet, Slides or Drive file | A link. Gmail on the web often shows it as a Drive chip with the file's title. On **Send**, Gmail usually checks whether the people you are writing to can open it, and offers to share it if you may change its sharing. Accepting changes the file's sharing in Drive | certain it is a link; medium for the chip and the check |
+| **Copy for email** of the same | A clickable title. Whether Gmail gives it the same chip and check is not known | certain it is a link; low to medium for the chip and the check |
+| A Drive folder | A link, with the same check | medium |
+| A Canva, OneDrive, Dropbox, Notion or Figma link | A plain link. It opens only if that service's own sharing allows it | high |
+
+In short: **Copy link** gives the bare address, which Gmail is most likely to
+show as a file chip for Google files. **Copy for email** gives a neat
+clickable title. Nothing is attached by pasting. When a real attachment is
+wanted, use Gmail's own **Insert files using Drive**, which can attach the
+actual file for formats such as PDF and PPTX.
+
+## Moving and archiving
+
+**Move…** (one document, or several with **Select**) offers the places you may
+add to.
+
+- When the move would let **more** people see it, only a manager of the space
+  it leaves (or a super admin) can make it. Anyone else sees, for example:
+  "Moving to Marketing would let 41 more people see it. Ask a manager of
+  Investors to move it (Ana, Sam)." A manager sees how many people gain access,
+  with some of their names, and must confirm. **Cancel** comes first.
+- When **fewer** people will see it, the window says who loses access. They
+  lose it at once.
+
+**Archive** keeps a document out of lists and search ("3 archived not
+shown"). It does not change who can see it. To keep it from people, move it to
+a more private place, or ask a manager to withdraw the version. **Restore**
+brings it back. Nothing is ever deleted for good.
+
+## Stars and Recent
+
+- **Star** a document to keep it at the top of your Library home. Your stars
+  are yours; nobody else sees them.
+- **Recent** lists what you opened or copied in the last 30 days. Only you see
+  your Recent, not even a space's managers. It is forgotten after 90 days.
+- If you lose access to a space, its documents no longer show in your stars
+  or Recent.
+
+## Needs a look and history (for managers)
+
+A space's managers and the super admins see **Needs a look (3)** on the space.
+It lists what changed access from outside the Library, with the date and who
+did it:
+
+- someone moved into a department that can see the space, with **Remove from
+  this space** and **Keep**;
+- someone moved out of it, or was switched off, with **Add back**;
+- someone's password or sign-in email was reset by another person;
+- "This file is also saved in Marketing › Company decks, where more people can
+  see it": the same file is saved in a place more people can see. It shows only
+  to readers who can see that other copy, and the person who saved it is not
+  told.
+
+Each item has **Resolved**, with an optional note.
+
+**History.** Every change to a space, a folder or a document is kept, and
+cannot be edited. A document's history is for its owner and the space's
+managers. It never keeps an address: a version is recorded by its type and
+site ("Google Slides (docs.google.com)"). Places are named when you read the
+history, and a place you cannot see reads "a place you can't see".
+
+## What the Library does not do
+
+- It keeps **links**, not files. Keeping files and links for people outside the
+  company come in a later phase (see `docs/LIBRARY_LATER.md`).
+- It never changes sharing at Google or Canva, and never fetches or opens a
+  pasted address.
+- It sends no email, WhatsApp or Chat message.
+- It never deletes for good: archive, withdraw and restore only.
+- It has no list of people per document. To limit one document, put it in a
+  more private place.
+- Opening a document from a Google bookmark is not seen by TaskFlow.
+
+Coming in the next update (1b): more private folders, Featured, New in your
+spaces, Coming up (end, notice and review dates), the dates each kind needs on
+the form, **Ask for it**, **Report a problem** and **Did you send it? Record
+it**.

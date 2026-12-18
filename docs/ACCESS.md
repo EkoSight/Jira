@@ -30,6 +30,7 @@ permission or changing the person's department:
 | Email marketing (marketing) | Contacts, audiences, campaigns, approvals, sending |
 | Goals | Objectives and key results |
 | Black marks and recognition | Black marks and their rules, kudos, performer of the month |
+| Company library | Using the company library and making its spaces |
 | Settings, reports and requests (admin) | System settings, board columns, dashboards, notes, feature requests |
 
 - Each area shows how many of its permissions are on, and has **All on** and
@@ -221,3 +222,59 @@ open on the Board, and every figure one they could already read elsewhere.
 | `task.create`, plus `task.assign` for someone else | Give a person a card |
 | `task.assign` | Hand a card over (unchanged server rules) |
 | Edit rights on the card (`can_edit`) | Move it to another status |
+
+## Company library
+
+Two permissions (`docs/LIBRARY_PLAN.md`), in the **Company library** area of
+the Team page:
+
+| Permission | Key | Comes with |
+|---|---|---|
+| Use the company library | `library.view` | Every role: super admin, admin, manager, member, viewer |
+| Make library spaces and look after the ones they manage | `library.manage` | Super admin and admin |
+
+No permission opens a limited space. Who sees what is set space by space:
+
+| Who | May |
+|---|---|
+| Anyone with `library.view`, while the Library is switched on | Use the Library; see every space open to everyone, viewers included; their own stars and Recent (nobody else sees a person's Recent) |
+| The people on a limited space's list, by name or through their department | See that space, its name, its count and what is in it. Nobody else learns that it exists, admins included |
+| Can add, or everyone in a space with "Everyone can add" on | Add documents and folders (folders go three levels deep at most) |
+| The space's managers (Manages) | Change its name and rules, its people, archive and restore it; move, archive and restore folders; its history and Needs a look. They see archived and more private folders in it |
+| The person who made a folder | Rename it |
+| `library.manage` | Make a space; they become its first manager. It never opens a space they are not on |
+| Super admins | See and manage every space; set up the starter spaces |
+| `settings.manage` | Switch the Library on and off (Settings → Workspace). The setting holds no space or document names |
+
+The rules every answer follows:
+
+- A space or folder the person cannot see answers exactly as one that never
+  existed: "Not found". No count, search result, history line or warning
+  gives it away. History names a place only when the reader can see it, and
+  otherwise says "a place you can't see".
+- A space that expects Restricted, and every more private folder, takes named
+  people only. The server refuses a department there.
+- A change that lets more people see something says how many and asks to
+  confirm before it saves.
+
+**The honest limits.** Admins see a limited space only when they are on its
+list, but this can be detected, not prevented:
+
+- An admin can reset the password of anyone below them, and a manager can do
+  so for members and viewers. When someone else resets the password or
+  changes the sign-in email of a person who can see a limited space, that
+  space's history records it and its managers and the super admins see it
+  under **Needs a look**.
+- Anyone with `user.edit` can move people between departments, their own
+  included, and `user.create` can add new people straight into one. When a
+  move or a new person changes who can see a limited space, the space records
+  who moved whom and from where, and a department grant shows it under
+  **Needs a look**.
+- Switching someone off ends every library grant they hold by name, recorded
+  with who did it. Switching them back on restores nothing: the space shows
+  that their access was ended, with **Add back**. A department grant keeps
+  working for the people still in that department.
+- Library access changes are not written to the HR audit (`attendance_audit`),
+  whose readers would otherwise see the names of spaces they are not in. The
+  Library keeps its own history, which cannot be changed or removed and never
+  stores a web address.

@@ -513,10 +513,17 @@ router.put('/templates/:key', requirePermission('settings.manage'), asyncHandler
   res.json({ template: await saveTemplate(req.currentUser, key, templateInput.parse(req.body || {})) });
 }));
 
-/** The workspace settings, with the on/off state of the Projects and To-dos modules. */
+/** The workspace settings, with the on/off state of the Projects, To-dos and Library modules. */
 async function settingsWithModules() {
   const s = await getSettings();
-  return { ...(await workspaceSettings(s)), modules: { projects: s.projects?.enabled !== false, todos: s.todos?.enabled !== false } };
+  // whether any library space exists, kept while the Library is off, so its switch says "Turn on and set up" only before the first ones
+  const { rows: [spaces] } = await query('SELECT EXISTS (SELECT 1 FROM library_spaces) AS x');
+  return {
+    ...(await workspaceSettings(s)),
+    // the same test requireModule() makes; the Library's default is { enabled: false }
+    modules: { projects: s.projects?.enabled !== false, todos: s.todos?.enabled !== false, library: s.library?.enabled !== false },
+    library_has_spaces: Boolean(spaces?.x),
+  };
 }
 
 router.get('/settings', requirePermission('settings.manage'), asyncHandler(async (req, res) => {
@@ -528,9 +535,9 @@ router.put('/settings', requirePermission('settings.manage'), asyncHandler(async
     rollout: z.object({ mode: z.enum(ROLLOUT_MODES), departmentIds: z.array(z.number().int().positive()).max(100) }).optional(),
     reminderMode: z.enum(REMINDER_MODES).optional(),
     // switching a module off hides it everywhere; its data is kept
-    modules: z.object({ projects: z.boolean().optional(), todos: z.boolean().optional() }).optional(),
+    modules: z.object({ projects: z.boolean().optional(), todos: z.boolean().optional(), library: z.boolean().optional() }).optional(),
   }).parse(req.body || {});
-  for (const key of ['projects', 'todos']) {
+  for (const key of ['projects', 'todos', 'library']) {
     if (body.modules?.[key] !== undefined) await updateSetting(key, { enabled: body.modules[key] }, req.currentUser.id);
   }
   const current = (await getSettings()).workspace || {};

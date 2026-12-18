@@ -38,7 +38,8 @@ import applicationRoutes from './routes/applications.js';
 import projectRoutes from './routes/projects.js';
 import todoRoutes from './routes/todos.js';
 import salesBroadcastRoutes from './routes/salesBroadcasts.js';
-import { requireProjectsEnabled, requireTodosEnabled } from './middleware/modules.js';
+import libraryRoutes from './routes/library/index.js';
+import { requireModule, requireProjectsEnabled, requireTodosEnabled } from './middleware/modules.js';
 import { requireAttendance } from './services/attendance.js';
 import chatRoutes, { chatEventsRouter } from './routes/googleChat.js';
 import marketingRoutes from './routes/marketing.js';
@@ -129,6 +130,9 @@ export function createTaskFlowRouter() {
   router.use('/todos', requireTodosEnabled, todoRoutes);
   // your own Google Chat link and alerts; the admin's view of the set-up
   router.use('/chat', chatRoutes);
+  // the company library: spaces, folders and documents as links (docs/LIBRARY_PLAN.md).
+  // Off until switched on (404 while off); behind check-in for changes, like every work page
+  router.use('/library', requireAttendance, requireModule('library', 'The Library is switched off'), requirePermission('library.view'), libraryRoutes);
 
   // Discussion and review threads. One mount for tasks, key results and goals,
   // because the conversation is the same shape wherever the work sits — and each

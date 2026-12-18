@@ -7,11 +7,19 @@
  * new default themselves).
  */
 import { useEffect, useState } from 'react';
+import { Link, useNavigate } from 'react-router-dom';
 import { api } from '../api/client.js';
-import { useRefData, useToast } from '../state/AppState.jsx';
+import { useAuth, useRefData, useToast } from '../state/AppState.jsx';
+import { clearLibraryAccess } from '../lib/libraryAccessCache.js';
 import { Badge, Modal, Spinner } from './ui.jsx';
 import { WIDGET_TYPES } from '../../../shared/workspaceWidgets.js';
 import { moveWidget, newWidget, removeWidget } from '../lib/workspace.js';
+
+/** The modules' names, for the switches and their messages. */
+const MODULE_LABELS = { projects: 'Projects', todos: 'To-dos', library: 'Library' };
+
+/** Said to anyone but a super admin when the Library is on with no space yet (plan, "Switching it on"). */
+const LIBRARY_FIRST_SPACES = 'A super admin sets up the first spaces. Until then the Library shows only to people who can make spaces.';
 
 const ROLE_WORDS = { super_admin: 'Super admins', admin: 'Admins', manager: 'Managers', member: 'Members', viewer: 'Viewers' };
 
@@ -96,8 +104,11 @@ function TemplateEditor({ template, catalogue, onClose, onSaved }) {
 }
 
 export default function WorkspaceSettings() {
-  const { departments } = useRefData();
+  const { departments, refresh } = useRefData();
+  const { user } = useAuth();
+  const navigate = useNavigate();
   const toast = useToast();
+  const [library, setLibrary] = useState(null); // GET /library/access while the Library is on
   const [data, setData] = useState(null);
   const [cfg, setCfg] = useState(null);
   const [editing, setEditing] = useState(null);
@@ -112,9 +123,33 @@ export default function WorkspaceSettings() {
   const saveModule = async (key, on) => {
     try {
       setCfg(await api.put('/workspace/settings', { modules: { [key]: on } }));
-      toast.success(`${key === 'projects' ? 'Projects' : 'To-dos'} switched ${on ? 'on' : 'off'}. Reload to see the menu change.`);
+      if (key === 'library') {
+        // the menu, the top-bar button and Ctrl K follow at once: the settings and the access answer are asked again
+        await refresh?.();
+        clearLibraryAccess();
+        toast.success(`${MODULE_LABELS[key]} switched ${on ? 'on' : 'off'}`);
+        if (on) await afterLibraryOn();
+        else setLibrary(null);
+        return;
+      }
+      toast.success(`${MODULE_LABELS[key] || key} switched ${on ? 'on' : 'off'}. Reload to see the menu change.`);
     } catch (err) { toast.error(err); }
   };
+
+  // what the Library holds once it is on: a super admin with no space yet goes to the set-up
+  const afterLibraryOn = async () => {
+    try {
+      const access = await api.library.access();
+      setLibrary(access);
+      if (!access?.has_spaces && user?.role === 'super_admin') navigate('/library/setup');
+    } catch {
+      setLibrary(null);
+    }
+  };
+  useEffect(() => {
+    if (!cfg?.modules?.library) return;
+    api.library.access().then((a) => setLibrary(a)).catch(() => setLibrary(null));
+  }, [cfg?.modules?.library]); // eslint-disable-line react-hooks/exhaustive-deps
   const saveMode = async (reminderMode) => {
     try { setCfg(await api.put('/workspace/settings', { reminderMode })); toast.success(reminderMode === 'TEST' ? 'Test mode: only you receive workspace reminders' : 'Saved'); } catch (err) { toast.error(err); }
   };
@@ -151,15 +186,25 @@ export default function WorkspaceSettings() {
 
       {cfg.modules && (
         <section className="card">
-          <div className="card-head"><h2>Projects and to-dos</h2></div>
+          <div className="card-head"><h2>Modules</h2></div>
           <div className="card-pad stack-sm">
             <p className="small muted" style={{ margin: 0 }}>Switching one off hides it everywhere: menus, fields, widgets and pages. Nothing is deleted, and tasks keep working.</p>
-            {[['projects', 'Projects', 'Each department\'s projects, with milestones, members and tasks'], ['todos', 'To-dos', 'Everyone\'s private to-dos and Today\'s plan']].map(([key, label, words]) => (
-              <label key={key} className="row small" style={{ gap: 8 }}>
-                <input type="checkbox" checked={cfg.modules[key]} onChange={(e) => saveModule(key, e.target.checked)} />
-                <span><strong>{label}</strong> · {words}</span>
-              </label>
-            ))}
+            {[['projects', 'Each department\'s projects, with milestones, members and tasks'], ['todos', 'Everyone\'s private to-dos and Today\'s plan'], ['library', 'The company library: links to the company\'s documents, in spaces with their own people']].map(([key, words]) => {
+              // while no space exists the Library's switch says what it leads to (the server says, so every browser agrees)
+              const setUp = key === 'library' && !cfg.modules.library && cfg.library_has_spaces === false;
+              return (
+                <label key={key} className="row small" style={{ gap: 8 }}>
+                  <input type="checkbox" checked={Boolean(cfg.modules[key])} onChange={(e) => saveModule(key, e.target.checked)} />
+                  <span><strong>{MODULE_LABELS[key]}</strong>{setUp ? ': Turn on and set up' : ''} · {words}</span>
+                </label>
+              );
+            })}
+            {cfg.modules.library && library && !library.has_spaces && (
+              user?.role === 'super_admin'
+                ? <p className="small" style={{ margin: 0 }}>No space yet. <Link to="/library/setup">Set up the library</Link></p>
+                : <p className="small muted" style={{ margin: 0 }}>{LIBRARY_FIRST_SPACES}</p>
+            )}
+            {cfg.modules.library === false && <p className="small muted" style={{ margin: 0 }}>The Library is off until someone turns it on here. Its addresses answer “not found” while it is off, and everything in it is kept.</p>}
           </div>
         </section>
       )}

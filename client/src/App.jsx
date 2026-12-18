@@ -43,6 +43,8 @@ const SalesLead = lazy(() => import('./pages/SalesLead.jsx'));
 const ShareRecording = lazy(() => import('./pages/ShareRecording.jsx'));
 const ShareChat = lazy(() => import('./pages/ShareChat.jsx'));
 const PhoneSetup = lazy(() => import('./pages/PhoneSetup.jsx'));
+// the company library: /library, /library/s/:spaceId, /library/s/:spaceId/f/:folderId, /library/d/:id
+const Library = lazy(() => import('./pages/library/Library.jsx'));
 import { AttendanceProvider } from './state/attendance.jsx';
 import { CallSessionProvider } from './components/sales/PhoneCall.jsx';
 
@@ -219,6 +221,14 @@ function Shell() {
           element={
             <Protected permission="marketing.view">
               <Suspense fallback={<Spinner label="Opening email marketing" />}><MarketingAutomation /></Suspense>
+            </Protected>
+          }
+        />
+        <Route
+          path="/library/*"
+          element={
+            <Protected permission="library.view">
+              <Suspense fallback={<Spinner label="Opening the library" />}><Library /></Suspense>
             </Protected>
           }
         />

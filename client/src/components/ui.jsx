@@ -209,7 +209,7 @@ function keepTabInside(event, box) {
   landingOn(stops, event.shiftKey ? last : first).focus();
 }
 
-export function Modal({ title, onClose, children, footer, size }) {
+export function Modal({ title, onClose, children, footer, size, label }) {
   const box = useRef(null);
 
   useEffect(() => {
@@ -243,7 +243,7 @@ export function Modal({ title, onClose, children, footer, size }) {
     <div className="modal-backdrop" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
       {/* "sheet" only differs on a narrow screen, where it rises from the bottom
           and sizes to its content instead of taking the whole display */}
-      <div ref={box} className={`modal ${size ? `modal-${size}` : ''}`} role="dialog" aria-modal="true" aria-label={typeof title === 'string' ? title : undefined}>
+      <div ref={box} className={`modal ${size ? `modal-${size}` : ''}`} role="dialog" aria-modal="true" aria-label={label || (typeof title === 'string' ? title : undefined)}>
         <div className="modal-head">
           <div className="grow truncate">{typeof title === 'string' ? <h2>{title}</h2> : title}</div>
           <button type="button" className="btn btn-ghost btn-icon" onClick={onClose} aria-label="Close">
@@ -323,7 +323,20 @@ const PATHS = {
   eye: 'M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12zm10 3a3 3 0 1 0 0-6 3 3 0 0 0 0 6z',
   download: 'M12 4v11M7 10l5 5 5-5M5 20h14',
   upload: 'M12 16V5M7 10l5-5 5 5M5 20h14',
+  // the company library
+  folder: 'M3 6.5A1.5 1.5 0 0 1 4.5 5H9l2 2h8.5A1.5 1.5 0 0 1 21 8.5v9a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 17.5v-11z',
+  lock: 'M6 11h12v9H6zM8.5 11V8a3.5 3.5 0 0 1 7 0v3',
+  star: 'M12 3.5l2.6 5.3 5.9.9-4.25 4.1 1 5.8L12 16.9l-5.25 2.7 1-5.8L3.5 9.7l5.9-.9L12 3.5z',
+  'star-filled': 'M12 3.5l2.6 5.3 5.9.9-4.25 4.1 1 5.8L12 16.9l-5.25 2.7 1-5.8L3.5 9.7l5.9-.9L12 3.5z',
+  globe: 'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM3 12h18M12 3c2.5 2.5 3.8 5.5 3.8 9s-1.3 6.5-3.8 9c-2.5-2.5-3.8-5.5-3.8-9S9.5 5.5 12 3z',
+  external: 'M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5',
+  share: 'M18 8a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM6 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6zm12 7a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM8.6 13.5l6.8 4M15.4 6.5l-6.8 4',
+  more: 'M5 12h.01M12 12h.01M19 12h.01',
+  help: 'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM9.6 9.2a2.5 2.5 0 1 1 3.4 2.3c-.6.3-1 .8-1 1.5v.5M12 16.5h.01',
 };
+
+// drawn filled rather than as an outline (a star you gave, beside the outline of one you did not)
+const FILLED = new Set(['star-filled']);
 
 export function Icon({ name, size = 16, style }) {
   return (
@@ -331,9 +344,9 @@ export function Icon({ name, size = 16, style }) {
       width={size}
       height={size}
       viewBox="0 0 24 24"
-      fill="none"
+      fill={FILLED.has(name) ? 'currentColor' : 'none'}
       stroke="currentColor"
-      strokeWidth="1.9"
+      strokeWidth={name === 'more' ? 3 : 1.9}
       strokeLinecap="round"
       strokeLinejoin="round"
       style={style}

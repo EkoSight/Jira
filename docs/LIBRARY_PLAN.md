@@ -1504,8 +1504,9 @@ Where this plan answers a point differently from the change a review proposed:
 7. **Search stays a GET**, like every TaskFlow search, with an nginx log line
    that drops query strings; the address check, which carries document
    addresses, becomes a POST.
-8. **Phases 2 to 4 stay in this file**, condensed, because this step writes one
-   plan. They move to `docs/LIBRARY_LATER.md` when phase 1 is adopted.
+8. **Phases 2 to 4 moved to `docs/LIBRARY_LATER.md`** when phase 1 was
+   adopted (17 December 2026). They were kept here, condensed, while this was
+   one plan.
 
 ## New permission keys for the owner to approve
 

@@ -5,6 +5,7 @@ import { REFRESH_MS, applyBranding, cachedBranding, fetchBranding, rememberLook,
 import { clearPhotoVersions, loadPhotoVersions } from '../lib/photos.js';
 import { clearOfflineCopies } from '../lib/offline.js';
 import { accessChanged, signInRefused } from '../lib/access.js';
+import { clearLibraryAccess } from '../lib/libraryAccessCache.js';
 
 const AuthContext = createContext(null);
 const ToastContext = createContext(null);
@@ -26,6 +27,8 @@ export function ToastProvider({ children }) {
     () => ({
       info: (m) => push(m, 'info'),
       success: (m) => push(m, 'success'),
+      // amber: done, with something worth knowing (a library copy of a link anyone can open)
+      warning: (m) => push(m, 'warning'),
       error: (m) => push(typeof m === 'string' ? m : m?.message || 'Something went wrong', 'error'),
     }),
     [push],
@@ -78,6 +81,8 @@ export function AuthProvider({ children }) {
     // belong to this sign-in only
     workspaceCache.clear();
     clearOfflineCopies();
+    // what the library showed this person is asked again by the next sign-in
+    clearLibraryAccess();
     setBootError(null);
     setUser(null);
     // a check it cuts short (a refusal at open, say) no longer clears this itself
@@ -89,6 +94,7 @@ export function AuthProvider({ children }) {
       tokenStore.clear();
       workspaceCache.clear();
       clearOfflineCopies();
+      clearLibraryAccess();
       setBootError(null);
       setUser(null);
     });

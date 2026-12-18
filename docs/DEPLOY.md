@@ -187,6 +187,42 @@ server {
 HTTPS is required, not optional: the PWA's service worker, desktop notification
 permission and "install to home screen" all refuse to work over plain HTTP.
 
+**Suggested: keep the Library's search words out of the access log.** Library
+search is a GET, so what people search for (`?q=term sheet Example Capital`)
+would otherwise be written to nginx's access log with every request. These
+lines log `/api/taskflow/library/` requests without the query string, and
+without the Referer (the page address can carry the same words). Everything
+else is logged as before. Pasted document addresses never reach a query
+string: the address check is a POST.
+
+```nginx
+# In the same site file, above the server block (this is the http context)
+log_format taskflow_library '$remote_addr - $remote_user [$time_local] '
+                            '"$request_method $uri $server_protocol" $status $body_bytes_sent '
+                            '"$http_user_agent" $request_time';
+
+server {
+    # … the lines above, unchanged …
+
+    location /api/taskflow/library/ {
+        access_log /var/log/nginx/access.log taskflow_library;
+        proxy_pass http://127.0.0.1:4000;
+        proxy_http_version 1.1;
+        proxy_set_header Host              $host;
+        proxy_set_header X-Real-IP         $remote_addr;
+        proxy_set_header X-Forwarded-For   $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+    }
+}
+```
+
+`$uri` is the path alone; `$request` (used by the default `combined` format)
+would include the query string. A `location` does not inherit `proxy_pass`,
+so the proxy lines are repeated. Check and reload with `sudo nginx -t && sudo
+systemctl reload nginx`. Error logs can still name a URL when nginx itself
+fails a request; they are kept as before. TaskFlow's own server does not log
+request addresses.
+
 ```bash
 sudo certbot --nginx -d taskflow.ekosight.com
 ```

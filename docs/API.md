@@ -1621,3 +1621,129 @@ with the app secret) also takes staff numbers' `messages`,
 phone number id, with bodies up to 3 MB. `POST /s/whatsapp/partner/:secret`
 takes the same from a partner; 404 unless `WHATSAPP_CHAT_SYNC_PARTNER_SECRET`
 is set and matches.
+
+## Library
+
+Under `/library`, behind the Library switch (Settings → Workspace,
+`PUT /workspace/settings { modules: { library: true } }`, `settings.manage`;
+off by default; `GET /workspace/settings` also says `library_has_spaces`,
+whether any space exists, so the switch reads "Turn on and set up" only
+before the first ones). See `docs/LIBRARY_PLAN.md`. The mount is
+`requireAttendance`, then the switch, then `library.view`:
+
+- switched off: every route answers 404 "The Library is switched off". The
+  data is kept. `GET /settings` carries only `library: { enabled }`, never a
+  name;
+- without `library.view`: 403;
+- before the day's check-in: reads work, changes answer as every work page
+  does (super admins are never asked to check in).
+
+**One rule for what a person sees.** A space open to everyone is seen by
+everyone who can use the Library, viewers included. A limited space, its name,
+its count and everything in it, only by the people on its list (by name or
+through their department) and super admins. Admins are treated like anyone
+else. Archived spaces and folders, and more private folders, are seen only by
+the space's managers and super admins (and, for a more private folder, the
+people on its list). A hidden id and an id never used answer the same
+`404 { "error": "Not found" }`. Seen but not allowed answers 403.
+
+A change that lets more people see something answers 409 until it is sent
+again with `confirm_widen: true`. The body follows the usual error shape:
+`{ "error": "2 more people will be able to see everything in this space: Priya Example, Sam Example. Confirm to save.", "details": { "code": "WIDENS_ACCESS", "adds": 2, "sample": [names], "documents": 1 } }`.
+`documents` counts only what the caller can see.
+
+Roles in a space: `VIEW` (Can view), `ADD` (Can add), `MANAGE` (Manages).
+Audiences: `EVERYONE`, `LIMITED`. Expected sharing: `RESTRICTED`, `DOMAIN`,
+`ANYONE_WITH_LINK`.
+
+**Overview**
+
+| Method | Route | Permission and notes |
+|---|---|---|
+| GET | `/library/access` | `{ has_spaces, can_make_space, can_set_up, starters_left[{ key, name }] }`. `can_make_space` is `library.manage`; `can_set_up` and `starters_left` are for super admins only (others get `false` and `[]`) |
+| GET | `/library/home` | `{ spaces[], owners[{ id, full_name }], starred[], recent[], new_in_spaces[], featured[], coming_up[] }`. `owners`: the owners of every document the caller can see, for the Owner filter. A space is `{ id, name, description, icon, color, position, audience, my_role, people_count (limited spaces only, else null), item_count, updated_at, archived }`; counts are of what the caller can see. `starred`: the caller's stars, up to 50. `recent`: the caller's own opens in the last 30 days, up to 20, each with `last_used_at` (nobody else ever sees them; rows go after 90 days). The last three are empty until phase 1b |
+
+A document row, wherever one appears, is `{ id, title, kind, status,
+space{ id, name }, folder{ id, name }|null, path[{ id, name }], version{ id,
+no, label, link_type, url, added_at }|null, owner{ id, full_name, avatar_color
+}|null, sharing{ value, how, by_name, at, wider, narrower }, next_date|null,
+tags[], starred, featured, archived, limited, created_at, can{ edit, move, archive } }`.
+`limited` is the limited-place test the server applies everywhere (a limited or
+archived space, or a more private or archived folder above it).
+`version` is the current one only; `url` is its clean address. `path` lists
+the folders from the space down. `next_date` is the nearest notice date,
+expiry or review date from today. `wider` and `narrower` compare the sharing
+with what the space expects.
+
+**Spaces**
+
+| Method | Route | Permission and notes |
+|---|---|---|
+| POST | `/library/spaces/starter` | Super admins — `{ spaces?[{ key, name? }] }`; without `spaces`, all 13. A new name holding a web address → 400 before anything is made, as for `POST /spaces`. Makes the starters not yet made, with their folders (a folder the starter marks private is made more private: only managers see it until it has a list), adds the caller as Manages, and skips the rest without a word → 201 `{ spaces[] }` (200 with `[]` when none were left) |
+| POST | `/library/spaces` | `library.manage` — `{ name, description?, icon?, color?, audience, everyone_can_add?, expected_sharing?, people?[{ user_id, role }], departments?[{ department_id, role }], folders_from_starter? }` → 201, the same answer as `GET /spaces/:id` without `folders`. The maker is added as Manages. `expected_sharing` defaults to `RESTRICTED` for a limited space and `DOMAIN` for an open one. A starter's folders can be copied; the space gets no starter mark |
+| GET | `/library/spaces/:id` | Can see it — `{ space{ …the space above, everyone_can_add, expected_sharing, source_url, archived_at, created_at }, my_role, needs_look (open items, managers only, else null), can{ add, manage }, folders[], owners[{ id, full_name }] }`. `owners`: the owners of the documents in the space the caller can see, for the Owner filter. A folder is `{ id, parent_id, name, description, position, depth, is_private, archived, item_count, folder_count, can{ rename, manage, add } }` |
+| PATCH | `/library/spaces/:id` | The space's managers — `{ name?, description?, icon?, color?, position?, audience?, everyone_can_add?, expected_sharing?, source_url?, confirm_widen?, convert_departments? }` → the space, with `change{ adds, removes }`. Limited to Everyone answers 409 `WIDENS_ACCESS` without `confirm_widen` when anyone would gain access ("Everyone can add" changes who may add, not who may see). Restricted while departments are on the list → 409 `{ error, details: { code: "NAMED_PEOPLE_ONLY", departments[{ id, name, role, people }] } }` unless `convert_departments: true`: the department grants end and their people are added by name, so nobody's access changes. `source_url` must be a usable address |
+| GET | `/library/spaces/:id/people` | Can see it — `{ audience, people[{ id, full_name, avatar_color, role, uses_library, super_admin }], departments[{ id, name, role, switched_off, people[] }], super_admins: n }`. Only unended grants. A super admin named on the space is listed with `super_admin: true`; like `people_count`, the screens leave them out of the count (they see every space) |
+| POST | `/library/spaces/:id/people/preview` | The space's managers — the body of `PUT /people`, plus `audience?` and `everyone_can_add?` → `{ adds, removes, sample_adds[], sample_removes[], documents, folders_for[{ user_id, full_name, folders[{ id, name, archived? }] }], can_be_reset_by: n, can_move_people_in: n }`. Saves nothing; worked out exactly as the change is. `adds`, `documents` and `folders_for` also count people who gain only more private or archived folders (someone raised to Manages, for example); someone added as Manages is told every top folder, archived ones too (`archived: true`) |
+| PUT | `/library/spaces/:id/people` | The space's managers — `{ people[{ user_id, role }], departments?[{ department_id, role }], confirm_widen? }`, the whole list → the people list, with `change{ adds, removes }`. Grants left out end and keep their rows; a changed role ends the old grant and starts a new one. 400 for a department on a space that expects Restricted (`NAMED_PEOPLE_ONLY`), a department as Manages, a switched-off person ("… is switched off. Switch them on from the Team page first."), and a manager taking away their own Manages (super admins may) |
+| POST | `/library/spaces/:id/archive` | The space's managers — hidden from everyone but its managers and super admins; nothing is removed |
+| POST | `/library/spaces/:id/restore` | The space's managers — `{ confirm_widen? }`; 409 `WIDENS_ACCESS` when people would see it again |
+| GET | `/library/spaces/:id/activity?cursor=&limit=` | The space's managers (super admins manage every space) — `{ entries[{ id, at, action, actor{ id, full_name }|null, space, folder, item, version_id, detail, people{ id: full_name } }], next_cursor }`, newest first, up to 100 (default 50). Places are stored as ids and named when read: one the caller cannot see shows as `{ id: null, name: "a place you can't see" }`, and an entry about a document the caller cannot see is left out. A resolved Needs a look item (`FLAG_RESOLVED`) shows only when the reader could see that item in Needs a look now (they manage its space and can see the documents and folder it names). A `cursor` TaskFlow did not give → 400 |
+| GET | `/library/spaces/:id/needs-look?resolved=1` | The space's managers — `{ flags[{ id, kind, text, tone, actions[], raised_at, raised_by, subject{ id, full_name, avatar_color, active }, folder, item, other_item, facts, resolved_at, resolved_by, resolution }], reasons[] }`. Kinds in 1a: `ACCESS_GAINED_BY_DEPARTMENT` (actions `REMOVE_FROM_SPACE`, `KEEP`), `ACCESS_LOST_BY_DEPARTMENT` and `MEMBER_SWITCHED_OFF` (`ADD_BACK`), `MEMBER_ACCOUNT_RESET` and `SAME_FILE_WIDER` (no actions). `facts` is `{ role, what: PASSWORD\|EMAIL\|null, cause: MOVED\|SWITCHED_ON\|NEW_PERSON\|PERMISSIONS\|null, from_department{ id, name }\|null, to_department{ id, name }\|null, via: NAMED\|null, uses_library: false\|null }`: `cause` PERMISSIONS when only `library.view` given or taken away explains the change (even in a save that also moves the person), `via` NAMED when the person is named on the space rather than in through a department, `uses_library` false when the person cannot use the Library now and sees the space once `library.view` is given back. A gain is folded into an open gain item for the same person only when it is `library.view` given back after that item was raised while it was taken away, with nothing lost there since. An item naming a document or folder the caller cannot see is left out. `reasons` is empty until 1b |
+| POST | `/library/flags/:id/resolve` | The space's managers — `{ note? }` (up to 500 characters, no web addresses) → `{ flag }`. Resolving again changes nothing. A flag the caller cannot see → 404 |
+
+**Folders**
+
+| Method | Route | Permission and notes |
+|---|---|---|
+| POST | `/library/folders` | Can add in the space (or everyone, when "Everyone can add" is on) — `{ space_id, parent_id?, name, description? }` → 201 `{ folder }`. Three levels at most. 403 "You can see this space but not add to it. Ask one of its managers." |
+| PATCH | `/library/folders/:id` | `{ name?, description? }`: the space's managers and the folder's maker. `{ position?, parent_id?, confirm_widen? }`: the space's managers, within the same space, never inside itself or a folder within it, and three levels at most → `{ folder, change{ adds, removes } }`. A move that lets more people see it → 409 `WIDENS_ACCESS` |
+| POST | `/library/folders/:id/archive` | The space's managers — `{ with_documents? }`. A folder that still holds documents → 409 `{ details: { code: "FOLDER_HAS_DOCUMENTS", documents: n } }` unless `with_documents: true` |
+| POST | `/library/folders/:id/restore` | The space's managers — `{ confirm_widen? }` |
+
+**Search**
+
+| Method | Route | Permission and notes |
+|---|---|---|
+| GET | `/library/search?q=&space_id=&folder_id=&kind=&type=&status=&sharing=&owner_id=&tag=&starred=1&has_date_within=&archived=1&sort=&cursor=&limit=` | Can use the Library — `{ words[], folders[{ id, name, space{ id, name }, path[] }], items[document rows], total, archived_hidden, next_cursor }`. Titles, kinds (their labels and search words), tags, the space's name, the folder path, the other party, the reference no. and the description; never the words inside a document. Filler words ("latest", "the", "v8") are dropped and plurals folded (`words` shows what was searched for), and **every word must match**. `%` and `_` are taken literally. Rank: a word in the title before one in the kind, place or tags, before one elsewhere; the caller's own star, their own open in the last 30 days and Featured lift a row. `folders` ("Go to folder") lists visible folders whose path holds every word, on the first page only, and is empty when a document filter is set. `folder_id` includes the folders below it. `type` is a link type (`GOOGLE_SLIDES`, `CANVA_DESIGN`, …); `sharing` is a recorded answer; `has_date_within` is 1 to 3650 days (a notice, expiry or review date from today). Archived documents are left out and counted in `archived_hidden` unless `archived=1`. `sort`: `relevance` (default), `updated`, `title`. `limit` up to 50 (default 30). A hidden or never-used `space_id`/`folder_id` → 404; an unknown filter value or a `cursor` TaskFlow did not give → 400. Only documents and folders the caller can see are searched, in one query: a hidden folder's name never makes a result |
+
+**Documents**
+
+| Method | Route | Permission and notes |
+|---|---|---|
+| GET | `/library/items?space_id=&folder_id=&within=1&kind=&type=&status=&sharing=&owner_id=&tag=&starred=1&has_date_within=&archived=1&sort=&cursor=&limit=` | Can see the place — `{ items[document rows], total, archived_hidden, next_cursor }`. With `folder_id`, that folder's documents; with `space_id` alone, the documents at the top of the space (in no folder), or with `within=1` every document in the space the caller can see, folders included (the space page sends it when a filter is set); with neither, every document the caller can see. `sort`: `newest` (default), `title`, `date` (reads as `newest` until 1b's date sort). `limit` up to 100 (default 50) |
+| POST | `/library/items/check-url` | Can use the Library — `{ url, title?, space_id?, folder_id?, kind? }` → `{ link_type, label, clean_url, published, canva_edit, site, suggested_kind, matches[], same_title[] }`. A POST so pasted addresses stay out of logs. TaskFlow never fetches the address. `matches` ("Already in the library?") are the documents in places the caller can see that hold the same file, never a withdrawn version: `{ id, title, version_no, version_id, current, archived, can_add_version, space, path, place }`. `same_title` (with a place and a title) lists up to 5 Current documents in that folder whose title starts the same way ("Add as a new version of …?"), each `{ id, title, kind, version, can_add_version, space, path, place }`. `can_add_version` says whether the caller may add a version to it (its owner, the person who added it, the space's managers), so the screen offers "Add as a new version" only then. An address that cannot be saved → 400 with the reason (only http and https; not localhost or a private address; no user name or password) |
+| POST | `/library/items` | Can add in the place — `{ space_id, folder_id?, url, title, kind?, status?, owner_user_id?, source_sharing?, description?, tags?[], counterparty?, reference_no?, jurisdiction?, signed_on?, filed_on?, effective_on?, granted_on?, expires_on?, review_on?, notice_days?, details?{ class?, next_fee_due? }, version_label?, version_note?, confirm_duplicate? }` → 201 `{ item }` (the `item` of `GET /items/:id`). The document and its first version in one transaction. `kind` is suggested from the link, title and folder when left out. The owner defaults to the caller and must be someone who can see the place (400 otherwise). The same file in a place the caller can see → 409 `{ error: "Already here: … Open it, add this as a new version, or save anyway.", details: { code: "ALREADY_HERE", matches[] } }` unless `confirm_duplicate: true` (a copy the caller cannot see is never mentioned). A Google link published on the web is recorded as Published from its own address; otherwise `source_sharing` is recorded with who gave it and when, and left out it reads Not checked. No web addresses in the title, tags or version label (400). `file_id` is never accepted |
+| POST | `/library/items/bulk` | Can see the place — `{ space_id, folder_id?, source_sharing?, rows[{ title, url, kind?, folder_id?, confirm_duplicate? }] }`, 1 to 100 rows (more → 400 "Save up to 100 at a time") → `{ batch, saved[{ row, item }], refused[{ row, error, code?, matches? }] }`. Each row is checked as `POST /items` is, earlier rows of the same request included; `row` is its place in the request, from 0. A row whose folder is hidden or never used is refused as "Not found"; a row where the caller cannot add is refused in plain words. Each saved document gets its own history entry carrying the shared `batch` number. A hidden space → 404 for the whole request |
+| GET | `/library/items/:id` | Can see it — `{ item{ …a document row, kind_label, place, description, counterparty, reference_no, jurisdiction, signed_on, filed_on, effective_on, granted_on, expires_on, review_on, notice_days, notice_on, details, created_by, updated_at, archived_at, archived_by }, versions[{ id, no, label, note, link_type, type_label, url, added_at, added_by, current, superseded_at, superseded_by }], claims[] (empty until 1b), people_summary{ audience, limited, private, count, super_admins }, can{ edit, add_version, fix, withdraw, move, archive, restore, feature, history } }`. `url` is the clean address. Withdrawn versions are listed only for the space's managers and super admins, with `withdrawn, withdrawn_at, withdrawn_by, withdrawn_reason`; nobody else learns they exist. `notice_on` is worked out from `expires_on` and `notice_days`. `people_summary.private`: the space is archived or a folder above the document is more private or archived, so only the space's managers can be named its owner |
+| PATCH | `/library/items/:id` | The document's owner, the person who added it and the space's managers — any field of `POST /items` except the place, the link and the version → the answer of `GET /items/:id`. The history keeps before and after for status, owner, kind and dates, and names the other fields changed without copying them. The place changes only through `move` |
+| PUT | `/library/items/:id/sharing` | The document's editors — `{ source_sharing }` (`UNKNOWN`, `RESTRICTED`, `DOMAIN`, `ANYONE_WITH_LINK`, `PUBLIC`): how it is shared at Google or Canva, as the caller says, recorded with who and when → the answer of `GET /items/:id`. `sharing.wider`/`narrower` compare it with what the space expects |
+| POST | `/library/items/:id/versions` | The document's editors — `{ url, label?, note?, expires_on?, source_sharing? }` → 201, the answer of `GET /items/:id`. One transaction: the current version is superseded and the new one, numbered after the highest, is current. Stars, the place, the history and the TaskFlow link stay with the document. The recorded sharing was about the old file, so it reads Not checked again when the new link is another file, unless `source_sharing` is given |
+| PATCH | `/library/items/:id/versions/:versionId` | The document's editors — Fix this link: `{ url?, label?, note?, confirm_duplicate? }` → the answer of `GET /items/:id`, with no new version number. The address is checked and compared again (409 `ALREADY_HERE` for the same file in another document the caller can see). The history keeps the old and new link type and host, never the address. A withdrawn version → 400 "Restore this version before fixing its link" (404 to anyone but managers) |
+| POST | `/library/items/:id/versions/:versionId/withdraw` | The space's managers and super admins — `{ reason }` (up to 300 characters, no web addresses) → the answer of `GET /items/:id`. The version and its address are hidden from everyone else, in every answer. Withdrawing the current one makes the latest version that is not withdrawn current again; with none left the document has no link (`version: null`) |
+| POST | `/library/items/:id/versions/:versionId/restore` | The space's managers and super admins → the answer of `GET /items/:id`. It comes back as an older version, so the current link does not change under anyone; only when no version is current does it become the current one |
+| POST | `/library/items/move/preview` | The document's editors, who can add where they go — the body of `move` → `{ documents, adds, removes, sample_adds[], sample_removes[], widening, narrowing, needs_manager, needs_manager_spaces[{ id, name }], managers[], from[{ space, documents }], to{ space, path, place } }`. `needs_manager_spaces` are the spaces whose documents' move widens and that the caller does not manage. Saves nothing; worked out exactly as the move is. `adds` and `removes` count each person once, however many documents they gain or lose |
+| POST | `/library/items/move` | The same — `{ item_ids[] (1 to 100), space_id, folder_id?, confirm_widen? }` → `{ moved, items[document rows], change{ adds, removes, sample_removes[] } }`. A move that lets more people see a document needs Manages on the space it leaves (or a super admin): anyone else gets 403 `{ error: "Moving to … would let 7 more people see it. Ask a manager of … to move it (names).", details: { code: "NEEDS_MANAGER", managers[] } }`, whatever `confirm_widen` says. A manager gets 409 `WIDENS_ACCESS` until `confirm_widen: true`. A move that narrows access needs no confirmation; the answer says who loses it. Any hidden document or destination → 404 for the whole request, and nothing moves |
+| POST | `/library/items/archive` | The document's editors — `{ item_ids[] }` (1 to 100) → `{ archived, items[document rows] }`. Archived documents stay where they are and visible to the same people; lists and search leave them out unless `archived=1` and count them in `archived_hidden`. Any hidden document → 404, and nothing is archived |
+| POST | `/library/items/:id/restore` | The document's editors → the answer of `GET /items/:id` |
+| PUT | `/library/items/:id/star` | Can see it — the caller's own star → `{ starred: true }` |
+| DELETE | `/library/items/:id/star` | Can see it → `{ starred: false }` |
+| POST | `/library/items/:id/used` | Can see it — `{ action }` (`OPEN`, `COPY`, `EMAIL`, `SHARE`) → 204. For the caller's own Recent: one row per person, document and day, read by nobody else, removed after 90 days |
+| GET | `/library/items/:id/activity?cursor=&limit=` | The document's owner, the space's managers and super admins (anyone else who can see it: 403) — `{ entries[{ id, at, action, actor, space, folder, item, version_id, detail, text }], next_cursor }`, newest first, up to 100 (default 50). As for a space's history, places are named when read and a place the caller cannot see shows as `{ id: null, name: "a place you can't see" }`. `text` is the entry in plain words ("Moved from a place you can't see to Sample Marketing, which let more people see it"). Each entry also has `people{ id: full_name }`, naming the people its `detail` mentions. Actions: `ITEM_ADDED`, `ITEM_EDITED`, `SHARING_RECORDED`, `ITEM_MOVED`, `VERSION_ADDED`, `LINK_FIXED`, `VERSION_EDITED`, `VERSION_WITHDRAWN`, `VERSION_RESTORED`, `ITEM_ARCHIVED`, `ITEM_RESTORED`, and `FLAG_RESOLVED` (a `SAME_FILE_WIDER` item about it resolved; for the space's managers and super admins only, never shown to the owner) |
+
+Every route with `:id` resolves what the caller can see before what they may
+do: a hidden document, a version of another document, and an id never used
+all answer `404 { "error": "Not found" }`; a document the caller can see but
+not change answers 403 ("Only the document's owner, the person who added it
+and the space's managers can change it"). When the same file is saved in two
+places and one lets people see it who cannot see the other, the narrower
+space's Needs a look gets `SAME_FILE_WIDER` ("This file is also saved in …,
+where more people can see it"), shown only to readers who can see both copies
+and always to super admins. The person saving is never told.
+
+**Outside the API.** `GET /manifest.webmanifest` adds a Library shortcut
+(`/library`). The nightly worker removes Recent rows older than 90 days.
+Changes on the Team page (a new person, a department move, switching someone
+off or on, a role or permission change, a password reset or sign-in email
+change by someone else) are recorded in the space's history and, where the
+plan says so, under Needs a look. They never stop the Team page change.

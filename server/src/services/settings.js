@@ -602,6 +602,10 @@ export const DEFAULT_SETTINGS = {
   projects: { enabled: true },
   // To-dos and the notebook (docs/TODOS.md). Off hides every surface; the data is kept.
   todos: { enabled: true },
+  // The company library (docs/LIBRARY_PLAN.md). Off until a holder of
+  // settings.manage turns it on. Every signed-in person can read GET /settings,
+  // so this never holds a space, folder or document name.
+  library: { enabled: false },
 };
 
 const isPlainObject = (v) => v && typeof v === 'object' && !Array.isArray(v);
