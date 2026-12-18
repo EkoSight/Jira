@@ -12,7 +12,14 @@
  *   - Every row must name the open chat's number; one that names another
  *     number stops the chat.
  *   - An id is marked as synced only from the server's `settled` list.
- *     Failures stay queued and are retried with backoff (2 s to 60 s).
+ *     Failures stay queued and are retried with backoff (2 s to 60 s, give
+ *     or take a fifth, so many tabs do not retry at once); retryNow() (the
+ *     browser is back online) tries at once. An answer that settles nothing
+ *     counts as a failure, so a lost acknowledgement is sent again later and
+ *     the server, which knows the id, only confirms it.
+ *   - The chat's number comes from the caller (read off the page, see
+ *     names.js), or else from the rows' ids; rows with bare ids are sent as
+ *     web:<number>:<id>.
  *
  * transport: {
  *   chatChanged(gen)                       → cancels requests of older generations
@@ -29,9 +36,11 @@
   const BACKOFF_MAX = 60000;
 
   class ChatSync {
-    constructor({ transport, cache, onState = () => {}, order = null, now = () => new Date(), setTimer = (fn, ms) => setTimeout(fn, ms), clearTimer = (h) => clearTimeout(h), grantMinutes = 30 }) {
-      Object.assign(this, { transport, cache, onState, order, now, setTimer, clearTimer, grantMinutes });
+    constructor({ transport, cache, onState = () => {}, onSkip = () => {}, order = null, now = () => new Date(), setTimer = (fn, ms) => setTimeout(fn, ms), clearTimer = (h) => clearTimeout(h), random = Math.random, grantMinutes = 30 }) {
+      Object.assign(this, { transport, cache, onState, onSkip, order, now, setTimer, clearTimer, random, grantMinutes });
       this.gen = 0;
+      this.retries = 0; // since the extension started, for the health report
+      this.lastSyncAt = null;
       this.paused = false;
       this.reset();
       this.state = { name: 'IDLE' };
@@ -46,6 +55,7 @@
       this.skipped = 0;
       this.sending = false;
       this.backoff = 0;
+      this.batchTries = 0;
       if (this.timer) this.clearTimer(this.timer);
       this.timer = null;
     }
@@ -71,16 +81,19 @@
 
     pause() { this.paused = true; this.stop('PAUSED'); }
 
-    async resume(descs) { this.paused = false; return this.openChat(descs); }
+    async resume(descs, ident = null) { this.paused = false; return this.openChat(descs, ident); }
 
     /** Nothing readable is open (no chat, or the page could not be read). */
     closeChat(name = 'IDLE', extra = {}) { this.stop(name, extra); }
 
-    /** A chat was opened (or the open one changed): identify it, ask TaskFlow, then send what is on screen. */
-    async openChat(descs) {
+    /**
+     * A chat was opened (or the open one changed): identify it (`ident` from
+     * the page, else from the rows' ids), ask TaskFlow, then send what is on screen.
+     */
+    async openChat(descs, ident = null) {
       const gen = this.newGeneration();
       if (this.paused) { this.setState('PAUSED'); return; }
-      const ident = TFWA.identifyChat(descs);
+      ident = ident || TFWA.identifyChat(descs);
       if (!ident.number) { this.setState('NOT_IDENTIFIED', { reason: ident.reason }); return; }
       this.chat = ident.number;
       this.firstRows = descs;
@@ -125,7 +138,7 @@
       for (const d of descs) {
         const r = TFWA.readRow(d, { chat: this.chat, order: this.order, now: this.now(), live });
         if (r.skip === 'OTHER_CHAT') { this.stop('NOT_IDENTIFIED', { reason: 'MIXED_NUMBERS' }); return; }
-        if (!r.item) { skipped += 1; continue; }
+        if (!r.item) { skipped += 1; this.onSkip(r.skip); continue; }
         if (this.queue.has(r.item.providerId)) continue;
         if (await this.cache.has(this.chat, r.item.providerId)) continue;
         if (gen !== this.gen) return;
@@ -165,10 +178,17 @@
       this.sending = false;
       if (!res.ok) { this.failed(res, gen, 'send'); return; }
       const settled = Array.isArray(res.body?.settled) ? res.body.settled.filter((id) => this.queue.has(id)) : [];
+      if (!settled.length && res.body?.stop !== 'DO_NOT_SYNC') {
+        // an answer that settles nothing: try again later rather than at once
+        this.failed({ ok: false, status: 0, body: { code: 'NOTHING_SETTLED' } }, gen, 'send');
+        return;
+      }
       await this.cache.confirm(number, settled);
       if (gen !== this.gen) return;
       for (const id of settled) this.queue.delete(id);
       this.backoff = 0;
+      this.batchTries = 0;
+      this.lastSyncAt = this.now().toISOString();
       if (res.body?.stop === 'DO_NOT_SYNC') { this.stop('NOT_A_LEAD', { reason: 'DO_NOT_SYNC' }); return; }
       if (this.queue.size) this.schedule(0);
       else this.setState('SYNCED', { last: res.body?.counts || null, skipped: this.skipped || 0 });
@@ -188,10 +208,21 @@
       }
       // the network, the server, or too many at once: keep everything queued and try again later
       this.backoff = Math.min(BACKOFF_MAX, this.backoff ? this.backoff * 2 : BACKOFF_MIN);
-      this.setState('RETRYING', { in_ms: this.backoff, pending: this.queue.size, step });
+      this.retries += 1;
+      this.batchTries += 1;
+      const wait = Math.round(this.backoff * (0.8 + 0.4 * this.random()));
+      this.setState('RETRYING', { in_ms: wait, pending: this.queue.size, step, tries: this.batchTries });
       if (step === 'check') {
-        this.retryGrant(gen, this.backoff);
-      } else this.schedule(this.backoff);
+        this.retryGrant(gen, wait);
+      } else this.schedule(wait);
+    }
+
+    /** The browser is back online (or the person came back): a waiting retry goes now. */
+    retryNow() {
+      if (this.state.name !== 'RETRYING' || this.sending || !this.chat) return;
+      const gen = this.gen;
+      if (this.grant) this.schedule(0);
+      else this.retryGrant(gen, 0);
     }
 
     retryGrant(gen, ms = 0) {

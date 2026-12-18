@@ -17,7 +17,8 @@
  *   - Per-chat grants: /check answers with a grant signed for this sign-in and
  *     this one number. /messages refuses the whole batch unless the grant, the
  *     body's number, every item's own number and every item's message id name
- *     the same chat.
+ *     the same chat (`web:<number>:<id>` ids, from 1.1.0, name it in the id
+ *     and must state their direction).
  *   - /messages answers `settled` (ids the extension may mark as synced) only
  *     after the transaction commits.
  */
@@ -33,7 +34,7 @@ import {
   MESSAGE_KINDS, bumpCount, chatDnsFor, chatSyncSettings, chatTimeZone, endExtSessions, getStaffNumber, last4, matchChatParty, numberStores, storeChat,
 } from './waChatSync.js';
 
-export const EXTENSION_VERSION = '1.0.0';
+export const EXTENSION_VERSION = '1.1.0';
 /** The oldest extension version the server still accepts; raise it to switch a broken version off. */
 export const MIN_EXTENSION_VERSION = process.env.WA_EXTENSION_MIN_VERSION || '1.0.0';
 
@@ -49,6 +50,9 @@ export const MESSAGES_PER_MINUTE = 600;
 
 // the exact shape of a one-to-one message's id in WhatsApp Web; anything else is refused
 export const DATA_ID = /^(true|false)_(\d{8,15})@c\.us_([A-Za-z0-9]{8,64})$/;
+// since December 2026 WhatsApp Web's ids hold no number: extension 1.1.0 sends web:<chat number>:<message id>,
+// with the chat it read off the page and the side it read off the bubble
+export const WEB_ID = /^web:(\d{8,15}):([A-Za-z0-9]{8,64})$/;
 
 const sha = (s) => crypto.createHash('sha256').update(String(s)).digest('hex');
 const grantKey = () => crypto.createHash('sha256').update(`wa-extension-grant:${config.auth.jwtSecret}`).digest();
@@ -334,11 +338,19 @@ export async function ingest(ctx, { number: rawNumber, grant, items }) {
   for (const it of items) {
     const id = String(it?.providerId || '');
     const m = DATA_ID.exec(id);
-    if (!m) throw mismatch('A message id is not one TaskFlow can read. Nothing was saved.');
+    const w = m ? null : WEB_ID.exec(id);
+    if (!m && !w) throw mismatch('A message id is not one TaskFlow can read. Nothing was saved.');
     const itemNumber = chatNumber(it.chatNumber);
-    if (itemNumber !== number || normalizePhone(m[2]) !== number) throw mismatch();
-    const direction = m[1] === 'true' ? 'OUTBOUND' : 'INBOUND';
-    if (it.direction && it.direction !== direction) throw mismatch('A message\'s direction does not match its id. Nothing was saved.');
+    if (itemNumber !== number || normalizePhone(m ? m[2] : w[1]) !== number) throw mismatch();
+    let direction;
+    if (m) {
+      direction = m[1] === 'true' ? 'OUTBOUND' : 'INBOUND';
+      if (it.direction && it.direction !== direction) throw mismatch('A message\'s direction does not match its id. Nothing was saved.');
+    } else {
+      // a web: id carries no side, so the item must say it
+      if (it.direction !== 'INBOUND' && it.direction !== 'OUTBOUND') throw mismatch('A message has no direction. Nothing was saved.');
+      direction = it.direction;
+    }
     if (seen.has(id)) { rejected.push({ id, reason: 'REPEATED_IN_BATCH' }); continue; }
     seen.add(id);
     const at = new Date(it.sentAt);

@@ -143,6 +143,14 @@ try {
     assert.ok(r.report.verdict.some((v) => /both received and sent/.test(v)));
   });
 
+  await step('the chat list: how often it shows exactly a name (two contacts saved under one name)', async () => {
+    const count = (name) => page.evaluate((n) => window.TFWA.chatListNameCount(document, n), name);
+    await page.evaluate(() => window.setChatList(['Test', 'Asha Sample', 'Test', 'Testing']));
+    assert.equal(await count('Test'), 2);
+    assert.equal(await count('Asha Sample'), 1);
+    assert.equal(await count('Nobody'), 0);
+  });
+
   await step('the report never shows message text, names or whole numbers', async () => {
     const text = JSON.stringify((await read()).report);
     assert.ok(!/zebra|quokka|Asha|\d{5,}/.test(text), text);

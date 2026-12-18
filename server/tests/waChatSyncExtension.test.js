@@ -325,6 +325,48 @@ test('6 (owner change 1): a batch must be wholly the granted chat, or nothing is
   assert.equal(await count('SELECT COUNT(*)::int AS n FROM crm_wa_chat_messages'), before);
 });
 
+// ---------------------------------------------------------------- 6b
+
+test('6b: web: ids (extension 1.1.0, WhatsApp Web without numbers in its ids) name the chat and state their side', async (t) => {
+  if (skip(t)) return;
+  const grant = await grantFor(tokens.ext, ASHA);
+  const web = (number, { out = false, text = 'web hello', id = null, ...rest } = {}) => {
+    seq += 1;
+    return {
+      providerId: `web:${number}:${id || `A1B2C3D4E5F6${String(seq).padStart(8, '0')}`}`,
+      chatNumber: number, direction: out ? 'OUTBOUND' : 'INBOUND', kind: 'TEXT', body: text, sentAt: new Date(Date.now() - 1800000).toISOString(), ...rest,
+    };
+  };
+  const before = (await rowsFor(ids.asha)).length;
+  const a = web(ASHA, { text: 'web: received' });
+  const b = web(ASHA, { out: true, text: 'web: sent' });
+  const r = ok(await send(tokens.ext, ASHA, grant, [a, b]));
+  assert.equal(r.counts.new, 2);
+  assert.deepEqual(r.settled.sort(), [a.providerId, b.providerId].sort());
+  const rows = (await rowsFor(ids.asha)).slice(before);
+  assert.deepEqual(rows.map((x) => [x.direction, x.body, x.provider_message_id]), [['INBOUND', 'web: received', a.providerId], ['OUTBOUND', 'web: sent', b.providerId]]);
+  // sent again (a lost acknowledgement): nothing new, all settled
+  const again = ok(await send(tokens.ext, ASHA, grant, [a, b]));
+  assert.equal(again.counts.new, 0);
+  assert.equal(again.settled.length, 2);
+
+  const n = await count('SELECT COUNT(*)::int AS n FROM crm_wa_chat_messages');
+  // the id names another chat; the item claims another chat; no side; a side that is not one; a bad id
+  for (const bad of [
+    web(BINA, { chatNumber: ASHA }),
+    { ...web(ASHA), chatNumber: BINA },
+    { ...web(ASHA), direction: undefined },
+    { ...web(ASHA), providerId: `web:${ASHA}:has-dashes-in-it` },
+    { ...web(ASHA), providerId: `web:${ASHA}` },
+  ]) {
+    assert.equal(code(await send(tokens.ext, ASHA, grant, [web(ASHA), bad])), 'CHAT_MISMATCH', JSON.stringify(bad));
+  }
+  // a side that is not one is refused by the route's checks before anything is read
+  const sideways = await send(tokens.ext, ASHA, grant, [{ ...web(ASHA), direction: 'SIDEWAYS' }]);
+  assert.equal(sideways.status, 400);
+  assert.equal(await count('SELECT COUNT(*)::int AS n FROM crm_wa_chat_messages'), n, 'nothing of a refused batch was stored');
+});
+
 // ---------------------------------------------------------------- 7
 
 test('7: do-not-sync stops a chat; so does a lead that is no longer visible', async (t) => {
