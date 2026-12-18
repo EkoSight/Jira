@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "TaskFlow for WhatsApp Web",
-  "version": "1.0.1",
+  "version": "1.0.2",
   "description": "Copies your one-to-one WhatsApp Web chats with TaskFlow leads and customers onto the lead. Read-only: it never sends, clicks or scrolls.",
   "permissions": ["storage"],
   "host_permissions": ["https://web.whatsapp.com/*"],

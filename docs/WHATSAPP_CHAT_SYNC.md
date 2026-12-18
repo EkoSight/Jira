@@ -138,7 +138,7 @@ chat belongs to a lead.
 
 > **Status (December 2026): not copying.** WhatsApp Web no longer shows the
 > chat's number in its message ids, so every chat says "cannot tell which chat
-> this is" and nothing is sent. Version 1.0.1 adds a **diagnose mode** to check,
+> this is" and nothing is sent. Version 1.0.1 adds a **diagnose mode** (1.0.2 reads sent or received from the new page) to check,
 > with two company phones, whether chats can be told apart by the number the
 > page shows (the header for unsaved contacts, the contact info panel for saved
 > ones). Syncing comes back only once that check passes. The steps are in

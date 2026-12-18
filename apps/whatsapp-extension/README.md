@@ -15,15 +15,27 @@ this on, is in [docs/WHATSAPP_CHAT_SYNC.md](../../docs/WHATSAPP_CHAT_SYNC.md).
 
 WhatsApp Web's message ids no longer contain the chat's number
 (`3EB0…` instead of `false_<number>@c.us_3EB0…`), and no WhatsApp id is left
-anywhere on the page. This version (1.0.1) therefore still copies nothing: every
+anywhere on the page. This version (1.0.2) therefore still copies nothing: every
 chat shows "cannot tell which chat this is". It adds **diagnose mode** to check,
 on the real page, whether a chat can be told apart from what the page *shows*:
 
 - the number in the chat header (a contact not saved on the phone), or
 - the number in the contact info panel, which the person opens by clicking the
   name at the top (the extension never clicks);
-- and whether each message reads as received or sent (WhatsApp Web's
-  `message-in` / `message-out` bubbles, or the ticks only sent messages carry).
+- and whether each message reads as received or sent. The December 2026 page
+  no longer has the `message-in` / `message-out` bubbles or tick icons, so 1.0.2
+  reads, in this order (selectors version 3):
+  - the bubble's tail (`tail-in` / `tail-out`), on the first bubble of a run;
+  - the delivery status label (Read, Delivered, Sent, Pending), which only sent
+    messages carry (this sign needs WhatsApp Web in English);
+  - for a row with neither, the sender name in the message's time line, but
+    only when the rendered rows hold exactly two names and each is already tied
+    to one side by the signs above. Names are compared in memory and never
+    kept, shown or sent.
+
+  Signs of both sides on one message count as a conflict and that message is
+  left unread. A quoted message inside a reply is never read for the reply's
+  side. Messages still without a side, or without a time, are skipped.
 
 Syncing from the shown number is built only after this check passes with two
 company phones (below). Then come remembered identities (only if they can be
