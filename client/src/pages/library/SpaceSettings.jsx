@@ -16,6 +16,8 @@ import GrantsEditor from '../../components/library/GrantsEditor.jsx';
 import { useLibraryActions } from '../../components/library/LibraryActions.jsx';
 import { AudienceChips, ColorPicker, ExpectedSharing, IconPicker } from '../../components/library/SpaceFields.jsx';
 import { rememberSpaces } from '../../components/library/spaceCache.js';
+import DriveFolderField from '../../components/library/DriveFolderField.jsx';
+import { driveFolderChange, driveFolderProblem } from '../../lib/libraryDates.js';
 import { formatDate } from '../../lib/format.js';
 
 const RESETTABLE = new Set(['manager', 'member', 'viewer']);
@@ -112,6 +114,7 @@ function AboutSection({ data, onSaved }) {
   const start = useMemo(() => ({
     name: space.name || '', description: space.description || '', icon: space.icon || 'folder', color: space.color || 'slate',
     position: Number.isInteger(space.position) ? String(space.position) : '', expected_sharing: space.expected_sharing || 'DOMAIN',
+    source_url: space.source_url || '',
   }), [space]);
   const [form, setForm] = useState(start);
   const [error, setError] = useState(null);
@@ -141,12 +144,16 @@ function AboutSection({ data, onSaved }) {
     if (form.color !== (space.color || 'slate')) out.color = form.color;
     if (form.position !== '' && Number(form.position) !== space.position) out.position = Math.max(0, Math.min(10000, Math.round(Number(form.position)) || 0));
     if (form.expected_sharing !== space.expected_sharing) out.expected_sharing = form.expected_sharing;
+    const drive = driveFolderChange(space.source_url, form.source_url);
+    if (drive !== undefined) out.source_url = drive;
     return out;
   };
 
   const save = async (e, extra = {}) => {
     e?.preventDefault();
     if (!form.name.trim()) { setError('Give the space a name'); return; }
+    const driveProblem = driveFolderProblem(form.source_url);
+    if (driveProblem) { setError(driveProblem); document.getElementById('lib-space-drive')?.focus(); return; }
     const changes = { ...body(), ...extra };
     if (!Object.keys(changes).length) { toast.info('Nothing changed'); return; }
     setBusy(true);
@@ -183,6 +190,7 @@ function AboutSection({ data, onSaved }) {
         </Field>
         <ExpectedSharing name="lib-space-expected" value={form.expected_sharing} onChange={(v) => set({ expected_sharing: v })} />
         {form.expected_sharing === 'RESTRICTED' && space.expected_sharing !== 'RESTRICTED' && <p className="small muted">{NAMED_ONLY_WORDS}</p>}
+        <DriveFolderField id="lib-space-drive" value={form.source_url} onChange={(v) => set({ source_url: v })} />
         <IconPicker name="lib-space-icon" value={form.icon} onChange={(v) => set({ icon: v })} />
         <ColorPicker name="lib-space-color" value={form.color} onChange={(v) => set({ color: v })} />
         <div><button type="submit" className="btn btn-primary btn-sm" disabled={busy}>{busy ? 'Saving…' : 'Save'}</button></div>

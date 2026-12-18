@@ -257,7 +257,7 @@ test('home: each person sees their spaces with true counts, their own stars and 
   assert.deepEqual(owner.starred.map((r) => r.title).sort(), ['Example Capital pitch deck', 'Sample Agro company deck']);
   assert.equal(owner.starred.length, 2);
   const row = owner.starred.find((r) => r.id === ids.dRes);
-  assert.deepEqual(Object.keys(row).sort(), ['archived', 'can', 'created_at', 'featured', 'folder', 'id', 'kind', 'limited', 'next_date', 'owner', 'path', 'sharing', 'space', 'starred', 'status', 'tags', 'title', 'version'].sort());
+  assert.deepEqual(Object.keys(row).sort(), ['archived', 'can', 'created_at', 'featured', 'folder', 'id', 'kind', 'limited', 'next_date', 'next_date_label', 'notice_on', 'owner', 'path', 'sharing', 'space', 'starred', 'status', 'tags', 'title', 'version'].sort());
   // each row carries the limited-place test, so copy and share words need no guess about its space
   assert.equal(row.limited, true, 'a Limited space');
   assert.deepEqual(row.space, { id: ids.res, name: 'Example Capital papers' });
@@ -270,7 +270,8 @@ test('home: each person sees their spaces with true counts, their own stars and 
   assert.equal(open.limited, false, 'a space open to everyone, outside any folder');
   assert.equal(open.version.url, 'https://docs.google.com/presentation/d/OPENDECK1/edit', 'the clean form: /u/1/ and authuser= removed');
   assert.deepEqual(open.can, { edit: false, move: false, archive: false });
-  assert.deepEqual(owner.new_in_spaces, []);
+  // 1b: what others added this fortnight in places Ana Example can see (library1bItems.test.js checks the rules)
+  assert.ok(owner.new_in_spaces.length > 0 && owner.new_in_spaces.every((r) => r.news.by?.id !== ids.owner));
   assert.deepEqual(owner.featured, []);
   assert.deepEqual(owner.coming_up, []);
   // Recent: the person's own, last 30 days, newest first

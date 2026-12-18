@@ -37,6 +37,36 @@ export const FIELD_LABELS = Object.freeze({
   'details.next_fee_due': 'Next fee due',
 });
 
+/** What each extra field holds: a date (YYYY-MM-DD), a whole number, or a short text. */
+export const FIELD_TYPES = Object.freeze({
+  counterparty: 'text',
+  reference_no: 'text',
+  jurisdiction: 'text',
+  signed_on: 'date',
+  filed_on: 'date',
+  effective_on: 'date',
+  granted_on: 'date',
+  expires_on: 'date',
+  review_on: 'date',
+  notice_days: 'number',
+  'details.class': 'text',
+  'details.next_fee_due': 'date',
+});
+
+/** The longest text each text field takes (the server refuses longer, in plain words). */
+export const FIELD_MAX = Object.freeze({
+  counterparty: 200,
+  reference_no: 120,
+  jurisdiction: 120,
+  'details.class': 40,
+});
+
+/** The notice period, in days: 0 to 3650, as the column allows. */
+export const NOTICE_DAYS_MAX = 3650;
+
+/** The worked-out date's label. It is never typed: noticeDate() works it out from Ends on and the notice period. */
+export const NOTICE_LABEL = 'Renew or give notice by';
+
 /** The fields that hold a date (YYYY-MM-DD). */
 export const DATE_FIELDS = Object.freeze([
   'signed_on', 'filed_on', 'effective_on', 'granted_on', 'expires_on', 'review_on', 'details.next_fee_due',
@@ -151,12 +181,12 @@ const WORD_RULES = [
   ['FORM', /\b(formats?|templates?|letterheads?)\b/],
   ['MOU', /\b(mous?|memorandum of understanding)\b/],
   ['NDA', /\b(ndas?|non[- ]?disclosure|confidentiality agreements?)\b/],
-  ['TERM_SHEET', /\b(term ?sheets?|shareholders'? agreements?|share subscription)\b/],
+  ['TERM_SHEET', /\b(term ?sheets?|shareholders'? agreements?|share subscription|investment agreements?|convertible notes?|sha|ssa)\b/],
   ['LETTER_OF_INTENT', /\b(lois?|letters? of intent|expression of interest)\b/],
   ['LEASE', /\b(leases?|rent(al)? agreements?|leave and licen[cs]e)\b/],
-  ['CONTRACT', /\b(contracts?|agreements?|sow|purchase orders?|work orders?)\b/],
-  ['TRADEMARK', /\b(trade ?marks?)\b/],
-  ['PATENT', /\b(patents?)\b/],
+  ['CONTRACT', /\b(contracts?|agreements?|sow|purchase orders?|work orders?|slas?|service level|msas?|master services?|deeds?|addend(um|a)|amendments?)\b/],
+  ['TRADEMARK', /\b(trade ?marks?|tm (applications?|registrations?|filings?))\b/],
+  ['PATENT', /\b(patents?|pct|provisional (applications?|specifications?)|complete specifications?)\b/],
   ['DESIGN_REGISTRATION', /\b(design registrations?|registered designs?)\b/],
   ['COPYRIGHT', /\b(copyrights?)\b/],
   ['DOMAIN', /\b(domains?)\b/],
@@ -172,8 +202,9 @@ const WORD_RULES = [
   ['RESEARCH_PAPER', /\b(research papers?|white ?papers?|journals?|publications?)\b/],
   ['ONE_PAGER', /\b(one[- ]?pagers?|fact ?sheets?|data ?sheets?|flyers?)\b/],
   ['BROCHURE', /\b(brochures?|catalog(ue)?s?|leaflets?)\b/],
-  ['POLICY', /\b(polic(y|ies)|code of conduct|posh)\b/],
-  ['PROCEDURE', /\b(sops?|standard (operating )?procedures?|procedures?|manuals?)\b/],
+  ['OTHER', /\binsurance polic(y|ies)\b/], // a bank or insurance paper, not a company policy
+  ['POLICY', /\b(polic(y|ies)|code of (conduct|ethics)|posh|handbooks?|whistle ?blower|guidelines)\b/],
+  ['PROCEDURE', /\b(sops?|standard (operating )?procedures?|procedures?|manuals?|work instructions?|checklists?|how to)\b/],
   ['BOARD_RESOLUTION', /\b(board resolutions?|resolutions?|minutes|board meetings?|agm|egm)\b/],
   ['STATUTORY_FILING', /\b(statutory filings?|annual returns?|returns?|roc)\b/],
   ['LICENCE', /\b(licen[cs]es?|permits?)\b/],
@@ -238,3 +269,117 @@ export function noticeDate({ expires_on: expiresOn, notice_days: noticeDays } = 
   if (!Number.isInteger(days) || days < 0 || days > 3650) return null;
   return new Date(Date.parse(`${end}T00:00:00Z`) - days * DAY_MS).toISOString().slice(0, 10);
 }
+
+// ---------------------------------------------------------------- (1b) the form's fields, in order
+
+/**
+ * The extra fields the Add and Edit forms show for a kind, in the order the
+ * plan's "Kinds" table gives them. An unknown kind reads as Other.
+ *
+ *   key    the column (expires_on…) or, with in: 'details', the key inside
+ *          details (class, next_fee_due)
+ *   label  the kind's own label ("Ends on" for an MOU, "Valid until" for a trademark)
+ *   type   'date' (YYYY-MM-DD) | 'text' | 'number' (notice_days: 0 to 3650)
+ *   in     'column' | 'details'
+ *   max    the longest text it takes (text fields only)
+ *
+ * "Renew or give notice by" is not a field: it is worked out (noticeDate).
+ * kindFields('PATENT') → [
+ *   { key: 'reference_no', label: 'Reference no.', type: 'text', in: 'column', max: 120 },
+ *   { key: 'jurisdiction', label: 'Office or jurisdiction', type: 'text', in: 'column', max: 120 },
+ *   { key: 'filed_on', label: 'Filed on', type: 'date', in: 'column' },
+ *   { key: 'granted_on', label: 'Granted or registered on', type: 'date', in: 'column' },
+ *   { key: 'expires_on', label: 'Valid until', type: 'date', in: 'column' },
+ *   { key: 'next_fee_due', label: 'Next fee due', type: 'date', in: 'details' },
+ * ]
+ * kindFields('PITCH_DECK') → []
+ */
+export function kindFields(code) {
+  const k = isKind(code) ? code : 'OTHER';
+  return KINDS[k].fields.map((field) => {
+    const inDetails = field.startsWith('details.');
+    const out = {
+      key: inDetails ? field.slice('details.'.length) : field,
+      label: fieldLabel(k, field),
+      type: FIELD_TYPES[field],
+      in: inDetails ? 'details' : 'column',
+    };
+    if (FIELD_MAX[field]) out.max = FIELD_MAX[field];
+    return out;
+  });
+}
+
+/** The keys a kind keeps inside details. detailKeys('TRADEMARK') → ['class']; detailKeys('MOU') → [] */
+export const detailKeys = (code) => kindFields(code).filter((f) => f.in === 'details').map((f) => f.key);
+
+/**
+ * Why a kind's dates cannot be saved together, in plain words, or null. One
+ * rule: it cannot end before it starts (Ends on / Valid until before Starts on).
+ * kindDateProblem({ kind: 'MOU', effective_on: '2027-04-01', expires_on: '2027-03-31' })
+ *   → "Ends on can't be before Starts on"
+ */
+export function kindDateProblem({ kind: code, effective_on: starts, expires_on: ends } = {}) {
+  const s = isoDate(starts);
+  const e = isoDate(ends);
+  if (!s || !e || e >= s) return null;
+  return `${fieldLabel(code, 'expires_on')} can't be before ${fieldLabel(code, 'effective_on')}`;
+}
+
+// ---------------------------------------------------------------- (1b) the next date that matters
+
+/**
+ * The dates that can make a document's next date, and the kinds each one
+ * counts for. A date counts only where the kind's form shows it:
+ *   notice_on     "Renew or give notice by" (Ends on minus the notice period): kinds with a notice period
+ *   expires_on    Ends on / Valid until: agreements, company and IP papers, Other
+ *   review_on     Review by: policies, procedures, Other
+ *   next_fee_due  Next fee due (details): patents
+ * Decks and documents have none, so a date typed on one through the API
+ * never makes a next date. The server builds its SQL from this same map, so
+ * lists, Coming up, has_date_within and sort=date all agree with nextDate().
+ */
+export const DATE_SOURCES = Object.freeze(['notice_on', 'expires_on', 'review_on', 'next_fee_due']);
+const SOURCE_FIELDS = { notice_on: 'notice_days', expires_on: 'expires_on', review_on: 'review_on', next_fee_due: 'details.next_fee_due' };
+export const DATE_SOURCE_KINDS = Object.freeze(Object.fromEntries(DATE_SOURCES.map((source) => [
+  source,
+  Object.freeze(KIND_CODES.filter((code) => KINDS[code].fields.includes(SOURCE_FIELDS[source])
+    && (source !== 'notice_on' || KINDS[code].fields.includes('expires_on')))),
+])));
+
+const sourceLabel = (code, source) => {
+  if (source === 'notice_on') return NOTICE_LABEL;
+  if (source === 'next_fee_due') return fieldLabel(code, 'details.next_fee_due');
+  return fieldLabel(code, source);
+};
+
+/**
+ * Every date that matters for the document's kind, today or later, nearest
+ * first: [{ key, label, date }]. `today` is 'YYYY-MM-DD' (the server passes
+ * the company's day; the default is today in UTC). Two on the same day keep
+ * the DATE_SOURCES order (the notice date before the end date).
+ * datesAhead({ kind: 'MOU', expires_on: '2027-03-31', notice_days: 30 }, '2027-01-10') →
+ *   [{ key: 'notice_on', label: 'Renew or give notice by', date: '2027-03-01' },
+ *    { key: 'expires_on', label: 'Ends on', date: '2027-03-31' }]
+ */
+export function datesAhead(item = {}, today = new Date().toISOString().slice(0, 10)) {
+  const code = isKind(item.kind) ? item.kind : 'OTHER';
+  const on = isoDate(today) || new Date().toISOString().slice(0, 10);
+  const value = {
+    notice_on: noticeDate(item),
+    expires_on: isoDate(item.expires_on),
+    review_on: isoDate(item.review_on),
+    next_fee_due: isoDate(item.details?.next_fee_due),
+  };
+  return DATE_SOURCES
+    .filter((source) => DATE_SOURCE_KINDS[source].includes(code) && value[source] && value[source] >= on)
+    .map((source) => ({ key: source, label: sourceLabel(code, source), date: value[source] }))
+    .sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : DATE_SOURCES.indexOf(a.key) - DATE_SOURCES.indexOf(b.key)));
+}
+
+/**
+ * The document's next date: the nearest date that matters for its kind,
+ * today or later, as 'YYYY-MM-DD', or null (see DATE_SOURCES).
+ * nextDate({ kind: 'MOU', expires_on: '2027-03-31', notice_days: 30 }, '2027-03-05') → '2027-03-31'
+ * nextDate({ kind: 'PITCH_DECK', expires_on: '2027-03-31' }, '2027-03-05') → null
+ */
+export const nextDate = (item, today) => datesAhead(item, today)[0]?.date ?? null;

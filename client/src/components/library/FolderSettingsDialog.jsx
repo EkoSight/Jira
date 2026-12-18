@@ -6,14 +6,18 @@ import { problemOf } from '../../lib/library.js';
 import { FOLDER_ARCHIVE_WORDS, MAX_FOLDER_DEPTH as MAX_DEPTH, folderPaths, restoreWords, widenSpaceWords } from '../../lib/libraryManage.js';
 import { Field, Modal } from '../ui.jsx';
 import { ConfirmDialog } from './FormParts.jsx';
+import FolderPrivacy from './FolderPrivacy.jsx';
 import useReturnFocus from './useReturnFocus.js';
+import DriveFolderField from './DriveFolderField.jsx';
+import { driveFolderChange, driveFolderProblem } from '../../lib/libraryDates.js';
 
 /**
  * Folder settings (plan, "Folder settings"). Rename: the space's managers and
  * the folder's maker. Move, archive and restore: the space's managers only.
  * Archiving a folder that still holds current documents asks to move them
  * first; restoring, or moving it somewhere more people can see, is a widening
- * and asks before it happens.
+ * and asks before it happens. Making it more private (its own list of named
+ * people) is the managers' too, with its own preview and Save.
  *
  * Props: { space, folder, folders (the space's), onClose, onDone }
  */
@@ -27,6 +31,8 @@ export default function FolderSettingsDialog({ space, folder, folders = [], onCl
   const [name, setName] = useState(folder.name || '');
   const [description, setDescription] = useState(folder.description || '');
   const [parent, setParent] = useState(folder.parent_id ? String(folder.parent_id) : '');
+  // (1b) the folder's own Drive folder: set by the space's managers only
+  const [driveUrl, setDriveUrl] = useState(folder.source_url || '');
   const [error, setError] = useState(null);
   const [busy, setBusy] = useState(false);
   const [ask, setAsk] = useState(null); // { kind: 'widen' | 'restore' | 'documents', text, run }
@@ -63,6 +69,12 @@ export default function FolderSettingsDialog({ space, folder, folders = [], onCl
       if (!clean) { setError('Give the folder a name'); nameBox.current?.focus(); return; }
       if (clean !== folder.name) body.name = clean;
       if (description.trim() !== String(folder.description || '').trim()) body.description = description.trim();
+    }
+    if (canManage) {
+      const problem = driveFolderProblem(driveUrl);
+      if (problem) { setError(problem); document.getElementById('lib-folder-drive')?.focus(); return; }
+      const drive = driveFolderChange(folder.source_url, driveUrl);
+      if (drive !== undefined) body.source_url = drive;
     }
     const nextParent = parent ? Number(parent) : null;
     const moving = canManage && nextParent !== (folder.parent_id ? Number(folder.parent_id) : null);
@@ -176,6 +188,15 @@ export default function FolderSettingsDialog({ space, folder, folders = [], onCl
               </select>
             </Field>
           )}
+          {canManage && !folder.archived && (
+            <DriveFolderField id="lib-folder-drive" value={driveUrl} onChange={setDriveUrl} />
+          )}
+        </form>
+        {/* outside the form above: Enter in its people search never saves the folder's name */}
+        <div className="stack lib-dialog lib-dialog-after">
+          {canManage && !folder.archived && (
+            <FolderPrivacy space={space} folder={folder} disabled={busy} onSaved={(message, result) => finish(message, result)} />
+          )}
           {canManage && (
             <section className="lib-section stack-sm" aria-label="Archive">
               {folder.archived ? (
@@ -192,7 +213,7 @@ export default function FolderSettingsDialog({ space, folder, folders = [], onCl
             </section>
           )}
           {!canRename && !canManage && <p className="small muted">Only the managers of {space.name} can change this folder.</p>}
-        </form>
+        </div>
       </Modal>
       {ask && (
         <ConfirmDialog

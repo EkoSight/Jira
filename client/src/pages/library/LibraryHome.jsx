@@ -4,6 +4,7 @@ import { api } from '../../api/client.js';
 import { formatDate } from '../../lib/format.js';
 import { useLoad } from '../../lib/useLoad.js';
 import { audienceWords, roleWords } from '../../lib/library.js';
+import { PHONE_TAB_OF, newsLine } from '../../lib/libraryDates.js';
 import { typingIn } from '../../lib/todos.js';
 import { useLibraryAccess } from '../../lib/useLibraryAccess.js';
 import { Badge, EmptyState, Icon, Spinner } from '../../components/ui.jsx';
@@ -39,12 +40,31 @@ export function SpaceCard({ space }) {
   );
 }
 
-function DocList({ items, empty, label, onStarChange }) {
+function DocList({ items, empty, label, onStarChange, dateAlways = false, extra = null }) {
   if (!items.length) return <p className="small muted lib-list-empty">{empty}</p>;
   return (
     <ul className="lib-rows" aria-label={label}>
-      {items.map((item) => <DocRow key={item.id} item={item} showPlace compact onStarChange={onStarChange} />)}
+      {items.map((item) => (
+        <DocRow key={item.id} item={item} showPlace compact onStarChange={onStarChange} dateAlways={dateAlways} extra={extra ? extra(item) : null} />
+      ))}
     </ul>
+  );
+}
+
+/**
+ * (1b) Coming up: end, notice, review and fee dates in the next 60 days, for
+ * documents you own or in spaces you manage (the server picks them). Shown
+ * only when there is something. `where` keeps the ids apart for its two
+ * places (above the phone's switch, and in the plan's place on a computer).
+ */
+function ComingUp({ items, where, onStarChange }) {
+  if (!items.length) return null;
+  return (
+    <section className={`lib-home-coming lib-coming-${where}`} aria-labelledby={`lib-head-coming-${where}`}>
+      <h2 id={`lib-head-coming-${where}`} className="lib-part-head"><Icon name="calendar" size={15} /> Coming up</h2>
+      <p className="small muted lib-part-note">The next 60 days, for documents you own or spaces you manage.</p>
+      <DocList items={items} label="Coming up" onStarChange={onStarChange} dateAlways />
+    </section>
   );
 }
 
@@ -65,6 +85,9 @@ export default function LibraryHome() {
   const spaces = data?.spaces || [];
   const starred = data?.starred || [];
   const recent = data?.recent || [];
+  const featured = data?.featured || [];
+  const newInSpaces = data?.new_in_spaces || [];
+  const comingUp = data?.coming_up || [];
   const canAdd = spaces.some((s) => s.my_role === 'ADD' || s.my_role === 'MANAGE');
 
   // after a change elsewhere (a star, a new document), load again in place
@@ -134,6 +157,8 @@ export default function LibraryHome() {
 
           {data && spaces.length > 0 && (
             <>
+              {/* on a phone, Coming up sits above the switch, whichever list is shown */}
+              <ComingUp items={comingUp} where="phone" onStarChange={lib.changed} />
               <div className="seg lib-home-switch" role="tablist" aria-label="Show">
                 {TABS.map(([key, label]) => (
                   <button key={key} type="button" role="tab" id={`lib-tab-${key}`} aria-selected={tab === key} aria-controls={`lib-panel-${key}`}
@@ -154,6 +179,23 @@ export default function LibraryHome() {
                   <DocList items={recent} label="Recent" empty="Nothing opened or copied in the last 30 days. Only you see this list." onStarChange={lib.changed} />
                 </section>
               </div>
+
+              {/* (1b) on a phone, New in your spaces shows under Recent and Featured under Starred */}
+              <div className="lib-home-grid">
+                <section className={`lib-home-part ${tab === PHONE_TAB_OF.new_in_spaces ? 'is-current' : ''}`} aria-labelledby="lib-head-new">
+                  <h2 id="lib-head-new" className="lib-part-head"><Icon name="sparkle" size={15} /> New in your spaces</h2>
+                  <DocList items={newInSpaces} label="New in your spaces" onStarChange={lib.changed}
+                    empty="Nothing added or given a new version in the last 14 days."
+                    extra={(item) => newsLine(item, { formatDate })} />
+                </section>
+                <section className={`lib-home-part ${tab === PHONE_TAB_OF.featured ? 'is-current' : ''}`} aria-labelledby="lib-head-featured">
+                  <h2 id="lib-head-featured" className="lib-part-head"><Icon name="flag" size={15} /> Featured</h2>
+                  <DocList items={featured} label="Featured" onStarChange={lib.changed}
+                    empty="Nothing featured yet. A space's managers can feature a document so it shows here and first in its space." />
+                </section>
+              </div>
+
+              <ComingUp items={comingUp} where="desk" onStarChange={lib.changed} />
 
               <section id="lib-panel-spaces" className={`lib-home-part lib-home-spaces ${tab === 'spaces' ? 'is-current' : ''}`} aria-labelledby="lib-head-spaces">
                 <h2 id="lib-head-spaces" className="lib-part-head"><Icon name="folder" size={15} /> Spaces</h2>

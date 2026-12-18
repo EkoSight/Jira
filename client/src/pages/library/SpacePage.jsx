@@ -18,11 +18,15 @@ import { useLibraryActions } from '../../components/library/LibraryActions.jsx';
 import FolderSettingsDialog from '../../components/library/FolderSettingsDialog.jsx';
 import NewFolderDialog from '../../components/library/NewFolderDialog.jsx';
 import PeopleList, { peopleWords } from '../../components/library/PeopleList.jsx';
+import { FolderPeopleList } from '../../components/library/FolderPrivacy.jsx';
+import { deepestPrivate, needsLookCount, privateFolderLabel } from '../../lib/libraryCare.js';
 import { rememberSpaces } from '../../components/library/spaceCache.js';
+import { ALSO_IN_DRIVE, DATE_WITHIN_CHOICES, dateWithinLabel } from '../../lib/libraryDates.js';
+import { detectLink } from '../../../../shared/libraryLinks.js';
 import { useItemActions } from '../../components/library/useItemActions.js';
 import usePasteLinks from '../../components/library/usePasteLinks.js';
 
-const NO_FILTERS = { kind: '', status: '', tag: '', owner_id: '', sharing: '', starred: '' };
+const NO_FILTERS = { kind: '', status: '', tag: '', owner_id: '', sharing: '', starred: '', has_date_within: '' };
 const PAGE = 50;
 const MAX_PAGE = 100;
 const same = (a, b) => String(a ?? '') === String(b ?? '');
@@ -155,12 +159,17 @@ export default function SpacePage() {
   }
   if (!space) return null;
 
-  const needs = typeof data.needs_look === 'number' ? data.needs_look : (data.needs_look?.count ?? data.needs_look?.open ?? null);
+  // open flags and the worked-out reasons
+  const needs = needsLookCount(data);
   // the same count as the space's card and a document's lock; departments by name when there are any
   const peopleCount = Number.isInteger(space.people_count) ? space.people_count : null;
-  const who = (peopleLoad.data?.departments || []).length
-    ? peopleWords(peopleLoad.data)
-    : audienceWords({ audience: space.audience, count: peopleCount });
+  // inside a more private folder, who can see it is that folder's effective list
+  const privateHere = deepestPrivate(chain);
+  const who = privateHere
+    ? privateFolderLabel(privateHere)
+    : (peopleLoad.data?.departments || []).length
+      ? peopleWords(peopleLoad.data)
+      : audienceWords({ audience: space.audience, count: peopleCount });
   const tags = [...new Set(items.flatMap((i) => i.tags || []))].sort((a, b) => a.localeCompare(b));
   const anyFilter = Object.values(filters).some((v) => v !== '');
   const setFilter = (name) => (value) => setFilters((f) => ({ ...f, [name]: value }));
@@ -177,6 +186,8 @@ export default function SpacePage() {
   const ownerOptions = (Array.isArray(data.owners) ? data.owners : users.filter((u) => u.is_active !== false))
     .map((u) => ({ value: u.id, label: u.full_name }));
   const description = folder ? folder.description : space.description;
+  // (1b) Also in Drive: the folder's own Drive folder, else its space's; only a Drive folder address is ever a link here
+  const driveUrl = [folder?.source_url, space.source_url].find((u) => u && detectLink(u)?.link_type === 'DRIVE_FOLDER') || null;
 
   return (
     <div className={`lib-page lib-space lib-color-${space.color || 'slate'}`}>
@@ -224,10 +235,16 @@ export default function SpacePage() {
 
       <div className="lib-space-facts small">
         <button type="button" className="btn-link lib-who" onClick={() => setShowPeople(true)} aria-haspopup="dialog">
-          <Icon name={space.audience === 'EVERYONE' ? 'globe' : 'lock'} size={13} />
+          <Icon name={space.audience === 'EVERYONE' && !privateHere ? 'globe' : 'lock'} size={13} />
           Who can see: {who}
         </button>
         <span>Expected at Google: {EXPECTED_SHARING_LABELS[space.expected_sharing] || 'Not set'}</span>
+        {driveUrl && (
+          <a className="lib-drive-link" href={driveUrl} target="_blank" rel="noopener noreferrer"
+            title={folder?.source_url === driveUrl ? 'This folder’s own folder in Google Drive' : 'The space’s own folder in Google Drive'}>
+            {ALSO_IN_DRIVE} <Icon name="external" size={12} /><span className="lib-sr-only"> (new tab)</span>
+          </a>
+        )}
         {roleWords(role) && <span className="muted">{roleWords(role)}</span>}
       </div>
 
@@ -238,7 +255,12 @@ export default function SpacePage() {
               <li key={f.id}>
                 <Link to={`/library/s/${space.id}/f/${f.id}`} className={`lib-folder ${f.archived ? 'is-archived' : ''}`}>
                   <Icon name="folder" size={16} />
-                  <span className="grow lib-folder-name" title={f.name}>{f.name}</span>
+                  <span className="grow lib-folder-text">
+                    <span className="lib-folder-name" title={f.name}>{f.name}</span>
+                    {privateFolderLabel(f) && (
+                      <span className="small muted lib-folder-private"><Icon name="lock" size={11} /> {privateFolderLabel(f)}</span>
+                    )}
+                  </span>
                   {Number.isFinite(Number(f.item_count)) && f.item_count !== null && f.item_count !== undefined && (
                     <span className="small muted lib-folder-count">
                       {totals.get(Number(f.id)) ?? f.item_count}
@@ -263,8 +285,9 @@ export default function SpacePage() {
           )}
           <label className="lib-chip is-on">
             <select value={sort} onChange={(e) => setSort(e.target.value)} aria-label="Sort">
-              <option value="newest">Newest first</option>
+              <option value="newest">Newest (Featured first)</option>
               <option value="title">Title</option>
+              <option value="date">Date</option>
             </select>
           </label>
           <FilterChip label="Kind" value={filters.kind} onChange={setFilter('kind')}
@@ -277,6 +300,8 @@ export default function SpacePage() {
             <FilterChip label="Owner" value={filters.owner_id} onChange={setFilter('owner_id')} options={ownerOptions} />
           )}
           <FilterChip label="Sharing" value={filters.sharing} onChange={setFilter('sharing')} options={SHARING_FILTERS} />
+          <FilterChip label="Has a date in the next…" value={filters.has_date_within} onChange={setFilter('has_date_within')}
+            options={DATE_WITHIN_CHOICES.map((n) => ({ value: String(n), label: dateWithinLabel(n) }))} />
           <button type="button" className={`lib-chip lib-chip-toggle ${filters.starred ? 'is-on' : ''}`} aria-pressed={Boolean(filters.starred)}
             onClick={() => setFilters((f) => ({ ...f, starred: f.starred ? '' : '1' }))}>
             <Icon name={filters.starred ? 'star-filled' : 'star'} size={13} /> Starred
@@ -349,7 +374,9 @@ export default function SpacePage() {
         </button>
       )}
 
-      {showPeople && <PeopleList space={space} onClose={() => setShowPeople(false)} />}
+      {showPeople && (privateHere && folder
+        ? <FolderPeopleList folder={folder} spaceName={space.name} onClose={() => setShowPeople(false)} />
+        : <PeopleList space={space} onClose={() => setShowPeople(false)} />)}
       {newFolder && (
         <NewFolderDialog space={space} parent={folder} onClose={() => setNewFolder(false)} onDone={() => { setNewFolder(false); lib.changed(); }} />
       )}

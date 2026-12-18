@@ -12,13 +12,15 @@ import { hasPermission, isSuperAdmin } from '../../lib/permissions.js';
 import {
   EXPECTED_SHARING, SPACE_AUDIENCES, SPACE_COLORS, SPACE_ICONS, STARTER_KEYS, starterByKey,
 } from '../../../../shared/libraryStarter.js';
-import { addressProblem } from '../../../../shared/libraryLinks.js';
+import { cleanUrl } from '../../../../shared/libraryLinks.js';
+import { driveChange, driveFolderAddress } from '../../services/library/items.js';
 import {
   NOT_FOUND, canManageSpace, departmentMovers, idOf, loadPeople, resettersOf, scopeFor,
   visibleSpace, widensBody, widensMessage,
 } from '../../services/library/access.js';
 import { logActivity, readActivity, withoutAddress } from '../../services/library/activity.js';
 import { listFlags, visibleFlag } from '../../services/library/flags.js';
+import { needsLookReasons } from '../../services/library/reasons.js';
 import {
   checkGrants, foldersFor, spaceCards, spaceChange, spaceDetail, spaceFolders, spacePeople, spaceState, visibleOwners, withGrants, withSpace,
 } from '../../services/library/spaces.js';
@@ -178,7 +180,9 @@ const spaceChanges = z.object({
   audience: z.enum(SPACE_AUDIENCES).optional(),
   everyone_can_add: z.boolean().optional(),
   expected_sharing: z.enum(EXPECTED_SHARING).optional(),
-  source_url: z.string().trim().max(2048).nullable().optional(),
+  // "Also in Drive" (1b): a Google Drive folder's link, or null (or '') to clear it
+  source_url: z.preprocess((v) => (typeof v === 'string' && v.trim() === '' ? null : v),
+    z.string({ invalid_type_error: 'Paste the link of a Google Drive folder' }).max(2048, 'That address is too long to save').nullable().optional()),
   confirm_widen: z.boolean().optional(),
   convert_departments: z.boolean().optional(),
 });
@@ -196,10 +200,7 @@ router.patch('/spaces/:id', asyncHandler(async (req, res) => {
   mustManage(scope, space.id);
   const body = spaceChanges.parse(req.body || {});
   mustNotHoldAddress(body.name, 'name');
-  if (body.source_url) {
-    const problem = addressProblem(body.source_url);
-    if (problem) throw badRequest(problem);
-  }
+  if (body.source_url) body.source_url = driveFolderAddress(body.source_url);
   const result = await withTransaction(async (c) => {
     const { rows: [row] } = await c.query('SELECT * FROM library_spaces WHERE id = $1 FOR UPDATE', [space.id]);
     const next = {
@@ -278,6 +279,8 @@ router.patch('/spaces/:id', asyncHandler(async (req, res) => {
         if (changed.includes(key)) detail[key] = { from: row[key], to: next[key] };
       }
       if (change.adds || change.removes) Object.assign(detail, { gained: change.adds, lost: change.removes, widened: change.adds > 0 });
+      // that the Drive folder changed, never its address
+      if (changed.includes('source_url')) detail.drive_folder = driveChange(row.source_url, body.source_url);
       await logActivity(c, { space_id: row.id, actor_id: req.currentUser.id, action: 'SPACE_CHANGED', detail });
     }
     return { adds: change.adds, removes: change.removes };
@@ -452,8 +455,13 @@ router.get('/spaces/:id/needs-look', asyncHandler(async (req, res) => {
   const scope = await scopeFor(req);
   const space = await visibleSpace(scope, req.params.id);
   if (!canManageSpace(scope, space.id)) throw forbidden('Needs a look is for the managers of this space');
-  // the reasons worked out from the data (wider at Google, past its end date…) arrive with 1b
-  res.json({ flags: await listFlags(scope, space.id, { resolved: req.query.resolved === '1' }), reasons: [] });
+  const resolved = req.query.resolved === '1';
+  // the reasons are worked out from the data now (wider at Google, past its end date, an owner who
+  // can no longer see it, an old draft, a switched-off department); they are never "resolved"
+  res.json({
+    flags: await listFlags(scope, space.id, { resolved }),
+    reasons: resolved ? [] : await needsLookReasons(scope, space.id),
+  });
 }));
 
 /** Resolved, with an optional note, which is recorded. */

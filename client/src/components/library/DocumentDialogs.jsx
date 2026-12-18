@@ -4,6 +4,8 @@ import { api } from '../../api/client.js';
 import { useAuth, useToast } from '../../state/AppState.jsx';
 import { problemOf, rowIsLimited, versionWords } from '../../lib/library.js';
 import { CANVA_EDIT_NOTE, addProblem, editPayload, ownerPlace, titleWithVersion } from '../../lib/libraryManage.js';
+import { droppedDetails, kindFieldParts, kindFieldsBody, kindFieldsProblem, kindValuesFrom, refusalText } from '../../lib/libraryDates.js';
+import KindFields from './KindFields.jsx';
 import { Field, Icon, Modal } from '../ui.jsx';
 import { AlreadyHere, Callout, ChoiceChips, KindSelect, SharingChips, useOpenDocument } from './FormParts.jsx';
 import TypeTile from './TypeTile.jsx';
@@ -70,21 +72,28 @@ export function EditDialog({ item, onClose, onDone }) {
     status: item.status === 'DRAFT' ? 'DRAFT' : 'CURRENT',
     owner_user_id: item.owner?.id ? String(item.owner.id) : '',
     description: item.description || '',
-    counterparty: item.counterparty || '',
     tags: (item.tags || []).join(', '),
   }));
+  // (1b) the kind's own fields; every kind's are kept in the form, only the chosen kind's are sent
+  const [fields, setFields] = useState(() => kindValuesFrom(item));
   const [error, setError] = useState(null);
   const [busy, setBusy] = useState(false);
   const set = (patch) => setForm((f) => ({ ...f, ...patch }));
   // who can own it is who can see where it sits: the server's limited-place test, and whether it is a more private place
   const place = ownerPlace(item, { spaceLimited: () => isLimitedSpace(item.space?.id) });
-  const people = usePlacePeople(item.space?.id ? { space_id: item.space.id, ...place } : null);
+  const people = usePlacePeople(item.space?.id ? { space_id: item.space.id, folder_id: item.folder?.id ?? null, ...place } : null);
   useEffect(() => { focusSoon(titleBox); }, []);
 
   const save = async (e) => {
     e?.preventDefault();
     if (!form.title.trim()) { setError({ field: 'title', text: 'Give it a title a colleague would search for' }); focusSoon(titleBox); return; }
-    const body = editPayload(item, form);
+    const problem = kindFieldsProblem(form.kind, fields);
+    if (problem) {
+      setError(problem);
+      requestAnimationFrame(() => document.getElementById(`lib-edit-${problem.field}`)?.focus());
+      return;
+    }
+    const body = { ...editPayload(item, form), ...kindFieldsBody(form.kind, fields, item) };
     if (!Object.keys(body).length) { onClose?.(); return; }
     setBusy(true);
     setError(null);
@@ -93,10 +102,15 @@ export function EditDialog({ item, onClose, onDone }) {
       toast.success('Saved');
       onDone?.(result?.item);
     } catch (err) {
-      setError({ field: 'form', text: err.message });
+      setError({ field: 'form', text: refusalText(err) });
       setBusy(false);
     }
   };
+  const parts = kindFieldParts(form.kind);
+  const setField = (key, value) => { setFields((f) => ({ ...f, [key]: value })); if (error?.field === key) setError(null); };
+  const dropping = droppedDetails(item, form.kind, kindFieldsBody(form.kind, fields, item));
+  const shownKeys = new Set([...parts.dates, ...parts.texts].map((f) => f.key));
+  const hiddenKept = Object.entries(kindValuesFrom(item)).some(([k, v]) => v && !shownKeys.has(k) && !dropping.length);
 
   const owners = people.list.filter((p) => p.id !== user?.id);
   const ownerKnown = !form.owner_user_id || String(user?.id) === form.owner_user_id || owners.some((p) => String(p.id) === form.owner_user_id);
@@ -121,6 +135,20 @@ export function EditDialog({ item, onClose, onDone }) {
           <KindSelect id="lib-edit-kind" value={form.kind} onChange={(k) => set({ kind: k })} />
           <ChoiceChips name="lib-edit-status" legend="Status" value={form.status} options={STATUS_OPTIONS} onChange={(v) => set({ status: v })} />
         </div>
+        {/* (1b) the fields this kind shows, under its own labels; the notice date is worked out, never typed */}
+        {parts.dates.length > 0 && (
+          <fieldset className="lib-chips-field lib-kind-dates">
+            <legend className="small">Dates</legend>
+            <KindFields idPrefix="lib-edit" kind={form.kind} fields={parts.dates} values={fields} onChange={setField} error={error} showNotice />
+          </fieldset>
+        )}
+        <KindFields idPrefix="lib-edit" kind={form.kind} fields={parts.texts} values={fields} onChange={setField} error={error} />
+        {dropping.length > 0 && (
+          <p className="small muted">{dropping.join(' and ')} {dropping.length === 1 ? 'is' : 'are'} kept only for another kind, so saving takes {dropping.length === 1 ? 'it' : 'them'} away.</p>
+        )}
+        {item.kind !== form.kind && hiddenKept && (
+          <p className="small muted">Details the new kind does not show stay saved, and come back if the kind is changed back.</p>
+        )}
         <Field label="Owner" hint="Only people who can see this place can own it.">
           <select className="input" value={form.owner_user_id} onChange={(e) => set({ owner_user_id: e.target.value })}>
             <option value="">No owner</option>
@@ -131,9 +159,6 @@ export function EditDialog({ item, onClose, onDone }) {
         </Field>
         <Field label="Description (optional)">
           <textarea className="input" rows={3} value={form.description} maxLength={1000} onChange={(e) => set({ description: e.target.value })} />
-        </Field>
-        <Field label="Other party (optional)">
-          <input className="input" value={form.counterparty} maxLength={200} onChange={(e) => set({ counterparty: e.target.value })} autoComplete="off" />
         </Field>
         <Field label="Tags (optional)" hint="Separate them with commas">
           <input className="input" value={form.tags} onChange={(e) => set({ tags: e.target.value })} autoComplete="off" />

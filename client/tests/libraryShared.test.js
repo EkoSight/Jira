@@ -532,3 +532,194 @@ test('highlightParts marks the matching words for bold, case-insensitively', () 
   assert.deepEqual(highlightParts('a+b (c)', ['+b']), [{ text: 'a', hit: false }, { text: '+b', hit: true }, { text: ' (c)', hit: false }]);
   assert.equal(highlightParts('Decks and decks', ['deck']).map((p) => p.text).join(''), 'Decks and decks');
 });
+
+// ---------------------------------------------------------------- (1b) the form's fields, the dates, the variants, the place
+
+test('1b kindFields: the plan\'s fields per kind, in order, with labels, types and where each is kept', async () => {
+  const { kindFields, detailKeys, FIELD_TYPES, NOTICE_LABEL } = await import('../../shared/libraryKinds.js');
+  const keys = (code) => kindFields(code).map((f) => `${f.in === 'details' ? 'details.' : ''}${f.key}`);
+  assert.deepEqual(kindFields('PITCH_DECK'), []);
+  assert.deepEqual(kindFields('FOLDER'), []);
+  assert.deepEqual(kindFields('POLICY'), [{ key: 'review_on', label: 'Review by', type: 'date', in: 'column' }]);
+  assert.deepEqual(keys('PROCEDURE'), ['review_on']);
+  for (const code of ['MOU', 'NDA', 'CONTRACT', 'TERM_SHEET', 'LETTER_OF_INTENT', 'LEASE']) {
+    assert.deepEqual(keys(code), ['counterparty', 'reference_no', 'signed_on', 'effective_on', 'expires_on', 'notice_days'], code);
+  }
+  assert.deepEqual(kindFields('MOU').map((f) => f.label), ['Other party', 'Reference no.', 'Signed on', 'Starts on', 'Ends on', 'Notice period (days)']);
+  assert.deepEqual(kindFields('MOU').map((f) => f.type), ['text', 'text', 'date', 'date', 'date', 'number']);
+  assert.equal(kindFields('MOU')[0].max, 200);
+  for (const code of ['CERTIFICATE', 'LICENCE', 'BOARD_RESOLUTION', 'STATUTORY_FILING', 'DESIGN_REGISTRATION', 'COPYRIGHT', 'DOMAIN']) {
+    assert.deepEqual(keys(code), ['reference_no', 'jurisdiction', 'filed_on', 'granted_on', 'expires_on'], code);
+  }
+  assert.deepEqual(kindFields('TRADEMARK').map((f) => f.label), ['Reference no.', 'Office or jurisdiction', 'Filed on', 'Granted or registered on', 'Valid until', 'Class']);
+  assert.deepEqual(kindFields('TRADEMARK').at(-1), { key: 'class', label: 'Class', type: 'text', in: 'details', max: 40 });
+  assert.deepEqual(kindFields('PATENT').at(-1), { key: 'next_fee_due', label: 'Next fee due', type: 'date', in: 'details' });
+  assert.equal(kindFields('OTHER').length, 10, 'Other: every column, all optional');
+  assert.deepEqual(kindFields('NOT_A_KIND'), kindFields('OTHER'));
+  assert.deepEqual(detailKeys('TRADEMARK'), ['class']);
+  assert.deepEqual(detailKeys('PATENT'), ['next_fee_due']);
+  assert.deepEqual(detailKeys('MOU'), []);
+  for (const f of KIND_CODES.flatMap((c) => KINDS[c].fields)) assert.ok(FIELD_TYPES[f], f);
+  assert.ok(!KIND_CODES.some((c) => kindFields(c).some((f) => f.label === NOTICE_LABEL)), '"Renew or give notice by" is never a field');
+});
+
+test('1b kindDateProblem: it cannot end before it starts; anything else is left alone', async () => {
+  const { kindDateProblem } = await import('../../shared/libraryKinds.js');
+  assert.equal(kindDateProblem({ kind: 'MOU', effective_on: '2027-04-01', expires_on: '2027-03-31' }), "Ends on can't be before Starts on");
+  assert.equal(kindDateProblem({ kind: 'MOU', effective_on: '2027-04-01', expires_on: '2027-04-01' }), null, 'the same day');
+  assert.equal(kindDateProblem({ kind: 'MOU', effective_on: '2027-04-01' }), null);
+  assert.equal(kindDateProblem({ kind: 'MOU', expires_on: '2027-04-01' }), null);
+  assert.equal(kindDateProblem({ kind: 'OTHER', effective_on: '2027-04-01', expires_on: '2026-01-01' }), "Ends on can't be before Starts on");
+  assert.equal(kindDateProblem({ kind: 'TRADEMARK', effective_on: '2027-04-01', expires_on: '2026-01-01' }), "Valid until can't be before Starts on");
+  assert.equal(kindDateProblem({ kind: 'MOU', effective_on: '2027-02-30', expires_on: '2026-01-01' }), null, 'not a real date: the date check says so');
+  assert.equal(kindDateProblem(), null);
+});
+
+test('1b nextDate and datesAhead: the nearest date that matters for the kind, today or later', async () => {
+  const { DATE_SOURCE_KINDS, datesAhead, nextDate } = await import('../../shared/libraryKinds.js');
+  const today = '2027-01-10';
+  const mou = { kind: 'MOU', expires_on: '2027-03-31', notice_days: 30 };
+  assert.deepEqual(datesAhead(mou, today), [
+    { key: 'notice_on', label: 'Renew or give notice by', date: '2027-03-01' },
+    { key: 'expires_on', label: 'Ends on', date: '2027-03-31' },
+  ]);
+  assert.equal(nextDate(mou, today), '2027-03-01', 'the notice date first');
+  assert.equal(nextDate(mou, '2027-03-02'), '2027-03-31', 'then the end, once the notice date has passed');
+  assert.equal(nextDate(mou, '2027-03-31'), '2027-03-31', 'today counts');
+  assert.equal(nextDate(mou, '2027-04-01'), null, 'all passed');
+  assert.deepEqual(datesAhead({ kind: 'MOU', expires_on: '2027-03-31', notice_days: 0 }, today).map((d) => d.key), ['notice_on', 'expires_on'], 'the same day: notice first');
+  assert.equal(nextDate({ kind: 'TRADEMARK', expires_on: '2027-05-01' }, today), '2027-05-01');
+  assert.equal(datesAhead({ kind: 'TRADEMARK', expires_on: '2027-05-01' }, today)[0].label, 'Valid until');
+  assert.equal(nextDate({ kind: 'TRADEMARK', expires_on: '2027-05-01', notice_days: 10 }, today), '2027-05-01', 'no notice period for a trademark');
+  assert.deepEqual(datesAhead({ kind: 'PATENT', expires_on: '2040-01-01', details: { next_fee_due: '2027-02-01' } }, today)[0], { key: 'next_fee_due', label: 'Next fee due', date: '2027-02-01' });
+  assert.equal(nextDate({ kind: 'TRADEMARK', details: { next_fee_due: '2027-02-01' } }, today), null, 'Next fee due counts for patents only');
+  assert.deepEqual(datesAhead({ kind: 'POLICY', review_on: '2027-06-30', expires_on: '2027-01-20' }, today), [{ key: 'review_on', label: 'Review by', date: '2027-06-30' }]);
+  assert.equal(nextDate({ kind: 'PITCH_DECK', expires_on: '2027-01-20', review_on: '2027-01-20' }, today), null, 'decks and documents have no dates');
+  assert.equal(nextDate({ kind: 'OTHER', review_on: '2027-02-01', expires_on: '2027-03-01', notice_days: 40 }, today), '2027-01-20', 'Other: every date');
+  assert.equal(nextDate({ kind: 'NOT_A_KIND', review_on: '2027-02-01' }, today), '2027-02-01', 'an unknown kind reads as Other');
+  assert.equal(nextDate({ kind: 'MOU', expires_on: '2027-02-30' }, today), null, 'not a real date');
+  assert.equal(nextDate({}, today), null);
+  assert.ok(DATE_SOURCE_KINDS.notice_on.includes('LEASE') && !DATE_SOURCE_KINDS.notice_on.includes('PATENT'));
+  assert.deepEqual([...DATE_SOURCE_KINDS.next_fee_due], ['PATENT']);
+});
+
+test('1b suggestKind: title words for agreements, IP papers and policies', () => {
+  const cases = [
+    ['Distributor agreement with Sample Agro', 'CONTRACT'],
+    ['Service level agreement', 'CONTRACT'],
+    ['Master services agreement', 'CONTRACT'],
+    ['Partnership deed', 'CONTRACT'],
+    ['Addendum to the supply contract', 'CONTRACT'],
+    ['Lease deed for the Sample office', 'LEASE'],
+    ['Investment agreement Example Capital', 'TERM_SHEET'],
+    ['Convertible note Example Capital', 'TERM_SHEET'],
+    ['SHA Example Capital', 'TERM_SHEET'],
+    ['TM application class 31', 'TRADEMARK'],
+    ['Trade mark certificate', 'TRADEMARK'],
+    ['PCT filing for the sensor', 'PATENT'],
+    ['Provisional specification draft', 'PATENT'],
+    ['Patent filing receipt', 'PATENT'],
+    ['Employee handbook', 'POLICY'],
+    ['Code of ethics', 'POLICY'],
+    ['Whistleblower rules', 'POLICY'],
+    ['HR guidelines', 'POLICY'],
+    ['Brand guidelines', 'BRAND_GUIDELINES'],
+    ['Onboarding checklist', 'PROCEDURE'],
+    ['Office insurance policy', 'OTHER'],
+  ];
+  for (const [title, expected] of cases) assert.equal(suggestKind({ link_type: 'GOOGLE_DOC', title }), expected, title);
+});
+
+test('1b linkVariants: Slides as a slideshow, Make a copy and PDF for native files, preview and download for Drive files', async () => {
+  const { VARIANT_LABELS, linkVariants } = await import('../../shared/libraryLinks.js');
+  const urls = (input) => Object.fromEntries(linkVariants(input).map((v) => [v.key, v.url]));
+  const slides = `https://docs.google.com/presentation/d/${DOC_ID}/edit?usp=sharing`;
+  assert.deepEqual(linkVariants(slides), [
+    { key: 'PRESENT', label: 'Link that opens as a slideshow', url: `https://docs.google.com/presentation/d/${DOC_ID}/present` },
+    { key: 'COPY', label: 'Link that offers "Make a copy"', url: `https://docs.google.com/presentation/d/${DOC_ID}/copy` },
+    { key: 'PDF', label: 'PDF download link', url: `https://docs.google.com/presentation/d/${DOC_ID}/export/pdf` },
+  ]);
+  assert.deepEqual(urls(`https://docs.google.com/document/u/1/d/${DOC_ID}/edit?authuser=1`), {
+    COPY: `https://docs.google.com/document/d/${DOC_ID}/copy`,
+    PDF: `https://docs.google.com/document/d/${DOC_ID}/export?format=pdf`,
+  });
+  assert.deepEqual(urls(`https://docs.google.com/spreadsheets/d/${DOC_ID}/edit?resourcekey=0-AbC_dEf#gid=123`), {
+    COPY: `https://docs.google.com/spreadsheets/d/${DOC_ID}/copy?resourcekey=0-AbC_dEf`,
+    PDF: `https://docs.google.com/spreadsheets/d/${DOC_ID}/export?format=pdf&gid=123&resourcekey=0-AbC_dEf`,
+  }, 'resourcekey kept; the Sheet tab (gid) kept for the PDF only');
+  assert.deepEqual(urls(`https://docs.google.com/presentation/d/${DOC_ID}/edit?resourcekey=0-XyZ`).PRESENT, `https://docs.google.com/presentation/d/${DOC_ID}/present?resourcekey=0-XyZ`);
+  assert.deepEqual(urls(`https://docs.google.com/a/example.com/document/d/${DOC_ID}/edit`).COPY, `https://docs.google.com/a/example.com/document/d/${DOC_ID}/copy`, 'the /a/<domain>/ part stays');
+  assert.deepEqual(urls(`https://drive.google.com/file/d/${DOC_ID}/view?usp=sharing&resourcekey=0-xyz`), {
+    PREVIEW: `https://drive.google.com/file/d/${DOC_ID}/preview?resourcekey=0-xyz`,
+    DOWNLOAD: `https://drive.google.com/uc?export=download&id=${DOC_ID}&resourcekey=0-xyz`,
+  });
+  assert.deepEqual(Object.keys(urls(`https://drive.google.com/open?id=${DOC_ID}`)), ['PREVIEW', 'DOWNLOAD']);
+  assert.deepEqual(Object.keys(urls(`https://docs.google.com/document/d/${DOC_ID}/edit?rtpof=true`)), ['PREVIEW', 'DOWNLOAD'], 'Word kept in Drive is a Drive file');
+  // a detected link or a version row works the same as the address
+  assert.deepEqual(linkVariants(detectLink(slides)), linkVariants(slides));
+  assert.deepEqual(linkVariants({ url: slides }), linkVariants(slides));
+  // nothing for published links, folders, forms, drawings, other providers, refused addresses
+  for (const input of [
+    'https://docs.google.com/document/d/e/2PACX-1vAbCdEfGhIjKlMn/pub',
+    `https://docs.google.com/presentation/d/${DOC_ID}/pub?start=false`,
+    `https://drive.google.com/drive/folders/${FOLDER_ID}`,
+    `https://docs.google.com/forms/d/${DOC_ID}/viewform`,
+    `https://docs.google.com/drawings/d/${DOC_ID}/edit`,
+    'https://www.canva.com/design/DAFAbCdEfGh/view',
+    'https://example.com/sample.pdf',
+    'https://docs.google.com/document/d/short/edit',
+    'javascript:alert(1)',
+    'http://localhost/doc',
+    null,
+    undefined,
+    {},
+  ]) assert.deepEqual(linkVariants(input), [], String(input));
+  assert.deepEqual(Object.keys(VARIANT_LABELS), ['PRESENT', 'COPY', 'PDF', 'PREVIEW', 'DOWNLOAD']);
+  // every variant is itself a usable Google address of the same file
+  for (const v of linkVariants(slides)) assert.equal(matchKey(v.url), `google:${DOC_ID}`, v.key);
+  for (const v of linkVariants(`https://drive.google.com/file/d/${DOC_ID}/view`)) assert.equal(matchKey(v.url), `google:${DOC_ID}`, v.key);
+});
+
+test('1b suggestPlace: a place from title words, only among the places given, starter mark first, then names', async () => {
+  const { suggestPlace } = await import('../../shared/libraryStarter.js');
+  const place = (space_id, space_name, folder_id = null, folder_name = null, starter_key = null) => ({ space_id, folder_id, space_name, folder_name, starter_key });
+  const agreeTop = place(5, 'Agreements & MOUs', null, null, 'agreements_mous');
+  const mous = place(5, 'Agreements & MOUs', 9, 'MOUs', 'agreements_mous');
+  const ndas = place(5, 'Agreements & MOUs', 10, 'NDAs', 'agreements_mous');
+  const invTop = place(2, 'Investors & fundraising', null, null, 'investors_fundraising');
+  const pitch = place(2, 'Investors & fundraising', 20, 'Pitch decks', 'investors_fundraising');
+  const terms = place(2, 'Investors & fundraising', 21, 'Term sheets & agreements', 'investors_fundraising');
+  const mktTop = place(7, 'Marketing', null, null, 'marketing');
+  const decks = place(7, 'Marketing', 30, 'Company decks', 'marketing');
+  const ipTop = place(6, 'Patents & trademarks', null, null, 'patents_trademarks');
+  const tms = place(6, 'Patents & trademarks', 40, 'Trademarks', 'patents_trademarks');
+  const pats = place(6, 'Patents & trademarks', 41, 'Patents', 'patents_trademarks');
+  const forms = place(8, 'Forms & letterheads', 50, 'NDA format', 'forms_letterheads');
+  const all = [agreeTop, mous, ndas, invTop, pitch, terms, mktTop, decks, ipTop, tms, pats, forms];
+
+  assert.equal(suggestPlace('Sample Agro MOU', all), mous, 'the very object given');
+  assert.equal(suggestPlace('NDA with Example Capital', all), ndas);
+  assert.equal(suggestPlace('Supply agreement with Sample Agro', all), agreeTop, 'no folder shares a word: the top of the space');
+  assert.equal(suggestPlace('Sample pitch deck v7', all), pitch);
+  assert.equal(suggestPlace('Company deck 2026', all), decks, '"deck" alone: Marketing first');
+  assert.equal(suggestPlace('Trademark class 31 certificate', all), tms);
+  assert.equal(suggestPlace('Patent filing receipt', all), pats);
+  assert.equal(suggestPlace('Example Capital term sheet', all), terms, 'a term sheet belongs with the investors');
+  assert.equal(suggestPlace('NDA format', all), forms, 'a format is a form');
+  assert.equal(suggestPlace('Sample notes', all), null);
+  assert.equal(suggestPlace('', all), null);
+  assert.equal(suggestPlace('Sample Agro MOU', []), null);
+  assert.equal(suggestPlace('Sample Agro MOU', null), null);
+
+  // only places given: no Investors, so a pitch deck goes to Marketing; nothing matching, nothing offered
+  assert.equal(suggestPlace('Sample pitch deck', [mktTop, decks, agreeTop]), decks);
+  assert.equal(suggestPlace('Trademark renewal', [agreeTop, mous, mktTop]), null);
+  // spaces made by hand have no starter mark (and the screens see the mark only for super admins): names count
+  const plainAgree = place(11, 'Sample agreements', null, null);
+  const plainMou = place(11, 'Sample agreements', 12, 'Sample MOUs');
+  const plainIp = place(13, 'Sample IP papers', 14, 'Trademarks');
+  assert.equal(suggestPlace('Sample Agro MOU', [plainAgree, plainMou, plainIp]), plainMou);
+  assert.equal(suggestPlace('Trademark class 31', [plainAgree, plainMou, plainIp]), plainIp, 'a folder name can name the place');
+  // a starter mark wins over a name
+  assert.equal(suggestPlace('Sample Agro MOU', [plainAgree, plainMou, agreeTop, mous]), mous);
+});

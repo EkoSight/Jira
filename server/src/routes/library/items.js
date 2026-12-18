@@ -1,7 +1,7 @@
 /**
  * Library documents and search (docs/LIBRARY_PLAN.md, "Phase 1 API",
- * "Overview and search" and "Documents"; phase 1a, so no /ask, Feature,
- * claims or reports).
+ * "Overview and search" and "Documents"), with 1b's Feature, Report a
+ * problem and Sent (recorded). Ask for it is in index.js.
  *
  * Every handler resolves visibility first (visibleItem / visibleSpace /
  * visibleFolder, or the visibility condition inside the one query) and only
@@ -18,13 +18,15 @@ import { query, withTransaction } from '../../db/pool.js';
 import { HttpError, asyncHandler, badRequest, conflict, forbidden, notFound } from '../../lib/errors.js';
 import { isSuperAdmin } from '../../lib/permissions.js';
 import { hostOf, isLinkType } from '../../../../shared/libraryLinks.js';
-import { suggestKind } from '../../../../shared/libraryKinds.js';
+import { FIELD_LABELS, detailKeys, fieldLabel, kindDateProblem, kindLabel, suggestKind } from '../../../../shared/libraryKinds.js';
 import { searchWords } from '../../../../shared/librarySearch.js';
 import {
   NOT_FOUND, audienceOf, canAddIn, canEditItem, canManageSpace, folderChain, idOf, itemVisibleSql, loadPeople, placeState,
   scopeFor, visibleFolder, visibleItem, visibleSpace, widensBody, widensMessage,
 } from '../../services/library/access.js';
 import { logActivity, readActivity } from '../../services/library/activity.js';
+import { CLAIM_CHANNELS, CLAIM_WORDS, itemClaims, oneClaim } from '../../services/library/claims.js';
+import { REPORT_REASONS, clearReports, reportProblem } from '../../services/library/flags.js';
 import {
   ITEM_SHARING, ITEM_STATUSES, KIND_CODES, TRACKED_COLUMNS, USED_ACTIONS, canSeeAsOwner, entryText, flagSameFileWider,
   itemDetail, linkFacts, placeOf, sameFileMatches, sameTitle, sharingFor,
@@ -70,7 +72,24 @@ const documentFields = {
   expires_on: optDay,
   review_on: optDay,
   notice_days: z.preprocess(blank, z.number().int().min(0, 'A notice period is 0 to 3650 days').max(3650, 'A notice period is 0 to 3650 days').nullable().optional()),
-  details: z.object({ class: optText(40, 'the class'), next_fee_due: optDay }).optional(),
+  // the keys a kind keeps in details (Class for a trademark, Next fee due for a patent); any
+  // other key is refused in plain words once the kind is known (checkKindFields)
+  details: z.object({ class: optText(40, 'the class'), next_fee_due: optDay }).passthrough().optional(),
+};
+
+/** The per-kind fields a bulk row may carry beside its title and link (1b). */
+const kindColumns = {
+  counterparty: documentFields.counterparty,
+  reference_no: documentFields.reference_no,
+  jurisdiction: documentFields.jurisdiction,
+  signed_on: optDay,
+  filed_on: optDay,
+  effective_on: optDay,
+  granted_on: optDay,
+  expires_on: optDay,
+  review_on: optDay,
+  notice_days: documentFields.notice_days,
+  details: documentFields.details,
 };
 
 const newItem = z.object({
@@ -89,6 +108,7 @@ const bulkRow = z.object({
   kind: kind.optional(),
   folder_id: anId.nullable().optional(),
   confirm_duplicate: z.boolean().optional(),
+  ...kindColumns,
 });
 const itemChanges = z.object(documentFields);
 const idList = (what) => z.array(anId).min(1, `Choose at least one document to ${what}`).max(100, `Choose up to 100 documents to ${what} at a time`);
@@ -112,6 +132,28 @@ function cleanTags(tags) {
 
 /** The details a kind keeps beside the columns (Class, Next fee due), without empty values. */
 const cleanDetails = (details) => Object.fromEntries(Object.entries(details || {}).filter(([, v]) => v !== null && v !== undefined && v !== ''));
+
+/**
+ * The per-kind rules (1b), once the kind is known: details hold only the
+ * kind's own keys (Class for a trademark, Next fee due for a patent), and it
+ * cannot end before it starts. `dates` are the dates it will have after the
+ * change. Throws 400 in plain words.
+ */
+function checkKindFields(kindCode, details, dates) {
+  if (details && typeof details === 'object') {
+    const allowed = detailKeys(kindCode);
+    const given = (v) => v !== null && v !== undefined && v !== '';
+    for (const key of Object.keys(details)) {
+      if (allowed.includes(key) || !given(details[key])) continue;
+      const label = FIELD_LABELS[`details.${key}`];
+      if (!label) throw badRequest(`${key.slice(0, 40)} is not a detail TaskFlow keeps`);
+      const kinds = KIND_CODES.filter((k) => detailKeys(k).includes(key)).map(kindLabel);
+      throw badRequest(`${label} is kept only for the kind ${kinds.join(' or ')}`);
+    }
+  }
+  const problem = kindDateProblem({ kind: kindCode, ...dates });
+  if (problem) throw badRequest(problem);
+}
 
 /** The place, visible to the caller: { space, folder|null }, or 404; a folder in another space is 400. */
 async function visiblePlace(scope, spaceId, folderId, c) {
@@ -262,7 +304,7 @@ router.get('/search', asyncHandler(async (req, res) => {
   const { space, folder } = await readPlace(scope, req.query);
   const filters = readFilters(req.query);
   const sort = oneValue(req.query.sort) || 'relevance';
-  if (!SEARCH_SORTS.includes(sort)) throw badRequest('Sort by relevance, updated or title');
+  if (!SEARCH_SORTS.includes(sort)) throw badRequest('Sort by relevance, updated, title or date');
   const archived = truthy(oneValue(req.query.archived));
   const cursor = oneValue(req.query.cursor) || null;
   const limit = readLimit(req.query.limit, { fallback: 30, max: 50 });
@@ -289,7 +331,10 @@ router.get('/search', asyncHandler(async (req, res) => {
  * the folders below too (the whole space, or the folder and its folders),
  * for a space's filters ("Not checked" across a big import), still only what
  * the caller can see.
- * sort: newest (default) | title | date (date arrives with 1b; until then it reads as newest).
+ * sort: newest (default; in a space's or folder's list the Featured documents
+ * come first, by their position) | title | date (the nearest next date first,
+ * documents without one last, then by title). has_date_within=<days> keeps
+ * the documents whose next date falls today or within that many days.
  */
 router.get('/items', asyncHandler(async (req, res) => {
   const scope = await scopeFor(req);
@@ -306,6 +351,7 @@ router.get('/items', asyncHandler(async (req, res) => {
     limit: readLimit(req.query.limit, { fallback: 50, max: 100 }),
     cursor: oneValue(req.query.cursor) || null,
     archived,
+    featuredFirst: Boolean(space),
   });
   res.json({
     items: await itemRows(req.currentUser, scope, found.ids),
@@ -398,10 +444,12 @@ function newFields(body, { link, folderName }) {
   noAddress(body.title, 'title');
   noAddress(body.tags, 'tags');
   noAddress(body.version_label, 'version label');
+  const kindCode = body.kind ?? suggestKind({ link_type: link.detected.link_type, title: body.title, folderName });
+  checkKindFields(kindCode, body.details, { effective_on: body.effective_on, expires_on: body.expires_on });
   return {
     ...body,
     tags: cleanTags(body.tags),
-    kind: body.kind ?? suggestKind({ link_type: link.detected.link_type, title: body.title, folderName }),
+    kind: kindCode,
   };
 }
 
@@ -470,7 +518,8 @@ router.post('/items/bulk', asyncHandler(async (req, res) => {
       }
       mustAdd(scope, space, rowFolder);
       const link = linkFacts(row.url);
-      const fields = newFields({ title: row.title, kind: row.kind, source_sharing: body.source_sharing }, { link, folderName: rowFolder?.name });
+      const { title: rowTitle, url: _url, folder_id: _folder, confirm_duplicate: _dup, ...rest } = row;
+      const fields = newFields({ ...rest, title: rowTitle, source_sharing: body.source_sharing }, { link, folderName: rowFolder?.name });
       ready.push({ index, row, folder: rowFolder, link, fields });
     } catch (err) {
       if (!(err instanceof HttpError)) throw err;
@@ -517,6 +566,9 @@ router.post('/items/bulk', asyncHandler(async (req, res) => {
  */
 async function planMove(c, scope, user, body, { lock = false } = {}) {
   const { space, folder } = await visiblePlace(scope, body.space_id, body.folder_id ?? null, c);
+  // the space they go to, shared, before the documents: a change to its people or to a
+  // folder's list (which takes it FOR UPDATE) waits, so both count the same people
+  if (lock) await c.query('SELECT id FROM library_spaces WHERE id = $1 FOR SHARE', [space.id]);
   const ids = [...new Set(body.item_ids)];
   const params = [ids];
   const visible = itemVisibleSql(scope, params);
@@ -641,6 +693,10 @@ router.post('/items/move', asyncHandler(async (req, res) => {
           gained: m.gained, lost: m.lost, widened: m.gained > 0,
         },
       });
+      // open reports go with the document to its new space's managers
+      if (m.item.space_id !== plan.space.id) {
+        await c.query(`UPDATE library_flags SET space_id = $2 WHERE kind = 'REPORTED' AND item_id = $1 AND resolved_at IS NULL`, [m.item.id, plan.space.id]);
+      }
       const { rows: keys } = await c.query('SELECT DISTINCT match_key FROM library_versions WHERE item_id = $1 AND withdrawn_at IS NULL AND match_key IS NOT NULL', [m.item.id]);
       await flagSameFileWider(c, { itemId: m.item.id, matchKeys: keys.map((k) => k.match_key), actorId: req.currentUser.id });
     }
@@ -695,6 +751,9 @@ router.patch('/items/:id', asyncHandler(async (req, res) => {
   const body = itemChanges.parse(req.body || {});
   if (body.title !== undefined) noAddress(body.title, 'title');
   if (body.tags !== undefined) noAddress(body.tags, 'tags');
+  // the kind it will have: its details and dates are checked against that kind
+  const pick = (key) => (body[key] !== undefined ? body[key] : item[key]);
+  checkKindFields(pick('kind'), body.details, { effective_on: pick('effective_on'), expires_on: pick('expires_on') });
   if (body.owner_user_id !== undefined && body.owner_user_id !== null && body.owner_user_id !== item.owner_user_id
       && !(await canSeeAsOwner(null, body.owner_user_id, item.space_id, item.folder_id))) {
     throw badRequest('Choose an owner who can see this place');
@@ -714,6 +773,10 @@ router.patch('/items/:id', asyncHandler(async (req, res) => {
       if (next[column] === undefined || same(next[column], row[column])) continue;
       set(column, column === 'details' ? JSON.stringify(next[column]) : next[column]);
       if (TRACKED_COLUMNS.includes(column)) changes[column] = { from: row[column] ?? null, to: next[column] ?? null };
+      // Next fee due is a date like the others: its before and after are kept, never Class (free text)
+      if (column === 'details' && (row.details?.next_fee_due ?? null) !== (next.details?.next_fee_due ?? null)) {
+        changes['details.next_fee_due'] = { from: row.details?.next_fee_due ?? null, to: next.details?.next_fee_due ?? null };
+      }
     }
     if (next.source_sharing !== undefined) {
       const shared = sharingFor({ given: next.source_sharing, published: false, by: req.currentUser.id });
@@ -776,6 +839,7 @@ router.post('/items/:id/versions', asyncHandler(async (req, res) => {
     source_sharing: sharing.optional(),
   }).parse(req.body || {});
   noAddress(body.label, 'version label');
+  if (body.expires_on) checkKindFields(item.kind, null, { effective_on: item.effective_on, expires_on: body.expires_on });
   const link = linkFacts(body.url);
   const d = link.detected;
   await withTransaction(async (c) => {
@@ -802,6 +866,8 @@ router.post('/items/:id/versions', asyncHandler(async (req, res) => {
       action: 'VERSION_ADDED', detail,
     });
     await flagSameFileWider(c, { itemId: row.id, matchKeys: [d.match_key], actorId: req.currentUser.id });
+    // a new version answers the open reports ("Doesn't open", "Out of date"…)
+    await clearReports(c, { itemId: row.id, how: 'NEW_VERSION', actorId: req.currentUser.id });
   });
   res.status(201).json(await answer(req, item.id));
 }));
@@ -857,6 +923,8 @@ router.patch('/items/:id/versions/:versionId', asyncHandler(async (req, res) => 
         detail: { version_no: v.version_no, from_link_type: v.link_type, from_host: hostOf(v.url), to_link_type: d.link_type, to_host: d.host },
       });
       await flagSameFileWider(c, { itemId: row.id, matchKeys: [d.match_key], actorId: req.currentUser.id });
+      // a fixed link of the version people open answers the open reports
+      if (v.superseded_at === null) await clearReports(c, { itemId: row.id, how: 'LINK_FIXED', actorId: req.currentUser.id });
     }
     if (labelChanged || noteChanged) {
       await logActivity(c, {
@@ -1004,6 +1072,129 @@ router.post('/items/:id/used', asyncHandler(async (req, res) => {
     [item.id, req.currentUser.id, open, 1 - open],
   );
   res.status(204).end();
+}));
+
+// ---------------------------------------------------------------- Feature (1b, the space's managers)
+
+/**
+ * PUT /items/:id/feature { featured, position? }: the space's managers and
+ * super admins. A new Featured document goes after the space's others unless
+ * a position is given. An archived document must be restored first (400).
+ * Recorded in the history. → the answer of GET /items/:id.
+ */
+router.put('/items/:id/feature', asyncHandler(async (req, res) => {
+  const scope = await scopeFor(req);
+  const item = await visibleItem(scope, req.params.id);
+  mustManage(scope, item, 'feature a document');
+  const body = z.object({
+    featured: z.boolean({ required_error: 'Say whether it is featured', invalid_type_error: 'Say whether it is featured' }),
+    position: z.number().int().min(0, 'A position is 0 to 10000').max(10000, 'A position is 0 to 10000').nullable().optional(),
+  }).parse(req.body || {});
+  await withTransaction(async (c) => {
+    const { rows: [row] } = await c.query('SELECT * FROM library_items WHERE id = $1 FOR UPDATE', [item.id]);
+    if (body.featured && row.archived_at) throw badRequest('Restore this document before featuring it');
+    let position = null;
+    if (body.featured) {
+      position = body.position ?? row.featured_position;
+      if (position === null || position === undefined) {
+        const { rows: [{ n }] } = await c.query(
+          'SELECT COALESCE(max(featured_position), -1) + 1 AS n FROM library_items WHERE space_id = $1 AND is_featured AND id <> $2',
+          [row.space_id, row.id],
+        );
+        position = Math.min(Number(n), 10000);
+      }
+    }
+    if (row.is_featured === body.featured && (row.featured_position ?? null) === position) return;
+    await c.query('UPDATE library_items SET is_featured = $2, featured_position = $3 WHERE id = $1', [row.id, body.featured, position]);
+    await logActivity(c, {
+      space_id: row.space_id, folder_id: row.folder_id, item_id: row.id, actor_id: req.currentUser.id,
+      action: body.featured ? 'ITEM_FEATURED' : 'ITEM_UNFEATURED',
+      detail: body.featured ? { position, ...(row.is_featured ? { from_position: row.featured_position } : {}) } : {},
+    });
+  });
+  res.json(await answer(req, item.id));
+}));
+
+// ---------------------------------------------------------------- Report a problem (1b, anyone who can see it)
+
+/**
+ * POST /items/:id/report { reason, note? } → 204: "Doesn't open", "Asks for
+ * access", "Out of date", "Wrong place". Shown under the space's Needs a
+ * look with who reported it and the note. One open report per person and
+ * document: a repeat updates it. The note may not hold a web address (400),
+ * and the history records the choice, never the note.
+ */
+router.post('/items/:id/report', asyncHandler(async (req, res) => {
+  const scope = await scopeFor(req);
+  const item = await visibleItem(scope, req.params.id);
+  const body = z.object({
+    reason: z.enum(REPORT_REASONS, { errorMap: () => ({ message: "Choose what is wrong: Doesn't open, Asks for access, Out of date or Wrong place" }) }),
+    note: optText(500, 'the note'),
+  }).parse(req.body || {});
+  noAddress(body.note, 'note');
+  await withTransaction(async (c) => {
+    const done = await reportProblem(c, { item, userId: req.currentUser.id, reason: body.reason, note: body.note ?? null });
+    await logActivity(c, {
+      space_id: done.item.space_id, folder_id: done.item.folder_id, item_id: done.item.id, actor_id: req.currentUser.id, action: 'PROBLEM_REPORTED',
+      detail: { flag_id: done.id, kind: 'REPORTED', reason: body.reason, ...(done.updated ? { again: true } : {}) },
+    });
+  });
+  res.status(204).end();
+}));
+
+// ---------------------------------------------------------------- Sent (recorded) (1b, anyone who can see it)
+
+/**
+ * GET /items/:id/claims?cursor=&limit=: the "I sent it" records, newest
+ * first. The channel, who and when for anyone who can see the document; the
+ * recipient and the note only for the person who recorded it, the document's
+ * owner and the space's managers.
+ */
+router.get('/items/:id/claims', asyncHandler(async (req, res) => {
+  const scope = await scopeFor(req);
+  const item = await visibleItem(scope, req.params.id);
+  const cursorParam = oneValue(req.query.cursor);
+  const cursor = cursorParam === undefined ? null : idOf(String(cursorParam));
+  if (cursorParam !== undefined && !cursor) throw badRequest('That page marker is not one TaskFlow gave');
+  res.json(await itemClaims(scope, req.currentUser, item, { cursor, limit: readLimit(req.query.limit, { fallback: 50, max: 100 }) }));
+}));
+
+/**
+ * POST /items/:id/claims { channel, recipient?, note?, version_id? } → 201
+ * { claim, message }: "Recorded as sent by you. TaskFlow did not send
+ * anything." TaskFlow sends nothing. version_id defaults to the current
+ * version; another document's version, or a withdrawn one for anyone but the
+ * managers, answers 404. The history keeps the channel only.
+ */
+router.post('/items/:id/claims', asyncHandler(async (req, res) => {
+  const scope = await scopeFor(req);
+  const item = await visibleItem(scope, req.params.id);
+  const body = z.object({
+    channel: z.enum(CLAIM_CHANNELS, { errorMap: () => ({ message: 'Choose how you sent it: email, WhatsApp, LinkedIn, in person, a call or another way' }) }),
+    recipient: optText(200, 'the recipient'),
+    note: optText(500, 'the note'),
+    version_id: anId.nullable().optional(),
+  }).parse(req.body || {});
+  noAddress(body.recipient, 'recipient');
+  noAddress(body.note, 'note');
+  const version = body.version_id ? await visibleVersion(scope, item, body.version_id) : null;
+  const claimId = await withTransaction(async (c) => {
+    const { rows: [current] } = version
+      ? { rows: [version] }
+      : await c.query('SELECT id FROM library_versions WHERE item_id = $1 AND superseded_at IS NULL AND withdrawn_at IS NULL', [item.id]);
+    const { rows: [claim] } = await c.query(
+      `INSERT INTO library_share_claims (item_id, version_id, channel, recipient, note, shared_by)
+       VALUES ($1, $2, $3, $4, $5, $6) RETURNING id`,
+      [item.id, current?.id ?? null, body.channel, body.recipient ?? null, body.note ?? null, req.currentUser.id],
+    );
+    // the channel only: never the recipient or the note
+    await logActivity(c, {
+      space_id: item.space_id, folder_id: item.folder_id, item_id: item.id, version_id: current?.id ?? null, actor_id: req.currentUser.id,
+      action: 'CLAIM_RECORDED', detail: { claim_id: claim.id, channel: body.channel },
+    });
+    return claim.id;
+  });
+  res.status(201).json({ claim: await oneClaim(scope, req.currentUser, item, claimId), message: CLAIM_WORDS });
 }));
 
 /**

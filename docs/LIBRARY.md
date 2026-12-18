@@ -21,11 +21,19 @@ How it works on the inside is in `docs/LIBRARY_PLAN.md`. The routes are in
 - [Finding a document](#finding-a-document)
 - [Adding a document](#adding-a-document)
 - [Adding several at once](#adding-several-at-once)
+- [Dates and details for each kind](#dates-and-details-for-each-kind)
 - [Versions: new version, fix this link, withdraw](#versions-new-version-fix-this-link-withdraw)
 - [Copy, email and share](#copy-email-and-share)
+- [Other links to the same Google file](#other-links-to-the-same-google-file)
 - [What Gmail does with a pasted link](#what-gmail-does-with-a-pasted-link)
 - [Moving and archiving](#moving-and-archiving)
 - [Stars and Recent](#stars-and-recent)
+- [Featured, New in your spaces and Coming up](#featured-new-in-your-spaces-and-coming-up)
+- [Also in Drive](#also-in-drive)
+- [More private folders](#more-private-folders)
+- [Report a problem](#report-a-problem)
+- [Did you send it? Record it](#did-you-send-it-record-it)
+- [Ask for it](#ask-for-it)
 - [Needs a look and history (for managers)](#needs-a-look-and-history-for-managers)
 - [What the Library does not do](#what-the-library-does-not-do)
 
@@ -34,8 +42,8 @@ How it works on the inside is in `docs/LIBRARY_PLAN.md`. The routes are in
 - A **space** is a top-level area with its own people, for example Investors,
   Marketing or Agreements & MOUs.
 - A **folder** sits inside a space, up to three levels deep. A folder has the
-  space's people. A folder can be made more private (a later update), never
-  more open.
+  space's people. A folder can be made more private, never more open (see
+  [More private folders](#more-private-folders)).
 - A **document** is one link, with its versions. It sits in a space, and
   usually in a folder.
 
@@ -55,10 +63,14 @@ every space you can see.
 | A **Limited** space, its name, and everything in it | the people on its list (by name, or through their department) and the super admins. Nobody else learns that it exists |
 | A space that expects **Restricted** sharing | named people only, never a department |
 | An archived space or folder | the space's managers and the super admins |
+| A **more private** folder and everything in it | the people on its list (who must be in the space, and on the list of any more private folder above it), the space's managers and the super admins |
 | A document and its address | everyone who can see where it sits |
 | A withdrawn version | the space's managers and the super admins |
 | A space's people list | everyone who can see the space |
 | Your stars and your Recent | you only |
+| That a document was recorded as sent, how and by whom | everyone who can see the document |
+| Who it was sent to, and the note | the person who recorded it, the document's owner, the space's managers and the super admins |
+| Reports ("Doesn't open"…) | the space's managers and the super admins |
 
 | You can… | If you are |
 |---|---|
@@ -69,6 +81,9 @@ every space you can see.
 | Withdraw or restore a version | a manager of its space, or a super admin |
 | Read a document's history | its owner and the space's managers |
 | Change a space's people and rules | the space's managers |
+| Make a folder more private, change its list | the space's managers |
+| Feature a document in its space | the space's managers |
+| Report a problem, record that you sent it, Ask for it | anyone who can see the document (Ask for it: anyone who uses the Library) |
 
 **Admins are treated like everyone else:** they see a limited space only when
 they are on its list. Super admins see every space, so the founders are never
@@ -179,6 +194,35 @@ folder. One sharing answer covers all the rows. Up to 100 are saved at a time.
 Rows that cannot be saved come back with the reason, for example "Already
 here", and the rest are saved.
 
+## Dates and details for each kind
+
+The form asks only for what the kind needs. **More details** changes when you
+change the kind.
+
+| Kind | Details on the form |
+| --- | --- |
+| MOU, NDA, Contract, Term sheet, Letter of intent, Lease | Other party, reference no., signed on, starts on, ends on, notice period (days) |
+| Certificate or registration, Licence, Board resolution or minutes, Statutory filing, Design registration, Copyright, Domain | Reference no., office or jurisdiction, filed on, granted or registered on, valid until |
+| Trademark | The same, and class |
+| Patent | The same, and next fee due |
+| Policy, Procedure (SOP) | Review by |
+| Pitch deck, Report, Brochure, Proposal, Image or logo and the other kinds | No dates |
+| Other | Other party, reference no., office or jurisdiction, signed on, filed on, starts on, granted or registered on, ends on, review by, notice period (days) |
+
+- **Renew or give notice by** is worked out for you: the end date less the
+  notice period. An MOU ending on 31 March 2027 with 30 days' notice shows
+  "Renew or give notice by 1 Mar 2027".
+- **The next date** on a document is the nearest of its dates from today on
+  (renew or give notice by, ends on or valid until, review by, next fee due).
+  Only the dates its kind shows on the form count, so a pitch deck never has
+  one, even if a date was saved on it under another kind.
+- An end date cannot be before the start date ("Ends on can't be before
+  Starts on"). A notice period is 0 to 3650 days.
+- A class is kept only for a trademark and a next fee due only for a patent.
+- In search and in a folder you can **sort by date** (nearest first; documents
+  with no date come last) and show only documents whose next date is within
+  a number of days.
+
 ## Versions: new version, fix this link, withdraw
 
 A document is "the investor deck", not one file. Its **versions** are listed
@@ -236,6 +280,22 @@ says what will happen, from the recorded sharing:
 - **Not checked:** TaskFlow doesn't know how it is shared. They may see
   "Request access".
 
+## Other links to the same Google file
+
+**Copy link** also offers other links to the same file, when the file is on
+Google. They are worked out from the address you saved; TaskFlow does not
+open it.
+
+- **Google Slides**: a link that opens as a slideshow, a link that offers
+  "Make a copy", and a PDF download link.
+- **Google Docs and Sheets**: a link that offers "Make a copy" and a PDF
+  download link (for a sheet, of the tab the saved link points to).
+- **Files in Google Drive** (a PDF, or a Word, Excel or PowerPoint file kept
+  in Drive): a preview link and a direct download link.
+
+Each one reaches the same people the saved link reaches, no more. Folders,
+forms, published pages and anything not on Google get no other links.
+
 ## What Gmail does with a pasted link
 
 **A pasted link never becomes an attached file. That much is certain.** The
@@ -282,6 +342,92 @@ brings it back. Nothing is ever deleted for good.
 - If you lose access to a space, its documents no longer show in your stars
   or Recent.
 
+## Featured, New in your spaces and Coming up
+
+The Library home shows four short lists. Each one lists only documents you can
+see.
+
+- **Featured**: documents a space's managers have picked, in the order they
+  chose (up to 8). In the space or folder, Featured documents come first when
+  sorted by newest. Archived documents are never featured.
+- **New in your spaces**: documents added, and new versions saved, in the
+  last 14 days by someone else, newest first (up to 10). Each says what
+  happened ("Added" or "New version (v3)"), who did it and when. Drafts and
+  withdrawn versions are not shown.
+- **Coming up**: the next dates in the next 60 days, nearest first (up to 10),
+  for documents you own and documents in spaces you manage. Each says what the
+  date is, for example "Renew or give notice by" or "Review by", and how many
+  days away it is.
+- **Starred** and **Recent**, as above.
+
+## Also in Drive
+
+A space or a folder can point to the Google Drive folder where its files also
+live. A space's managers set it in the space's or folder's settings, by
+pasting the folder's address from Drive. It must be the link of a Google Drive folder, not
+of a file.
+
+- Everyone who sees the space or folder sees the **Also in Drive** link.
+  Opening it does not give anyone access at Google; Drive decides that.
+- The history says only that the Drive folder was set, changed or removed. It
+  never keeps the address.
+
+## More private folders
+
+A space's managers can make a folder **more private** (the folder's settings,
+**More private**). It then has its own list of named people, chosen from those
+who can see the space. Everyone else in the space, Can add included, no longer
+sees the folder or anything in it: not in the space, its counts, search,
+Starred or Recent. The space's managers and the super admins always see it.
+
+- **Named people only**, never a department. Someone who is not in the space,
+  is switched off, or is not on the list of a more private folder above is
+  refused with the reason ("Add them to the space first, then to this
+  folder.").
+- **Making it more private, or taking someone off,** first says who will lose
+  access, then saves when you press Save. **Adding someone, or turning More
+  private off,** says who would gain access and to how many documents, and
+  asks you to confirm first (the server refuses a widening without that
+  confirmation).
+- The folder shows **More private · 4 people**. Its people list names everyone
+  who can see it ("Also visible to the space's managers: Priya, Sam").
+- A folder inside a more private folder can be more private too. Someone taken
+  off the list above loses both.
+- Taking someone off, or switching them off, ends their place on the list; the
+  history keeps who did it. Switched back on, they get the folder back only
+  when a manager adds them again.
+
+## Report a problem
+
+On any document you can see, **Report a problem**: **Doesn't open**, **Asks for
+access**, **Out of date** or **Wrong place**, with a short note if you like (no
+web addresses). The space's managers see it under **Needs a look**, with your
+name and note. Reporting the same document again updates your report. It goes
+away by itself when someone adds a new version or fixes its link, or when a
+manager presses **Resolved**.
+
+## Did you send it? Record it
+
+After you send a document by email, WhatsApp or another way, **Did you send it?
+Record it** keeps a note of it on the document: how, and if you like who it went
+to and a note. "Recorded as sent by you. TaskFlow did not send anything."
+
+- Everyone who can see the document sees that it was sent, how, by whom and
+  when.
+- Who it went to and your note are seen only by you, the document's owner, the
+  space's managers and the super admins.
+- TaskFlow checks nothing and sends nothing. The history keeps only how it was
+  sent.
+
+## Ask for it
+
+When a search finds nothing ("Nothing called … that you can see"), **Ask for
+it** sends your words to the people who look after the Library (those who can
+make library spaces, and the super admins) as a notice in TaskFlow: "Ana
+Example is looking for a document". It names no space, and says nothing about
+what you could not see. It is never sent by Chat or email. You can ask five
+times an hour.
+
 ## Needs a look and history (for managers)
 
 A space's managers and the super admins see **Needs a look (3)** on the space.
@@ -295,9 +441,24 @@ did it:
 - "This file is also saved in Marketing › Company decks, where more people can
   see it": the same file is saved in a place more people can see. It shows only
   to readers who can see that other copy, and the person who saved it is not
-  told.
+  told;
+- reports from people who can see a document ("Ana Example reported "Doesn't
+  open" on 3 Dec"), with their note.
 
 Each item has **Resolved**, with an optional note.
+
+Needs a look also works out, each time you open it, what the documents
+themselves say needs a look. These have no Resolved: they go away as soon as
+the document changes.
+
+- shared more widely at Google or Canva than the space expects (as recorded);
+- past its end date, with no newer version;
+- its owner was switched off, or can no longer see it, with **Give to…**;
+- a draft for more than 60 days;
+- a department on the space's list was switched off, but its grant still
+  works for the people in it.
+
+It only ever names documents you can see.
 
 **History.** Every change to a space, a folder or a document is kept, and
 cannot be edited. A document's history is for its owner and the space's
@@ -307,8 +468,10 @@ history, and a place you cannot see reads "a place you can't see".
 
 ## What the Library does not do
 
-- It keeps **links**, not files. Keeping files and links for people outside the
-  company come in a later phase (see `docs/LIBRARY_LATER.md`).
+- It keeps **links**, never files. Each document points to where the file
+  lives (Google Drive, Canva, OneDrive or any web address) and is opened from
+  there. Links for people outside the company may come in a later phase (see
+  `docs/LIBRARY_LATER.md`).
 - It never changes sharing at Google or Canva, and never fetches or opens a
   pasted address.
 - It sends no email, WhatsApp or Chat message.
@@ -316,8 +479,3 @@ history, and a place you cannot see reads "a place you can't see".
 - It has no list of people per document. To limit one document, put it in a
   more private place.
 - Opening a document from a Google bookmark is not seen by TaskFlow.
-
-Coming in the next update (1b): more private folders, Featured, New in your
-spaces, Coming up (end, notice and review dates), the dates each kind needs on
-the form, **Ask for it**, **Report a problem** and **Did you send it? Record
-it**.

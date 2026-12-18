@@ -423,12 +423,90 @@ export function detectLink(url) {
 export const matchKey = (url) => detectLink(url)?.match_key ?? null;
 
 // ---------------------------------------------------------------- (1b) Google link variants
-//
-// NOT BUILT IN 1a. Phase 1b adds, beside Copy link, the well-known Google
-// variants made from a version's clean form, each keeping resourcekey:
-//   Slides  /present                         "a link that opens as a slideshow"
-//   Docs, Sheets, Slides  /copy              "a link that offers Make a copy"
-//   Docs, Sheets, Slides  /export?format=pdf "a PDF download link"
-//   Drive files  /preview, uc?export=download "a preview link", "a direct download link"
-// They are tried by hand first (plan, "Checked by hand during the build", 3).
-// The function goes here, e.g. linkVariants(detected) → [{ key, label, url }].
+
+/** The words for each variant in the Copy link ▾ menu. */
+export const VARIANT_LABELS = Object.freeze({
+  PRESENT: 'Link that opens as a slideshow',
+  COPY: 'Link that offers "Make a copy"',
+  PDF: 'PDF download link',
+  PREVIEW: 'Preview link',
+  DOWNLOAD: 'Direct download link',
+});
+
+const NATIVE_PATHS = { GOOGLE_DOC: 'document', GOOGLE_SHEET: 'spreadsheets', GOOGLE_SLIDES: 'presentation' };
+const DRIVE_FILE_TYPES = new Set(['DRIVE_FILE', 'WORD_IN_DRIVE', 'EXCEL_IN_DRIVE', 'POWERPOINT_IN_DRIVE']);
+
+/** The first value of a query parameter, also when it sits in the fragment (#gid=0), or null. */
+function paramOf(parsed, name) {
+  const inQuery = parsed.searchParams.get(name);
+  if (inQuery) return inQuery;
+  const hash = parsed.hash.replace(/^#/, '');
+  return hash ? new URLSearchParams(hash).get(name) : null;
+}
+
+const variant = (key, url) => Object.freeze({ key, label: VARIANT_LABELS[key], url });
+const withQuery = (base, pairs) => {
+  const kept = pairs.filter(([, v]) => v !== null && v !== undefined && v !== '');
+  if (!kept.length) return base;
+  return `${base}${base.includes('?') ? '&' : '?'}${kept.map(([k, v]) => `${k}=${encodeURIComponent(v)}`).join('&')}`;
+};
+
+/**
+ * The well-known Google variants of a link, for the document's Copy link ▾
+ * menu (docs/LIBRARY_PLAN.md, "A document"). They are not formally
+ * documented by Google, and open only for people Google already lets open the
+ * file; hand check 3 tries each once.
+ *
+ *   Google Slides                 PRESENT   /presentation/d/<id>/present
+ *   Google Docs, Sheets, Slides   COPY      /…/d/<id>/copy
+ *                                 PDF       Docs and Sheets /…/d/<id>/export?format=pdf (a Sheet's gid kept,
+ *                                           so the PDF is of that tab), Slides /presentation/d/<id>/export/pdf
+ *   Drive files (and Word, Excel  PREVIEW   https://drive.google.com/file/d/<id>/preview
+ *   or PowerPoint kept in Drive)  DOWNLOAD  https://drive.google.com/uc?export=download&id=<id>
+ *
+ * Every variant keeps resourcekey (older shared files need it), and Docs
+ * links keep a /a/<domain>/ part. Nothing for published links, folders,
+ * forms, drawings or anything that is not Google; nothing for an address
+ * that is refused. Pure: it reads the address only, and fetches nothing.
+ *
+ * `input` is an address, or a detected link / version row ({ clean_url } or
+ * { url }). → [{ key, label, url }]
+ * linkVariants('https://docs.google.com/presentation/d/1AbCdEfGhIjK/edit?usp=sharing') → [
+ *   { key: 'PRESENT', label: 'Link that opens as a slideshow', url: 'https://docs.google.com/presentation/d/1AbCdEfGhIjK/present' },
+ *   { key: 'COPY', label: 'Link that offers "Make a copy"', url: 'https://docs.google.com/presentation/d/1AbCdEfGhIjK/copy' },
+ *   { key: 'PDF', label: 'PDF download link', url: 'https://docs.google.com/presentation/d/1AbCdEfGhIjK/export/pdf' },
+ * ]
+ */
+export function linkVariants(input) {
+  const address = typeof input === 'string' ? input : (input && (input.clean_url || input.url)) || null;
+  const d = address ? detectLink(address) : null;
+  if (!d || d.published) return [];
+  const id = d.match_key.startsWith('google:') ? d.match_key.slice('google:'.length) : null;
+  if (!id || !GOOGLE_ID.test(id)) return [];
+  const parsed = new URL(d.clean_url);
+  const resourcekey = paramOf(parsed, 'resourcekey');
+  const rk = [['resourcekey', resourcekey]];
+
+  const native = NATIVE_PATHS[d.link_type];
+  if (native && parsed.hostname.toLowerCase() === 'docs.google.com') {
+    const segs = parsed.pathname.split('/').filter(Boolean);
+    const domain = segs[0] === 'a' && segs[1] ? `/a/${segs[1]}` : '';
+    const base = `https://docs.google.com${domain}/${native}/d/${id}`;
+    const out = [];
+    if (d.link_type === 'GOOGLE_SLIDES') out.push(variant('PRESENT', withQuery(`${base}/present`, rk)));
+    out.push(variant('COPY', withQuery(`${base}/copy`, rk)));
+    if (d.link_type === 'GOOGLE_SLIDES') out.push(variant('PDF', withQuery(`${base}/export/pdf`, rk)));
+    else {
+      const gid = d.link_type === 'GOOGLE_SHEET' ? paramOf(parsed, 'gid') : null;
+      out.push(variant('PDF', withQuery(`${base}/export?format=pdf`, [['gid', gid && /^\d{1,12}$/.test(gid) ? gid : null], ...rk])));
+    }
+    return out;
+  }
+  if (DRIVE_FILE_TYPES.has(d.link_type)) {
+    return [
+      variant('PREVIEW', withQuery(`https://drive.google.com/file/d/${id}/preview`, rk)),
+      variant('DOWNLOAD', withQuery(`https://drive.google.com/uc?export=download&id=${id}`, rk)),
+    ];
+  }
+  return [];
+}

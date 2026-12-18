@@ -308,6 +308,13 @@ export async function enqueue({ dedupeKey, spaceName, userId = null, notificatio
 }
 
 /**
+ * Library notices (library_ask and any later library_ type) stay in the app:
+ * they are never relayed to Chat, even if a settings change lists them
+ * (docs/ACCESS.md, Company library).
+ */
+export const neverRelayed = (type) => typeof type === 'string' && type.startsWith('library_');
+
+/**
  * New notifications → instant alerts. The first run only records where to
  * start, so switching Chat on never replays history.
  */
@@ -334,7 +341,7 @@ export async function dispatchNotifications() {
   );
   let queued = 0;
   for (const n of rows) {
-    if (n.space_name && n.instant && types.includes(n.type)) {
+    if (n.space_name && n.instant && types.includes(n.type) && !neverRelayed(n.type)) {
       if (await enqueue({
         dedupeKey: `n:${n.id}:${n.space_name}`, spaceName: n.space_name, userId: n.user_id,
         notificationId: n.id, kind: 'ALERT', payload: alertMessage(n),

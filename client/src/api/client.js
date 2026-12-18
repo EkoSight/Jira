@@ -712,6 +712,11 @@ export const api = {
     // { with_documents: true } archives it with what is still in it (409 FOLDER_HAS_DOCUMENTS otherwise)
     archiveFolder: (id, data) => request('POST', `/library/folders/${id}/archive`, data || {}),
     restoreFolder: (id, data) => request('POST', `/library/folders/${id}/restore`, data || {}),
+    // a more private folder: who can see it (anyone who sees the folder; `people`, its own list, for managers only),
+    // then { is_private, people: [user ids], confirm_widen? } previewed and saved (managers; 409 WIDENS_ACCESS)
+    folderPeople: (id, options) => request('GET', `/library/folders/${id}/people`, undefined, options),
+    previewFolderPeople: (id, data) => request('POST', `/library/folders/${id}/people/preview`, data),
+    setFolderPeople: (id, data) => request('PUT', `/library/folders/${id}/people`, data),
 
     // documents
     // { space_id, folder_id, kind, status, sharing, tag, owner_id, starred, archived, sort, limit, cursor }
@@ -737,5 +742,14 @@ export const api = {
     // 'OPEN' | 'COPY' | 'EMAIL' | 'SHARE': feeds the person's own Recent; never blocks the action
     used: (id, action) => keepalivePost(`/library/items/${id}/used`, { action }),
     itemActivity: (id, params) => request('GET', `/library/items/${id}/activity${qs(params)}`),
+    // { featured, position? } (managers) → the same answer as item()
+    feature: (id, data) => request('PUT', `/library/items/${id}/feature`, data),
+    // { reason: DOESNT_OPEN | ASKS_FOR_ACCESS | OUT_OF_DATE | WRONG_PLACE, note? } → 204
+    report: (id, data) => request('POST', `/library/items/${id}/report`, data),
+    // "Sent (recorded)": TaskFlow sends nothing; { channel, recipient?, note?, version_id? } → { claim, message }
+    claims: (id, params) => request('GET', `/library/items/${id}/claims${qs(params)}`),
+    addClaim: (id, data) => request('POST', `/library/items/${id}/claims`, data),
+    // Ask for it: an in-app notice to the people who manage the Library (429 after 5 in an hour)
+    ask: (words) => request('POST', '/library/ask', { words }),
   },
 };

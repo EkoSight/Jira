@@ -10,6 +10,7 @@ import MenuButton from './MenuButton.jsx';
 import ShareMenu from './ShareMenu.jsx';
 import TypeTile from './TypeTile.jsx';
 import { LockBadge } from './Locks.jsx';
+import { DateBadge } from './KindFields.jsx';
 import { useItemActions } from './useItemActions.js';
 
 /**
@@ -27,6 +28,11 @@ export function StatusBadge({ item }) {
   if (item.archived) return <Badge>Archived</Badge>;
   if (item.status === 'DRAFT') return <Badge>Draft</Badge>;
   return null;
+}
+
+/** Chosen by the space's managers to show first. */
+export function FeaturedBadge() {
+  return <Badge tone="brand" title="Featured by the space's managers">Featured</Badge>;
 }
 
 /** Your own star. Pressing it again takes it away. */
@@ -78,7 +84,7 @@ export function useRowMenu(item, { onShare, onStar }) {
  * sits; the owner's face and date; in limited places the Google lock; a star;
  * and Open ↗, Copy link, Copy for email and Share… on hover or under ⋯.
  */
-export default function DocRow({ item, showPlace = false, showLock = false, selectable = false, selected = false, onSelect, onStarChange, compact = false }) {
+export default function DocRow({ item, showPlace = false, showLock = false, selectable = false, selected = false, onSelect, onStarChange, compact = false, dateAlways = false, extra = null }) {
   const panel = usePanelLink();
   const actions = useItemActions();
   const [sharing, setSharing] = useState(false);
@@ -116,6 +122,8 @@ export default function DocRow({ item, showPlace = false, showLock = false, sele
           <Link {...panel(item.id)} className="lib-row-title">{item.title}</Link>
           {version && !phoneRow && <span className="lib-row-version">{version}</span>}
           <StatusBadge item={item} />
+          {item.featured && !item.archived && <FeaturedBadge />}
+          <DateBadge item={item} always={dateAlways} />
         </div>
         <div className="lib-row-meta small muted">
           {phoneRow ? (
@@ -131,6 +139,7 @@ export default function DocRow({ item, showPlace = false, showLock = false, sele
             </>
           )}
         </div>
+        {extra && <div className="lib-row-extra small muted">{extra}</div>}
       </div>
       {!compact && (
         <div className="lib-row-side">

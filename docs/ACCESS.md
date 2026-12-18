@@ -278,3 +278,60 @@ list, but this can be detected, not prevented:
   whose readers would otherwise see the names of spaces they are not in. The
   Library keeps its own history, which cannot be changed or removed and never
   stores a web address.
+
+### More private folders
+
+A space's managers (and super admins) can make a folder **more private**: it
+then has its own list of named people, picked from those who can see the
+space. Who sees it and what is in it:
+
+| Who | Sees a more private folder |
+|---|---|
+| People on its list who can see the space, and who are on the list of every more private folder above it | Yes |
+| The space's managers, super admins | Yes, always |
+| Anyone else in the space, Can add included | No: it is not in the space's folders, its counts, search, Starred, Recent or Needs a look, and its documents answer "Not found" |
+
+- Named people only, never a department, so no department move ever opens
+  one. Someone not in the space, switched off, or not on the list of a more
+  private folder above is refused with the reason.
+- Making a folder more private, or taking someone off its list, only narrows
+  and saves at once, saying who loses access. Turning it off or adding someone
+  shows who would gain and how many documents, and asks to confirm.
+- Its people page shows everyone who can see it by name ("Also visible to the
+  space's managers: …"); only the managers see and change its own list.
+- Taken off a list, or switched off, a person's row is ended, not deleted, and
+  the history keeps who did it (by id). Switched back on, or added to the
+  space again, they do not get the folder back until a manager adds them.
+
+### Who reads what someone recorded as sent
+
+"Sent (recorded)" is a person's own note that they sent a document (by email,
+WhatsApp, LinkedIn, in person, a call, another way). TaskFlow sends nothing.
+
+| Who | Reads |
+|---|---|
+| Anyone who can see the document | That it was sent, how, by whom, when and which version |
+| The person who recorded it, the document's owner, the space's managers and super admins | Also who it went to and the note |
+
+The Library's history keeps the way it was sent only, never who it went to or
+the note.
+
+### Reports and Needs a look
+
+Anyone who can see a document can **report a problem** ("Doesn't open", "Asks
+for access", "Out of date", "Wrong place", with a short note). Only the
+space's managers and super admins see reports, with who reported and the
+note, under **Needs a look**, with the reasons TaskFlow works out itself
+(sharing wider at Google than the space expects, past its end date, an owner
+switched off or no longer able to see it, an old draft, a switched-off
+department). Needs a look only ever names documents the reader can see.
+
+### Who hears "Ask for it"
+
+When a search finds nothing, **Ask for it** sends a plain notice in TaskFlow
+("Ana Example is looking for a document", with the words typed) to every
+active person who holds **Make library spaces** (`library.manage`) and can use
+the Library, and to the super admins. Nobody else hears it, and the asker
+never hears their own. It names no space and nothing about what the asker
+could not see. It stays in the app: it is never sent to Google Chat or by
+email. Five an hour per person.

@@ -20,12 +20,15 @@ import {
 } from '../lib/alerts.js';
 import TodosHeaderButton from './todos/TodosDrawer.jsx';
 import { useLibraryAccess } from '../lib/useLibraryAccess.js';
+import { useSentOffer } from './library/sentOffer.js';
 
 // Ctrl K / ⌘ K: the library's finder, loaded only when it is first opened.
 // React keeps a failed download for good, so after a failure (offline, a new
 // release) the loader is made again and the next Ctrl K downloads it afresh.
 const loadFinder = () => import('./library/Finder.jsx');
 let Finder = lazy(loadFinder);
+// "Did you send it? Record it" after a library copy or share (loaded when first offered)
+const SentOfferBar = lazy(() => import('./library/RecordSent.jsx'));
 
 /** Around the finder only: a failure closes it with a toast, not a blank app. */
 class FinderBoundary extends Component {
@@ -93,7 +96,9 @@ const ATTENDANCE_TYPES = {
 const MARKETING_TYPES = { marketing_review: '/marketing?tab=overview', marketing: '/marketing?tab=contacts' };
 // the sales CRM's notices without a lead or organization on them
 const SALES_TYPES = { crm_approval: '/sales?tab=approvals', crm_automation: '/sales', crm_reminder: '/sales', crm_escalation: '/sales?tab=day&team=1', crm_report: '/sales?tab=reports', crm_stale_digest: '/sales?tab=leads&view=stale' };
-const noticeRoute = (type) => ATTENDANCE_TYPES[type] || MARKETING_TYPES[type] || SALES_TYPES[type] || null;
+// the Library's notices: someone asking for a document they could not find
+const LIBRARY_TYPES = { library_ask: '/library' };
+const noticeRoute = (type) => ATTENDANCE_TYPES[type] || MARKETING_TYPES[type] || SALES_TYPES[type] || LIBRARY_TYPES[type] || null;
 
 // picked by route rather than position, so adding a nav item never silently
 // reshuffles the phone tab bar
@@ -147,6 +152,7 @@ export default function Layout({ children }) {
   // Library home it goes to the home page's own search box.
   // (blocked, not gated: /attendance and /settings stay open before check-in, the Library does not)
   const finderOn = libraryShows && !blocked;
+  const sentOffer = useSentOffer();
   const [finding, setFinding] = useState(false);
   // one function for the life of the page: the finder's dialog keeps its Esc
   // handler, so Esc in a menu opened inside it closes only that menu
@@ -478,12 +484,14 @@ export default function Layout({ children }) {
                     : String(n.type).startsWith('crm_') ? 'target'
                     : ATTENDANCE_TYPES[n.type] ? 'clock'
                     : MARKETING_TYPES[n.type] ? 'mail'
+                    : LIBRARY_TYPES[n.type] ? 'folder'
                     : 'bell'
                   }
                 />
                 <div className="grow">
                   <div style={{ fontWeight: 600 }}>{n.title}</div>
                   {n.body && <div className="small muted">{n.body}</div>}
+                  {LIBRARY_TYPES[n.type] && <span className="small muted">Library · asked for a document</span>}
                   {n.task_ref && <span className="task-ref">{n.task_ref}</span>}
                   {n.objective_title && <span className="small muted">{n.objective_title}</span>}
                   {n.account_name && <span className="small muted">{n.account_name}</span>}
@@ -508,6 +516,14 @@ export default function Layout({ children }) {
         <FinderBoundary onFail={finderFailed}>
           <Suspense fallback={null}>
             <Finder onClose={closeFinder} />
+          </Suspense>
+        </FinderBoundary>
+      )}
+
+      {sentOffer && libraryShows && (
+        <FinderBoundary>
+          <Suspense fallback={null}>
+            <SentOfferBar />
           </Suspense>
         </FinderBoundary>
       )}

@@ -21,11 +21,12 @@ import { pool } from '../../db/pool.js';
 import { badRequest } from '../../lib/errors.js';
 import { kindsMatching, likePatterns, wordForms } from '../../../../shared/librarySearch.js';
 import { folderChain, itemVisibleSql } from './access.js';
+import { companyDay, nextDateSql } from './dates.js';
 
 const runner = (c) => c || pool;
 const RECENT_DAYS = 30;
 
-export const SEARCH_SORTS = Object.freeze(['relevance', 'updated', 'title']);
+export const SEARCH_SORTS = Object.freeze(['relevance', 'updated', 'title', 'date']);
 export const LIST_SORTS = Object.freeze(['newest', 'title', 'date']);
 
 const includesAny = (text, forms) => {
@@ -86,6 +87,9 @@ export function matchingFolders(scope, words, { spaceId = null, within = null, a
 
 // ---------------------------------------------------------------- page markers
 
+const DAY = /^\d{4}-\d{2}-\d{2}$/;
+/** A real calendar day as YYYY-MM-DD ('2027-02-31' is not). */
+const isDay = (text) => typeof text === 'string' && DAY.test(text) && new Date(`${text}T00:00:00Z`).toISOString().slice(0, 10) === text;
 const TS = /^(\d{4})-(\d{2})-(\d{2}) (\d{2}):(\d{2}):(\d{2})(\.\d{1,6})?[+-](\d{2})(?::(\d{2}))?$/;
 const isId = (n) => Number.isInteger(n) && n > 0 && n <= 2147483647;
 
@@ -123,8 +127,8 @@ export function decodeCursor(text, sort) {
   const valid = {
     relevance: () => Number.isInteger(a) && Math.abs(a) < 1e6 && isTime(b) && isId(c),
     updated: () => isTime(a) && isId(b),
-    newest: () => isTime(a) && isId(b),
-    date: () => isTime(a) && isId(b),
+    newest: () => Number.isInteger(a) && a >= 0 && a <= 20000 && isTime(b) && isId(c),
+    date: () => isDay(a) && typeof b === 'string' && b.length <= 400 && isId(c),
     title: () => typeof a === 'string' && a.length <= 400 && isId(b),
   }[sort];
   if (!valid || !valid()) throw refuse();
@@ -140,20 +144,26 @@ export function decodeCursor(text, sort) {
  *          folders below it, or the whole space
  *   filters: { kind?, type? (link type of the current version), status?,
  *              sharing?, ownerId?, tag?, starred?, hasDateWithin? }
- *   sort: relevance | updated | title (search), newest | title | date (lists;
- *         'date' arrives with 1b and reads as newest until then)
+ *   sort: relevance | updated | title (search), newest | title | date (lists).
+ *         newest: newest first; with featuredFirst (a space's or folder's
+ *         list), the Featured documents come first, by their position.
+ *         date: the nearest next date first (documents without one last),
+ *         then title, then id (the next date as on the rows: see dates.js)
+ *   filters.hasDateWithin: n days: the next date falls today or within n days
  * → { ids (in order), total, archived_hidden, next_cursor }
  * total counts every match the person can see (archived ones only when
  * asked for); archived_hidden counts the visible archived matches left out.
  */
 export async function findItems(viewer, scope, {
-  words = [], place = {}, filters = {}, sort = 'relevance', limit = 30, cursor = null, archived = false,
+  words = [], place = {}, filters = {}, sort = 'relevance', limit = 30, cursor = null, archived = false, featuredFirst = false,
 } = {}, client) {
   if (!scope.canUse || !scope.spaceIds.length) return { ids: [], total: 0, archived_hidden: 0, next_cursor: null };
   const params = [];
   const p = (value) => { params.push(value); return `$${params.length}`; };
   const where = [itemVisibleSql(scope, params)];
   const me = p(viewer.id);
+  const today = p(await companyDay(scope));
+  const nextOn = nextDateSql(params, today);
 
   // the place
   if (place.exact) {
@@ -172,12 +182,8 @@ export async function findItems(viewer, scope, {
   if (filters.ownerId) where.push(`i.owner_user_id = ${p(filters.ownerId)}::int`);
   if (filters.tag) where.push(`EXISTS (SELECT 1 FROM unnest(i.tags) t WHERE lower(t) = lower(${p(filters.tag)}::text))`);
   if (filters.starred) where.push(`EXISTS (SELECT 1 FROM library_stars st WHERE st.user_id = ${me}::int AND st.item_id = i.id)`);
-  if (filters.hasDateWithin) {
-    const n = p(filters.hasDateWithin);
-    where.push(`(i.expires_on BETWEEN CURRENT_DATE AND CURRENT_DATE + ${n}::int
-              OR i.review_on BETWEEN CURRENT_DATE AND CURRENT_DATE + ${n}::int
-              OR (i.notice_days IS NOT NULL AND i.expires_on - i.notice_days BETWEEN CURRENT_DATE AND CURRENT_DATE + ${n}::int))`);
-  }
+  // the next date is never before today, so "within n days" is "no later than today + n"
+  if (filters.hasDateWithin) where.push(`${nextOn} <= ${today}::date + ${p(filters.hasDateWithin)}::int`);
 
   // the words: every one must match somewhere
   const scores = [];
@@ -198,30 +204,37 @@ export async function findItems(viewer, scope, {
   scores.push('(CASE WHEN i.is_featured THEN 1 ELSE 0 END)');
 
   // the order and the page marker
-  const key = sort === 'date' ? 'newest' : sort;
+  const key = sort;
   const ORDER = {
     relevance: 'm.score DESC, m.updated_at DESC, m.id DESC',
     updated: 'm.updated_at DESC, m.id DESC',
     title: 'lower(m.title) ASC, m.id ASC',
-    newest: 'm.created_at DESC, m.id DESC',
+    newest: 'm.feat_key DESC, m.created_at DESC, m.id DESC',
+    date: 'm.date_key ASC, lower(m.title) ASC, m.id ASC',
   };
   const order = ORDER[key];
-  if (!order) throw badRequest('Sort by one of: relevance, updated, title, newest');
+  if (!order) throw badRequest('Sort by one of: relevance, updated, title, newest, date');
   let after = '';
   const at = decodeCursor(cursor, sort);
   if (at) {
     if (key === 'relevance') after = `AND (m.score, m.updated_at, m.id) < (${p(at[0])}::int, ${p(at[1])}::timestamptz, ${p(at[2])}::int)`;
     else if (key === 'updated') after = `AND (m.updated_at, m.id) < (${p(at[0])}::timestamptz, ${p(at[1])}::int)`;
-    else if (key === 'newest') after = `AND (m.created_at, m.id) < (${p(at[0])}::timestamptz, ${p(at[1])}::int)`;
+    else if (key === 'newest') after = `AND (m.feat_key, m.created_at, m.id) < (${p(at[0])}::int, ${p(at[1])}::timestamptz, ${p(at[2])}::int)`;
+    else if (key === 'date') after = `AND (m.date_key, lower(m.title), m.id) > (${p(at[0])}::date, ${p(at[1])}::text, ${p(at[2])}::int)`;
     else after = `AND (lower(m.title), m.id) > (${p(at[0])}::text, ${p(at[1])}::int)`;
   }
+  // Featured first in a space's or folder's list: a higher key for a lower position (positions are 0 to 10000)
+  const featKey = featuredFirst
+    ? 'CASE WHEN i.is_featured AND i.archived_at IS NULL THEN 20000 - LEAST(COALESCE(i.featured_position, 10000), 10000) ELSE 0 END'
+    : '0';
   const take = p(limit + 1);
   const shown = archived ? 'TRUE' : 'NOT m.archived';
 
   const { rows } = await runner(client).query(
     `WITH matched AS (
        SELECT i.id, i.title, i.created_at, i.updated_at, i.archived_at IS NOT NULL AS archived,
-              (${scores.join(' + ')})::int AS score
+              (${scores.join(' + ')})::int AS score,
+              (${featKey})::int AS feat_key, COALESCE(${nextOn}, DATE '9999-12-31') AS date_key
          FROM library_items i
          JOIN library_spaces s ON s.id = i.space_id
          LEFT JOIN library_versions v ON v.item_id = i.id AND v.superseded_at IS NULL AND v.withdrawn_at IS NULL
@@ -234,7 +247,7 @@ export async function findItems(viewer, scope, {
      SELECT counted.total, counted.archived_count, page.*
        FROM counted
        LEFT JOIN LATERAL (
-         SELECT m.id, m.score, m.created_at::text AS created_key, m.updated_at::text AS updated_key, lower(m.title) AS title_key,
+         SELECT m.id, m.score, m.feat_key, m.date_key::text AS date_text, m.created_at::text AS created_key, m.updated_at::text AS updated_key, lower(m.title) AS title_key,
                 row_number() OVER (ORDER BY ${order}) AS ord
            FROM matched m
           WHERE ${shown} ${after}
@@ -253,7 +266,8 @@ export async function findItems(viewer, scope, {
   if (more && last) {
     if (key === 'relevance') next = encodeCursor([sort, last.score, last.updated_key, last.id]);
     else if (key === 'updated') next = encodeCursor([sort, last.updated_key, last.id]);
-    else if (key === 'newest') next = encodeCursor([sort, last.created_key, last.id]);
+    else if (key === 'newest') next = encodeCursor([sort, last.feat_key, last.created_key, last.id]);
+    else if (key === 'date') next = encodeCursor([sort, last.date_text, last.title_key, last.id]);
     else next = encodeCursor([sort, last.title_key, last.id]);
   }
   return {

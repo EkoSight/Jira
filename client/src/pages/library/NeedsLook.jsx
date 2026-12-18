@@ -12,6 +12,8 @@ import {
 import { Avatar, EmptyState, Field, Icon, Spinner } from '../../components/ui.jsx';
 import { ConfirmDialog } from '../../components/library/FormParts.jsx';
 import { useLibraryActions } from '../../components/library/LibraryActions.jsx';
+import ReasonCard, { OpenDocumentLink, useDocumentLoader } from '../../components/library/ReasonCard.jsx';
+import { REASON_ACTION_WORDS, clearedWords } from '../../lib/libraryCare.js';
 
 const RESETTABLE = new Set(['manager', 'member', 'viewer']);
 const andJoin = (list) => (list.length <= 1 ? list.join('') : `${list.slice(0, -1).join(', ')} and ${list[list.length - 1]}`);
@@ -19,9 +21,12 @@ const andJoin = (list) => (list.length <= 1 ? list.join('') : `${list.slice(0, -
 /**
  * Needs a look (/library/s/:spaceId/needs-look; the space's managers): the
  * changes to who can see the space that happened elsewhere (a department
- * move, a switch-off, a password reset), each in the server's own words, with
- * what can be done about it. Remove from this space and Add back go through
- * the same preview and confirmation as Space settings.
+ * move, a switch-off, a password reset) and the problems people reported,
+ * each in the server's own words, with what can be done about it; then the
+ * reasons worked out from the data (wider at Google, past its end date, an
+ * owner who can no longer see it, an old draft, a switched-off department).
+ * Remove from this space and Add back go through the same preview and
+ * confirmation as Space settings.
  */
 export default function NeedsLook() {
   const { spaceId } = useParams();
@@ -48,6 +53,8 @@ export default function NeedsLook() {
     );
   }
   const flags = flagsLoad.data?.flags || [];
+  // worked out each time, so there are none among the resolved
+  const reasons = resolved ? [] : (flagsLoad.data?.reasons || []);
 
   return (
     <div className={`lib-page lib-needs lib-color-${space.color || 'slate'}`}>
@@ -62,7 +69,7 @@ export default function NeedsLook() {
         <span className="lib-space-icon" aria-hidden="true"><Icon name="flag" size={20} /></span>
         <div className="grow">
           <h1 ref={heading} tabIndex={-1} className="lib-space-title">Needs a look: {space.name}</h1>
-          <p className="small muted">Changes to who can see this space that were made elsewhere, like a move on the Team page.</p>
+          <p className="small muted">Changes to who can see this space made elsewhere, like a move on the Team page; problems people reported; and documents that may need care.</p>
         </div>
         <div className="lib-space-tools">
           <Link className="btn btn-sm" to={`/library/s/${space.id}/manage`}>Manage</Link>
@@ -78,15 +85,27 @@ export default function NeedsLook() {
       {flagsLoad.status === 'error' && (
         <p className="small">Could not load the list. <button type="button" className="btn-link" onClick={flagsLoad.retry}>Try again</button></p>
       )}
-      {flagsLoad.status === 'ready' && !flags.length && (
+      {flagsLoad.status === 'ready' && !flags.length && !reasons.length && (
         <EmptyState title={resolved ? 'Nothing resolved yet' : 'Nothing needs a look'}>
-          {resolved ? 'Items you resolve show here, with any note.' : 'When someone gains or loses access to this space from elsewhere, it shows here.'}
+          {resolved
+            ? 'Items you resolve show here, with any note.'
+            : 'When someone gains or loses access to this space from elsewhere, reports a problem, or a document needs care, it shows here.'}
         </EmptyState>
       )}
       {flags.length > 0 && (
-        <ul className="lib-flag-list">
+        <ul className="lib-flag-list" aria-label={resolved ? 'Resolved' : 'To look at'}>
           {flags.map((f) => <FlagCard key={f.id} flag={f} space={space} resolvedList={resolved} onChanged={() => lib.changed()} />)}
         </ul>
+      )}
+      {reasons.length > 0 && (
+        <section className="stack-sm" aria-labelledby="lib-reasons-head">
+          <h2 id="lib-reasons-head" className="lib-part-head"><Icon name="note" size={15} /> Worked out from the documents ({reasons.length})</h2>
+          <ul className="lib-flag-list">
+            {reasons.map((r) => (
+              <ReasonCard key={`${r.code}-${r.item?.id ?? r.facts?.department?.id ?? ''}`} reason={r} space={space} onChanged={() => lib.changed()} />
+            ))}
+          </ul>
+        </section>
       )}
     </div>
   );
@@ -94,6 +113,8 @@ export default function NeedsLook() {
 
 function FlagCard({ flag, space, resolvedList, onChanged }) {
   const toast = useToast();
+  const lib = useLibraryActions();
+  const loadDocument = useDocumentLoader();
   const { userById } = useRefData();
   const [noting, setNoting] = useState(false);
   const [note, setNote] = useState('');
@@ -171,6 +192,37 @@ function FlagCard({ flag, space, resolvedList, onChanged }) {
     }
   };
 
+  // a report: Fix this link opens the document's own dialog; the report clears once the link is fixed
+  const fixLink = async () => {
+    setBusy(true);
+    setError(null);
+    try {
+      const { doc, current } = await loadDocument(flag.item.id);
+      setBusy(false);
+      if (current) lib.onFixLink(doc, current);
+      else setError('This document has no current version to fix.');
+    } catch (err) {
+      setError(err.message);
+      setBusy(false);
+    }
+  };
+  // a report also clears when an editor adds a new version
+  const newVersion = async () => {
+    setBusy(true);
+    setError(null);
+    try {
+      const { doc } = await loadDocument(flag.item.id);
+      setBusy(false);
+      lib.onNewVersion(doc);
+    } catch (err) {
+      setError(err.message);
+      setBusy(false);
+    }
+  };
+  const canFix = (flag.actions || []).includes('FIX_LINK') && flag.item?.id;
+  const canAddVersion = (flag.actions || []).includes('NEW_VERSION') && flag.item?.id;
+  const cleared = clearedWords(flag);
+
   const p = ask?.preview;
   return (
     <li className={`lib-flag ${flag.tone === 'amber' ? 'is-amber' : ''}`}>
@@ -187,10 +239,13 @@ function FlagCard({ flag, space, resolvedList, onChanged }) {
           {flag.subject && flag.subject.active === false && (flag.actions || []).includes('ADD_BACK') && (
             <p className="small muted">{who} is switched off. Switch them on from the Team page first; switching back on restores nothing by itself.</p>
           )}
+          {flag.report?.note && <blockquote className="small lib-flag-quote">{flag.report.note}</blockquote>}
           {resolvedList && (
             <p className="small">
-              Resolved{flag.resolved_by?.full_name ? ` by ${flag.resolved_by.full_name}` : ''}{flag.resolved_at ? ` on ${formatDate(flag.resolved_at)}` : ''}
-              {flag.resolution ? `: ${flag.resolution}` : ''}
+              {cleared
+                ? `${cleared}${flag.resolved_at ? ` on ${formatDate(flag.resolved_at)}` : ''}`
+                : <>Resolved{flag.resolved_by?.full_name ? ` by ${flag.resolved_by.full_name}` : ''}{flag.resolved_at ? ` on ${formatDate(flag.resolved_at)}` : ''}</>}
+              {!cleared && typeof flag.resolution === 'string' && flag.resolution ? `: ${flag.resolution}` : ''}
             </p>
           )}
           {error && <div className="lib-error" role="alert">{error}</div>}
@@ -207,11 +262,19 @@ function FlagCard({ flag, space, resolvedList, onChanged }) {
                   {FLAG_ACTION_WORDS[a]}
                 </button>
               ))}
+              {canFix && (
+                <button type="button" className="btn btn-sm" disabled={busy} onClick={fixLink} aria-haspopup="dialog">{REASON_ACTION_WORDS.FIX_LINK}</button>
+              )}
+              {canAddVersion && (
+                <button type="button" className="btn btn-sm" disabled={busy} onClick={newVersion} aria-haspopup="dialog">{REASON_ACTION_WORDS.NEW_VERSION}</button>
+              )}
               <button type="button" className="btn btn-sm" disabled={busy} aria-expanded={noting} onClick={() => { setNoting((n) => !n); requestAnimationFrame(() => noteBox.current?.focus()); }}>
                 Resolved…
               </button>
+              {flag.item?.id && <OpenDocumentLink item={flag.item} />}
             </div>
           )}
+          {resolvedList && flag.item?.id && <div><OpenDocumentLink item={flag.item} /></div>}
           {noting && !resolvedList && (
             <form className="stack-sm lib-flag-note" onSubmit={markResolved}>
               <Field label="Note (optional)" hint="Recorded in the space’s history. Leave links out.">

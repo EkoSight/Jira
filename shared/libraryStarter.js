@@ -11,7 +11,12 @@
  * Kept out on purpose: personnel files and payroll. They hold personal data
  * and already have their own permissions; a library space would be a second
  * way in.
+ *
+ * (1b) suggestPlace() offers a place for a new document from words in its
+ * title, among the places the person may add to.
  */
+
+import { FILLER_WORDS, foldWord } from './librarySearch.js';
 
 /** Who can see a space: everyone who can use the Library, or named people (and some departments). */
 export const SPACE_AUDIENCES = Object.freeze(['EVERYONE', 'LIMITED']);
@@ -231,3 +236,119 @@ export const STARTER_KEYS = Object.freeze(STARTER_SPACES.map((s) => s.key));
 
 /** One starter by its key, or null. starterByKey('marketing').name → 'Marketing' */
 export const starterByKey = (key) => STARTER_SPACES.find((s) => s.key === key) || null;
+
+// ---------------------------------------------------------------- (1b) a place from the title's words
+
+// Word rules, tried in order on the title. Each names the starter spaces it
+// points to (in order of preference) and, for spaces that carry no starter
+// mark, the words of a space or folder name that mean the same place. The
+// narrower rule comes first ("NDA format" is a format, "term sheet" belongs
+// with the investors, "board deck" with the business plan).
+const PLACE_RULES = [
+  { pattern: /\b(formats?|templates?|letterheads?)\b/, starters: ['forms_letterheads'], names: ['format', 'letterhead', 'template'] },
+  {
+    pattern: /\b(term ?sheets?|cap table|data room|investor (updates?|letters?)|shareholders'? agreements?|share subscription)\b/,
+    starters: ['investors_fundraising'], names: ['investor', 'fundraising'],
+  },
+  {
+    pattern: /\b(mous?|memorandum of understanding|ndas?|non[- ]?disclosure|agreements?|contracts?|leases?|lois?|letters? of intent)\b/,
+    starters: ['agreements_mous'], names: ['agreement', 'mou', 'contract'],
+  },
+  {
+    pattern: /\b(trade ?marks?|patents?|copyrights?|design registrations?|domain names?|office actions?)\b/,
+    starters: ['patents_trademarks'], names: ['patent', 'trademark'],
+  },
+  {
+    pattern: /\b(business plans?|projections?|market research|annual plans?|board decks?|strateg(y|ies))\b/,
+    starters: ['business_plan_strategy'], names: ['business plan', 'strategy'],
+  },
+  { pattern: /\b(pitch|investors?)\b/, starters: ['investors_fundraising', 'marketing'], names: ['investor', 'fundraising', 'pitch'] },
+  { pattern: /\bdecks?\b/, starters: ['marketing', 'investors_fundraising'], names: ['marketing', 'deck', 'investor'] },
+  {
+    pattern: /\b(audited accounts?|balance sheets?|profit and loss|tax(es)?|gst returns?|itr|tds|budgets?|bank statements?)\b/,
+    starters: ['finance_tax'], names: ['finance', 'tax', 'account'],
+  },
+  {
+    pattern: /\b(incorporation|moa|aoa|pan|tan|gst|udyam|msme|dpiit|licen[cs]es?|certificates?|registrations?|board resolutions?|minutes|insurance)\b/,
+    starters: ['company_papers'], names: ['company paper', 'incorporation', 'registration', 'compliance'],
+  },
+  {
+    pattern: /\b(field trials?|trials?|lab reports?|research|white ?papers?|specs?|specifications?|data ?sheets?|manuals?|sops?)\b/,
+    starters: ['research_product'], names: ['research', 'product'],
+  },
+  { pattern: /\b(grants?|schemes?|incubators?|accelerators?|sanction letters?|funders?)\b/, starters: ['grants_schemes'], names: ['grant', 'scheme'] },
+  {
+    pattern: /\b(proposals?|quotations?|quotes?|price ?lists?|pricing|rate cards?|tenders?|rfps?|case stud(y|ies))\b/,
+    starters: ['sales_proposals'], names: ['sales', 'proposal'],
+  },
+  { pattern: /\b(logos?|brand (guidelines?|guides?|books?|kits?)|photos?|fonts?)\b/, starters: ['brand_kit'], names: ['brand'] },
+  {
+    pattern: /\b(brochures?|one[- ]?pagers?|flyers?|social media|posts?|videos?|reels?|press|events?|campaigns?|catalog(ue)?s?)\b/,
+    starters: ['marketing'], names: ['marketing'],
+  },
+  {
+    pattern: /\b(polic(y|ies)|handbooks?|code of conduct|posh|leave|attendance|travel|expenses?|procedures?)\b/,
+    starters: ['policies_handbook'], names: ['policy', 'handbook'],
+  },
+];
+
+const PLACE_FILLER = new Set([...FILLER_WORDS, 'with', 'to', 'in', 'on', 'by', 'v', 'copy', 'draft', 'signed']);
+const plainText = (text) => (typeof text === 'string' ? text.normalize('NFKC').toLowerCase().replace(/[’']/g, "'").replace(/\s+/g, ' ') : '');
+const wordsOf = (text) => (plainText(text).match(/[\p{L}\p{N}]+(?:&[\p{L}\p{N}]+)*/gu) || [])
+  .filter((w) => !PLACE_FILLER.has(w) && !/^v?\d+$/.test(w))
+  .map(foldWord);
+const nameHas = (name, phrase) => ` ${wordsOf(name).join(' ')} `.includes(` ${wordsOf(phrase).join(' ')} `);
+
+/**
+ * The place to offer first for a new document, from words in its title, or
+ * null. Only places in `places` can come back (the screens pass only the
+ * places the person may add to), and the one returned is the very object
+ * given.
+ *
+ *   places: [{ space_id, folder_id|null, space_name, folder_name|null, starter_key|null }]
+ *
+ * The title's words pick a kind of place by simple rules ("MOU", "NDA",
+ * "agreement" → Agreements & MOUs; "pitch" → Investors, else Marketing;
+ * "deck" → Marketing, else Investors; "trademark", "patent" → Patents &
+ * trademarks; and more from the starter list). A place is matched by its
+ * starter mark first, then by the words of its space or folder name (spaces
+ * made by hand carry no starter mark, and the screens see the mark only for
+ * super admins). Within the space, the folder whose name shares the most
+ * words with the title wins ("Sample Agro MOU" → MOUs), else the top of the
+ * space. Ties keep the order given.
+ * suggestPlace('Sample Agro MOU', [
+ *   { space_id: 5, folder_id: null, space_name: 'Agreements & MOUs', folder_name: null, starter_key: 'agreements_mous' },
+ *   { space_id: 5, folder_id: 9, space_name: 'Agreements & MOUs', folder_name: 'MOUs', starter_key: 'agreements_mous' },
+ * ]) → the second place (MOUs)
+ */
+export function suggestPlace(title, places) {
+  const list = Array.isArray(places) ? places.filter((p) => p && p.space_id !== undefined && p.space_id !== null) : [];
+  const text = plainText(title);
+  if (!text || !list.length) return null;
+  const titleWords = new Set(wordsOf(text));
+  for (const rule of PLACE_RULES) {
+    if (!rule.pattern.test(text)) continue;
+    let spaceId = null;
+    for (const key of rule.starters) {
+      const found = list.find((p) => p.starter_key === key);
+      if (found) { spaceId = found.space_id; break; }
+    }
+    if (spaceId === null) {
+      const byName = list.find((p) => rule.names.some((n) => nameHas(p.space_name, n) || nameHas(p.folder_name, n)));
+      if (byName) spaceId = byName.space_id;
+    }
+    if (spaceId === null) continue;
+    const inSpace = list.filter((p) => p.space_id === spaceId);
+    let best = null;
+    let bestScore = 0;
+    for (const p of inSpace) {
+      if (p.folder_id === null || p.folder_id === undefined) continue;
+      const score = wordsOf(p.folder_name).filter((w) => titleWords.has(w)).length
+        + (rule.names.some((n) => nameHas(p.folder_name, n)) ? 0.5 : 0);
+      if (score > bestScore) { best = p; bestScore = score; }
+    }
+    if (best && bestScore >= 1) return best;
+    return inSpace.find((p) => p.folder_id === null || p.folder_id === undefined) || best || inSpace[0];
+  }
+  return null;
+}

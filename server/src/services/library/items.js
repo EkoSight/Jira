@@ -26,7 +26,8 @@ import {
   NOT_FOUND, audienceOf, canEditItem, canManageSpace, canSeePlace, folderChain, idOf, itemVisibleSql, libraryScope,
   limitedPlace, loadPeople, placeState,
 } from './access.js';
-import { raiseFlag } from './flags.js';
+import { CHANNEL_WORDS, itemClaims } from './claims.js';
+import { REPORT_WORDS, raiseFlag } from './flags.js';
 import { itemRows } from './rows.js';
 
 const runner = (c) => c || pool;
@@ -74,6 +75,24 @@ export function linkFacts(url) {
   if (!detected) throw badRequest(addressProblem(stored) || 'That does not look like a web address');
   return { url: stored, detected };
 }
+
+/**
+ * "Also in Drive" (1b): a space's or folder's own Google Drive folder. The
+ * same address check as a document's link (assertUsableLink, then the shared
+ * detector), and it must be a Drive folder with its folder id
+ * (DRIVE_FOLDER, gfolder:<id>). TaskFlow never fetches it. → the address as
+ * pasted (trimmed); 400 in plain words otherwise.
+ */
+export function driveFolderAddress(url) {
+  const { url: stored, detected } = linkFacts(url);
+  if (detected.link_type !== 'DRIVE_FOLDER' || !detected.match_key.startsWith('gfolder:')) {
+    throw badRequest(`Also in Drive takes the link of a Google Drive folder, and this is ${/^[AEIOU]/.test(detected.label) ? 'an' : 'a'} ${detected.label}. Open the folder in Drive and copy its address.`);
+  }
+  return stored;
+}
+
+/** How a history entry records a change to "Also in Drive": never the address. */
+export const driveChange = (before, after) => (!before ? 'SET' : !after ? 'CLEARED' : 'CHANGED');
 
 /**
  * What the recorded sharing becomes when a link is saved. A Google link
@@ -305,7 +324,7 @@ export async function itemVersions(itemId, { manages }, client) {
 }
 
 /**
- * GET /items/:id: { item, versions[], claims[] (1b), people_summary{ audience,
+ * GET /items/:id: { item, versions[], claims[], people_summary{ audience,
  * limited, private, count, super_admins }, can{ edit, add_version, fix, withdraw, move,
  * archive, restore, feature, history } }, or 404 'Not found'.
  */
@@ -353,7 +372,8 @@ export async function itemDetail(viewer, scope, id, client) {
       archived_by: more.archived_by ? { id: more.archived_by, full_name: more.archived_by_name } : null,
     },
     versions: await itemVersions(row.id, { manages }, db),
-    claims: [],
+    // "Sent (recorded)": the recipient and note only for the recorder, the owner and the space's managers
+    claims: (await itemClaims(scope, viewer, { id: row.id, space_id: more.space_id, owner_user_id: more.owner_user_id }, { limit: 50, client: db })).claims,
     people_summary: {
       audience: more.audience,
       limited: limitedPlace(scope, more.space_id, more.folder_id),
@@ -370,7 +390,8 @@ export async function itemDetail(viewer, scope, id, client) {
       move: editable,
       archive: editable,
       restore: editable,
-      feature: false,
+      // Feature (1b): the space's managers and super admins
+      feature: manages,
       history: manages || more.owner_user_id === viewer.id,
     },
   };
@@ -402,7 +423,7 @@ export function entryText(entry) {
       if (changes.status) parts.push(`status from ${changes.status.from === 'DRAFT' ? 'Draft' : 'Current'} to ${changes.status.to === 'DRAFT' ? 'Draft' : 'Current'}`);
       if (changes.kind) parts.push(`kind from ${kindLabel(changes.kind.from)} to ${kindLabel(changes.kind.to)}`);
       if (changes.owner_user_id) parts.push('the owner');
-      const dates = Object.keys(changes).filter((k) => k.endsWith('_on') || k === 'notice_days');
+      const dates = Object.keys(changes).filter((k) => k.endsWith('_on') || k === 'notice_days' || k === 'details.next_fee_due');
       if (dates.length) parts.push(dates.length === 1 ? 'a date' : 'the dates');
       const others = (d.fields || []).filter((f) => !Object.keys(changes).includes(f));
       if (others.length) parts.push(others.map((f) => f.replace(/_/g, ' ')).join(', '));
@@ -426,6 +447,18 @@ export function entryText(entry) {
       return 'Archived';
     case 'ITEM_RESTORED':
       return 'Restored from the archive';
+    case 'ITEM_FEATURED':
+      return 'Featured in its space';
+    case 'ITEM_UNFEATURED':
+      return 'No longer featured';
+    case 'CLAIM_RECORDED':
+      return `Recorded as sent (${CHANNEL_WORDS[d.channel] || 'another way'}). TaskFlow did not send anything`;
+    case 'PROBLEM_REPORTED':
+      return `Reported a problem: ${REPORT_WORDS[d.reason] || 'something else'}`;
+    case 'FLAG_CLEARED':
+      return `A report (${REPORT_WORDS[d.reason] || 'a problem'}) was cleared when ${d.how === 'NEW_VERSION' ? 'a new version was added' : 'the link was fixed'}`;
+    case 'FLAG_RESOLVED':
+      return 'A Needs a look item about it was resolved';
     default:
       return entry.action ? entry.action.toLowerCase().replace(/_/g, ' ').replace(/^./, (ch) => ch.toUpperCase()) : 'Changed';
   }

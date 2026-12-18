@@ -7,6 +7,7 @@ import { KINDS, KIND_GROUPS } from '../../../../shared/libraryKinds.js';
 import { LINK_TYPES, LINK_TYPE_CODES } from '../../../../shared/libraryLinks.js';
 import { highlightParts } from '../../../../shared/librarySearch.js';
 import { Badge, Icon, Spinner } from '../ui.jsx';
+import AskDialog from './AskDialog.jsx';
 import FilterChip from './FilterChip.jsx';
 import MenuButton from './MenuButton.jsx';
 import ShareMenu from './ShareMenu.jsx';
@@ -14,11 +15,14 @@ import TypeTile from './TypeTile.jsx';
 import { rememberSpaces } from './spaceCache.js';
 import { useItemActions } from './useItemActions.js';
 import { MIN_CHARS, useLibrarySearch } from './useLibrarySearch.js';
+import { ASK_OFFER } from '../../lib/libraryCare.js';
+import { HOME_DATE_WITHIN, dateWithinLabel } from '../../lib/libraryDates.js';
+import { DateBadge } from './KindFields.jsx';
 
 export const SEARCH_HINT = 'Searches titles, kinds, tags and places, not the words inside documents.';
 export const SEARCH_PLACEHOLDER = 'Find a deck, an MOU, a policy…';
 
-const EMPTY_FILTERS = { space_id: '', kind: '', type: '', owner_id: '', status: '', sharing: '' };
+const EMPTY_FILTERS = { space_id: '', kind: '', type: '', owner_id: '', status: '', sharing: '', has_date_within: '' };
 
 /** The words, with the ones searched for in bold. */
 function Highlighted({ text, words }) {
@@ -51,6 +55,7 @@ export default function SearchPanel({ inputRef, autoFocus = false, filters: show
   const [archived, setArchived] = useState(false);
   const [active, setActive] = useState(0);
   const [sharing, setSharing] = useState(null);
+  const [asking, setAsking] = useState(null); // the words searched for
   const search = useLibrarySearch({ q, filters, archived, changes });
   const data = search.data;
 
@@ -188,6 +193,11 @@ export default function SearchPanel({ inputRef, autoFocus = false, filters: show
           {ownerOptions.length > 0 && <FilterChip label="Owner" value={filters.owner_id} onChange={setFilter('owner_id')} options={ownerOptions} />}
           <FilterChip label="Status" value={filters.status} onChange={setFilter('status')} options={[{ value: 'CURRENT', label: 'Current' }, { value: 'DRAFT', label: 'Draft' }]} />
           <FilterChip label="Sharing" value={filters.sharing} onChange={setFilter('sharing')} options={SHARING_FILTERS} />
+          {/* (1b) end, notice, review and fee dates from today to 60 days on */}
+          <button type="button" className={`lib-chip lib-chip-toggle ${filters.has_date_within ? 'is-on' : ''}`} aria-pressed={Boolean(filters.has_date_within)}
+            onClick={() => setFilters((f) => ({ ...f, has_date_within: f.has_date_within ? '' : String(HOME_DATE_WITHIN) }))}>
+            <Icon name="calendar" size={13} /> {dateWithinLabel(HOME_DATE_WITHIN)}
+          </button>
           {anyFilter && <button type="button" className="btn btn-ghost btn-sm" onClick={() => setFilters(EMPTY_FILTERS)}>Clear filters</button>}
         </div>
       )}
@@ -204,10 +214,18 @@ export default function SearchPanel({ inputRef, autoFocus = false, filters: show
             </div>
           )}
           {data && !rows.length && (
-            <div className="empty small">
-              {q.trim().length >= MIN_CHARS
-                ? `Nothing called '${q.trim()}' that you can see. ${SEARCH_HINT}`
-                : 'Nothing matches these filters among the documents you can see.'}
+            <div className="empty small lib-no-results">
+              <div>
+                {q.trim().length >= MIN_CHARS
+                  ? `Nothing called '${q.trim()}' that you can see. ${SEARCH_HINT}`
+                  : 'Nothing matches these filters among the documents you can see.'}
+              </div>
+              {/* the same words whether or not a hidden document matches: it never hints that one exists */}
+              {q.trim().length >= MIN_CHARS && (
+                <button type="button" className="btn btn-sm lib-ask-btn" onClick={() => setAsking(q.trim())} aria-haspopup="dialog">
+                  {ASK_OFFER}
+                </button>
+              )}
             </div>
           )}
 
@@ -248,6 +266,8 @@ export default function SearchPanel({ inputRef, autoFocus = false, filters: show
                             {version && <span className="lib-row-version">{version}</span>}
                             {item.status === 'DRAFT' && !item.archived && <Badge>Draft</Badge>}
                             {item.archived && <Badge>Archived</Badge>}
+                            {item.featured && !item.archived && <Badge tone="brand">Featured</Badge>}
+                            <DateBadge item={item} />
                           </span>
                           <span className="lib-result-meta small muted" title={[typeName(item.version), placePath(item)].filter(Boolean).join(' · ')}>
                             <span className="lib-type-name">{typeName(item.version)}</span>
@@ -307,6 +327,7 @@ export default function SearchPanel({ inputRef, autoFocus = false, filters: show
       )}
 
       {sharing && <ShareMenu item={sharing} onClose={() => setSharing(null)} />}
+      {asking !== null && <AskDialog words={asking} onClose={() => setAsking(null)} />}
     </div>
   );
 }

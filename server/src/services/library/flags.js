@@ -1,8 +1,11 @@
 /**
  * "Needs a look": what a space's managers (and super admins) should look at.
- * In 1a these are raised by TaskFlow itself: access that changed from outside
- * the Library (department moves, switch-offs, password and email resets) and
- * the same file saved in a wider place. (1b adds people's reports.)
+ * Raised by TaskFlow itself: access that changed from outside the Library
+ * (department moves, switch-offs, password and email resets) and the same
+ * file saved in a wider place; and (1b) people's reports ("Doesn't open",
+ * "Asks for access", "Out of date", "Wrong place"), one open report per
+ * person and document, cleared when an editor fixes the link or adds a
+ * version, or when a manager presses Resolved.
  *
  * For flags TaskFlow raises, `note` holds a small JSON of ids and department
  * names (never a place's name and never an address); the words are made when
@@ -12,7 +15,7 @@
 import { pool } from '../../db/pool.js';
 import { orgCalendar } from '../availability.js';
 import { canManageSpace, canSeePlace, folderChain, HIDDEN_PLACE } from './access.js';
-import { assertNoAddress } from './activity.js';
+import { assertNoAddress, logActivity } from './activity.js';
 
 const runner = (c) => c || pool;
 
@@ -37,6 +40,79 @@ export async function raiseFlag(c, {
     [spaceId, folderId, itemId, otherItemId, kind, subjectUserId, reason, stored, raisedBy],
   );
   return rows[0].id;
+}
+
+/** A report's choices, as Report a problem offers them. */
+export const REPORT_REASONS = Object.freeze(['DOESNT_OPEN', 'ASKS_FOR_ACCESS', 'OUT_OF_DATE', 'WRONG_PLACE']);
+export const REPORT_WORDS = Object.freeze({
+  DOESNT_OPEN: "Doesn't open",
+  ASKS_FOR_ACCESS: 'Asks for access',
+  OUT_OF_DATE: 'Out of date',
+  WRONG_PLACE: 'Wrong place',
+});
+/** How a flag was cleared: Resolved by a manager, or (reports) by fixing the link or adding a version. */
+export const CLEARED_BY = Object.freeze(['RESOLVED', 'LINK_FIXED', 'NEW_VERSION']);
+
+/**
+ * A report from someone who can see the document (the route checks that),
+ * in the caller's transaction. One open report per person and document: a
+ * repeat updates its choice, note and date. The note is kept in the flag
+ * only, never in the history. → { id, updated, item: { id, space_id, folder_id } }
+ */
+export async function reportProblem(c, { item, userId, reason, note = null }) {
+  if (!REPORT_REASONS.includes(reason)) throw new Error(`unknown library report reason ${reason}`);
+  // one at a time per document, so two quick reports from one person stay one;
+  // the row read here is where the document sits now
+  const { rows: [row] } = await c.query('SELECT id, space_id, folder_id FROM library_items WHERE id = $1 FOR UPDATE', [item.id]);
+  const facts = JSON.stringify(note ? { note } : {});
+  assertNoAddress(facts, 'report');
+  const { rows: [open] } = await c.query(
+    `SELECT id FROM library_flags WHERE kind = 'REPORTED' AND item_id = $1 AND raised_by = $2 AND resolved_at IS NULL
+      ORDER BY id DESC LIMIT 1 FOR UPDATE`,
+    [row.id, userId],
+  );
+  if (open) {
+    await c.query('UPDATE library_flags SET reason = $2, note = $3, raised_at = now(), space_id = $4 WHERE id = $1', [open.id, reason, facts, row.space_id]);
+    return { id: open.id, updated: true, item: row };
+  }
+  const id = await raiseFlag(c, { space_id: row.space_id, item_id: row.id, kind: 'REPORTED', raised_by: userId, reason, facts: note ? { note } : {} });
+  return { id, updated: false, item: row };
+}
+
+/**
+ * Clears every open report on a document, in the caller's transaction, when
+ * an editor fixes its link (LINK_FIXED) or adds a version (NEW_VERSION).
+ * Recorded on the flag (resolved_at, resolved_by, how) and in the history
+ * (FLAG_CLEARED, ids only). → the flags cleared [{ id, space_id }]
+ */
+export async function clearReports(c, { itemId, how, actorId }) {
+  if (!['LINK_FIXED', 'NEW_VERSION'].includes(how)) throw new Error(`unknown way to clear a report ${how}`);
+  const { rows } = await c.query(
+    `UPDATE library_flags SET resolved_at = now(), resolved_by = $2, resolution = $3
+      WHERE kind = 'REPORTED' AND item_id = $1 AND resolved_at IS NULL
+      RETURNING id, space_id, folder_id, item_id, reason`,
+    [itemId, actorId ?? null, JSON.stringify({ cleared: how })],
+  );
+  for (const f of rows) {
+    await logActivity(c, {
+      space_id: f.space_id, item_id: f.item_id, actor_id: actorId ?? null, action: 'FLAG_CLEARED',
+      detail: { flag_id: f.id, kind: 'REPORTED', reason: f.reason, how },
+    });
+  }
+  return rows;
+}
+
+/** How a resolved flag was cleared, and the manager's note: { cleared, note }. */
+function resolutionOf(r) {
+  if (!r.resolved_at) return { cleared: null, note: null };
+  const text = r.resolution;
+  if (typeof text === 'string' && text.startsWith('{"cleared":')) {
+    try {
+      const parsed = JSON.parse(text);
+      if (CLEARED_BY.includes(parsed?.cleared) && parsed.cleared !== 'RESOLVED') return { cleared: parsed.cleared, note: null };
+    } catch { /* a manager's own note that happens to look like this */ }
+  }
+  return { cleared: 'RESOLVED', note: text ?? null };
 }
 
 const factsOf = (note) => {
@@ -84,6 +160,8 @@ export function flagWords(flag, { scope, timeZone, otherItem } = {}) {
     }
     case 'SAME_FILE_WIDER':
       return `This file is also saved in ${placeWords(scope, otherItem)}, where more people can see it`;
+    case 'REPORTED':
+      return `${by || 'Someone'} reported "${REPORT_WORDS[flag.reason] || 'A problem'}" on ${on}`;
     default:
       return 'Someone reported a problem';
   }
@@ -96,9 +174,10 @@ const ACTIONS = {
   MEMBER_SWITCHED_OFF: ['ADD_BACK'],
   MEMBER_ACCOUNT_RESET: [],
   SAME_FILE_WIDER: [],
-  REPORTED: [],
+  // a report clears itself when the link is fixed or a version added; Resolved clears it too
+  REPORTED: ['FIX_LINK', 'NEW_VERSION'],
 };
-const TONES = { ACCESS_GAINED_BY_DEPARTMENT: 'amber', MEMBER_ACCOUNT_RESET: 'amber', SAME_FILE_WIDER: 'amber' };
+const TONES = { ACCESS_GAINED_BY_DEPARTMENT: 'amber', MEMBER_ACCOUNT_RESET: 'amber', SAME_FILE_WIDER: 'amber', REPORTED: 'amber' };
 
 /**
  * The flags in one space that `scope`'s person may see (they must manage the
@@ -144,6 +223,7 @@ export async function listFlags(scope, spaceId, { resolved = false, flagId = nul
 export function flagRow(r, { scope, timeZone, items = new Map() }) {
   const f = factsOf(r.note);
   const other = r.other_item_id ? items.get(r.other_item_id) : null;
+  const done = resolutionOf(r);
   return {
     id: r.id,
     kind: r.kind,
@@ -165,9 +245,13 @@ export function flagRow(r, { scope, timeZone, items = new Map() }) {
       via: f.via ?? null,
       uses_library: f.uses_library ?? null,
     },
+    // a report from someone who can see the document: their choice and their note
+    report: r.kind === 'REPORTED' ? { reason: r.reason, label: REPORT_WORDS[r.reason] || null, note: typeof f.note === 'string' ? f.note : null } : null,
     resolved_at: r.resolved_at,
     resolved_by: r.resolved_by ? { id: r.resolved_by, full_name: r.resolved_by_name } : null,
-    resolution: r.resolution,
+    // the manager's note when Resolved; null when a report cleared itself
+    resolution: done.note,
+    cleared: done.cleared,
   };
 }
 

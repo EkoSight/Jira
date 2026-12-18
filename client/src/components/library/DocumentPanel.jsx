@@ -8,8 +8,11 @@ import {
   HIDDEN_DOCUMENT, activityWords, isNotFound, isSwitchedOff, linkOf, placeNames, typeName, versionStateWords, versionWords,
 } from '../../lib/library.js';
 import { clearLibraryAccess } from '../../lib/libraryAccessCache.js';
-import { DATE_FIELDS, fieldLabel, kindLabel, noticeDate } from '../../../../shared/libraryKinds.js';
+import { kindLabel } from '../../../../shared/libraryKinds.js';
+import { daysWords, detailRows } from '../../lib/libraryDates.js';
+import { DateBadge } from './KindFields.jsx';
 import { historyRows } from '../../lib/libraryManage.js';
+import { featureToast } from '../../lib/libraryCare.js';
 import { Badge, Icon, Modal, Spinner, Who } from '../ui.jsx';
 import ArchiveDialog, { ARCHIVE_WORDS } from './ArchiveDialog.jsx';
 import CopyLinkButton from './CopyLinkButton.jsx';
@@ -17,8 +20,12 @@ import { useLibraryActions } from './LibraryActions.jsx';
 import Locks, { SharingFlags } from './Locks.jsx';
 import MenuButton from './MenuButton.jsx';
 import ShareMenu, { GMAIL_WORDS } from './ShareMenu.jsx';
+import { InlineSentLine } from './RecordSent.jsx';
+import ReportDialog from './ReportDialog.jsx';
+import SentRecorded from './SentRecorded.jsx';
+import { useRecordedCount } from './sentOffer.js';
 import TypeTile from './TypeTile.jsx';
-import { StarButton, StatusBadge } from './DocRow.jsx';
+import { FeaturedBadge, StarButton, StatusBadge } from './DocRow.jsx';
 import { rememberSpaces } from './spaceCache.js';
 import { useItemActions } from './useItemActions.js';
 import useReturnFocus from './useReturnFocus.js';
@@ -146,19 +153,11 @@ function Details({ item }) {
   const rows = [];
   rows.push(['Kind', kindLabel(item.kind)]);
   if (item.owner) rows.push(['Owner', <Who key="o" id={item.owner.id} name={item.owner.full_name} color={item.owner.avatar_color} />]);
-  if (item.counterparty) rows.push([fieldLabel(item.kind, 'counterparty'), item.counterparty]);
-  if (item.reference_no) rows.push([fieldLabel(item.kind, 'reference_no'), item.reference_no]);
-  if (item.jurisdiction) rows.push([fieldLabel(item.kind, 'jurisdiction'), item.jurisdiction]);
-  for (const field of DATE_FIELDS) {
-    const value = field.startsWith('details.') ? item.details?.[field.slice(8)] : item[field];
-    if (value) rows.push([fieldLabel(item.kind, field), day(value)]);
+  // (1b) the kind's own fields, under its labels, with the worked-out "Renew or give notice by"
+  for (const r of detailRows(item)) {
+    const value = r.type === 'date' ? day(r.value) : r.type === 'days' ? daysWords(r.value) : r.value;
+    rows.push([r.label === 'Notice period (days)' ? 'Notice period' : r.label, value]);
   }
-  if (item.notice_days !== null && item.notice_days !== undefined && item.notice_days !== '') {
-    rows.push(['Notice period', `${item.notice_days} ${Number(item.notice_days) === 1 ? 'day' : 'days'}`]);
-  }
-  const notice = noticeDate(item);
-  if (notice) rows.push(['Renew or give notice by', day(notice)]);
-  if (item.details?.class) rows.push([fieldLabel(item.kind, 'details.class'), String(item.details.class)]);
   if ((item.tags || []).length) {
     rows.push(['Tags', <span key="t" className="row wrap" style={{ gap: 4 }}>{item.tags.map((t) => <Badge key={t}>{t}</Badge>)}</span>]);
   }
@@ -166,6 +165,7 @@ function Details({ item }) {
   return (
     <section className="lib-section" aria-labelledby="lib-details-head">
       <h3 id="lib-details-head" className="lib-subhead">Details</h3>
+      <DateBadge item={item} />
       <dl className="lib-details">
         {rows.map(([k, v]) => (
           <div key={k} className="lib-detail"><dt>{k}</dt><dd>{v}</dd></div>
@@ -190,6 +190,7 @@ export default function DocumentPanel({ id, onClose }) {
   const heading = useRef(null);
   const [sharing, setSharing] = useState(false);
   const [archiving, setArchiving] = useState(false);
+  const [reporting, setReporting] = useState(false);
   const load = useLoad((signal) => api.library.item(id, { signal }), [id]);
   const data = load.data;
   const { refresh } = useRefData() || {};
@@ -206,6 +207,14 @@ export default function DocumentPanel({ id, onClose }) {
     seenChanges.current = lib.changes;
     load.reload();
   }, [lib.changes]); // eslint-disable-line react-hooks/exhaustive-deps
+  // after "Record it" (saved from this panel, or from the line outside it), the Sent list loads again
+  const recorded = useRecordedCount();
+  const seenRecorded = useRef(recorded);
+  useEffect(() => {
+    if (seenRecorded.current === recorded) return;
+    seenRecorded.current = recorded;
+    load.reload();
+  }, [recorded]); // eslint-disable-line react-hooks/exhaustive-deps
   const item = data?.item;
   const can = data?.can || {};
 
@@ -244,6 +253,17 @@ export default function DocumentPanel({ id, onClose }) {
     }
   };
 
+  // Feature / Unfeature (the space's managers and super admins)
+  const feature = async (next) => {
+    try {
+      await api.library.feature(item.id, { featured: next });
+      toast.success(featureToast(next, item.space?.name));
+      lib.changed();
+    } catch (err) {
+      toast.error(err);
+    }
+  };
+
   const editorMenu = item ? [
     // the Owner list follows where it sits: a more private folder takes its space's managers only
     can.edit && { label: 'Edit', icon: 'edit', onSelect: () => lib.onEdit({ ...doc, people_summary: data?.people_summary }) },
@@ -252,6 +272,8 @@ export default function DocumentPanel({ id, onClose }) {
     can.move && { label: 'Move…', icon: 'folder', onSelect: () => lib.onMove([doc]) },
     can.archive && !item.archived && { label: 'Archive', icon: 'trash', onSelect: () => setArchiving(true) },
     can.archive && item.archived && { label: 'Restore', icon: 'up', onSelect: restore },
+    can.feature && !item.archived && !item.featured && { label: 'Feature', icon: 'star', hint: 'Shown first, for everyone who can see it', onSelect: () => feature(true) },
+    can.feature && item.featured && { label: 'Unfeature', icon: 'star-filled', onSelect: () => feature(false) },
     can.withdraw && current && { label: 'Withdraw this version', icon: 'close', tone: 'danger', onSelect: () => lib.onWithdraw(doc, current) },
   ] : [];
 
@@ -265,6 +287,7 @@ export default function DocumentPanel({ id, onClose }) {
             <span className="lib-type-name">{typeName(doc.version)}</span>
             {versionWords(doc.version) && <> · {versionWords(doc.version)}</>}
             {' '}<StatusBadge item={doc} />
+            {doc.featured && <FeaturedBadge />}
           </div>
         )}
       </div>
@@ -317,7 +340,11 @@ export default function DocumentPanel({ id, onClose }) {
             </button>
             <StarButton item={doc} className="btn btn-sm" onChange={() => lib.changed()} />
             {editorMenu.some(Boolean) && <MenuButton label="Change this document" items={editorMenu} className="btn btn-sm btn-icon" />}
+            <button type="button" className="btn btn-ghost btn-sm lib-report-btn" onClick={() => setReporting(true)} aria-haspopup="dialog">
+              <Icon name="flag" size={14} /> Report a problem
+            </button>
           </div>
+          <InlineSentLine itemId={doc.id} />
           <p className="small muted lib-gmail-words">{GMAIL_WORDS}</p>
           {item.archived && <p className="small lib-callout"><Icon name="alert" size={14} /> <span>Archived. {ARCHIVE_WORDS}</span></p>}
 
@@ -331,12 +358,15 @@ export default function DocumentPanel({ id, onClose }) {
             <Versions versions={data.versions} actions={actions} item={doc} onRestore={can.withdraw ? restoreVersion : null} />
           </section>
 
+          <SentRecorded itemId={doc.id} claims={data.claims || []} />
+
           {/* the history of a document is for its owner and the space's managers */}
           {can.history && <History itemId={doc.id} />}
         </div>
       )}
 
       {sharing && doc && <ShareMenu item={doc} count={data?.people_summary?.count ?? null} onClose={() => setSharing(false)} />}
+      {reporting && doc && <ReportDialog item={doc} onClose={() => setReporting(false)} />}
       {archiving && doc && (
         <ArchiveDialog items={[doc]} onClose={() => setArchiving(false)} onDone={() => { setArchiving(false); lib.changed(); }} />
       )}

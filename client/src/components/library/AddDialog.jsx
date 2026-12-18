@@ -4,12 +4,14 @@ import { suggestKind } from '../../../../shared/libraryKinds.js';
 import { api } from '../../api/client.js';
 import { useAuth, useToast } from '../../state/AppState.jsx';
 import { anyoneNote, problemOf, providerName } from '../../lib/library.js';
+import { kindFieldParts, kindFieldsBody, kindFieldsProblem, kindValuesFrom, refusalText, suggestedChoice } from '../../lib/libraryDates.js';
 import {
   CANVA_EDIT_NOTE, DRIVE_FOLDER_NOTE, EDITED_IN_PLACE, LONG_PRESS_HINT, TITLE_HINT,
   addPayload, addProblem, findChoice, fromClipboard, newVersionQuestion, parsePlaceKey, placeKey, readClipboard,
 } from '../../lib/libraryManage.js';
 import { Field, Icon, Modal } from '../ui.jsx';
 import { AlreadyHere, Callout, ChoiceChips, KindSelect, PlaceSelect, SharingChips, useOpenDocument } from './FormParts.jsx';
+import KindFields from './KindFields.jsx';
 import TypeTile from './TypeTile.jsx';
 import { useLibraryActions } from './LibraryActions.jsx';
 import { useItemActions } from './useItemActions.js';
@@ -50,9 +52,13 @@ export default function AddDialog({ url: givenUrl = '', title: givenTitle = '', 
     source_sharing: 'UNKNOWN',
     description: '',
     owner_user_id: user?.id ? String(user.id) : '',
-    counterparty: '',
     tags: '',
   }));
+  // (1b) the kind's own fields (dates, notice period, other party, reference no.…), kept for every kind so changing it loses nothing
+  const [fields, setFields] = useState(() => kindValuesFrom(null));
+  // (1b) from the home page, Where follows the title's words until the person picks a place
+  const [placeTouched, setPlaceTouched] = useState(Boolean(spaceId));
+  const [suggestedKey, setSuggestedKey] = useState(null);
   const [more, setMore] = useState(false);
   const [pasteHint, setPasteHint] = useState('');
   const [check, setCheck] = useState({ status: 'idle', matches: [], same_title: [] });
@@ -87,6 +93,19 @@ export default function AddDialog({ url: givenUrl = '', title: givenTitle = '', 
   const folderName = choice?.folder_id ? choice.short.split(' › ').pop() : '';
   const suggested = suggestKind({ link_type: link?.link_type, title: form.title, folderName });
   const kind = form.kind || suggested;
+  const parts = kindFieldParts(kind);
+  const setField = (key, value) => { setFields((f) => ({ ...f, [key]: value })); if (error && error.field === key) setError(null); };
+
+  // (1b) a place suggested from the title's words, only among the places they may add to
+  const suggestion = useMemo(
+    () => (placeTouched || versionOf ? null : suggestedChoice(form.title, places.choices, places.spaces)),
+    [placeTouched, versionOf, form.title, places.choices, places.spaces],
+  );
+  useEffect(() => {
+    if (!suggestion || suggestion.key === form.place) return;
+    setSuggestedKey(suggestion.key);
+    set({ place: suggestion.key });
+  }, [suggestion]); // eslint-disable-line react-hooks/exhaustive-deps
   const limited = Boolean(choice?.limited);
   const provider = providerName(link?.link_type) || 'Google';
   const driveFolder = link?.link_type === 'DRIVE_FOLDER';
@@ -174,6 +193,14 @@ export default function AddDialog({ url: givenUrl = '', title: givenTitle = '', 
       (problem.field === 'url' ? urlBox : problem.field === 'title' ? titleBox : { current: document.getElementById('lib-add-place') }).current?.focus();
       return;
     }
+    const fieldProblem = versionOf ? null : kindFieldsProblem(kind, fields);
+    if (fieldProblem) {
+      setError(fieldProblem);
+      // a text field sits under More details: open it first
+      if (parts.texts.some((f) => f.key === fieldProblem.field)) setMore(true);
+      requestAnimationFrame(() => document.getElementById(`lib-add-${fieldProblem.field}`)?.focus());
+      return;
+    }
     if (waitsOnMatch) {
       setError({ field: 'already', text: 'This file is already in the library. Open it, add it as a new version, or save it anyway.' });
       alreadyBox.current?.focus();
@@ -192,7 +219,10 @@ export default function AddDialog({ url: givenUrl = '', title: givenTitle = '', 
         item = detail?.item || { id: versionOf.id, title: versionOf.title };
         toast.success(`New version added to ${versionOf.title}`);
       } else {
-        const body = addPayload({ ...form, kind, space_id: place.space_id, folder_id: place.folder_id, confirm_duplicate: answer === 'anyway' }, { me: user?.id });
+        const body = {
+          ...addPayload({ ...form, kind, space_id: place.space_id, folder_id: place.folder_id, confirm_duplicate: answer === 'anyway' }, { me: user?.id }),
+          ...kindFieldsBody(kind, fields),
+        };
         const result = await api.library.createItem(body);
         item = result?.item;
         toast.success(`Added to ${choice?.label || 'the library'}`);
@@ -207,7 +237,7 @@ export default function AddDialog({ url: givenUrl = '', title: givenTitle = '', 
         setError({ field: 'already', text: err.message || 'This file is already in the library.' });
         requestAnimationFrame(() => alreadyBox.current?.focus());
       } else {
-        setError({ field: 'form', text: err.message });
+        setError({ field: 'form', text: refusalText(err) });
       }
       setBusy(false);
     }
@@ -338,9 +368,12 @@ export default function AddDialog({ url: givenUrl = '', title: givenTitle = '', 
             id="lib-add-place"
             choices={places.choices}
             value={form.place}
-            onChange={(key) => { set({ place: key }); if (error?.field === 'place') setError(null); }}
+            onChange={(key) => { set({ place: key }); setPlaceTouched(true); if (error?.field === 'place') setError(null); }}
             loading={loadingFolders}
           />
+        )}
+        {!versionOf && !placeTouched && suggestedKey && form.place === suggestedKey && (
+          <p className="small muted lib-suggested">Suggested from the title. Choose another place if it belongs elsewhere.</p>
         )}
         {error?.field === 'place' && <div className="field-error" role="alert">{error.text}</div>}
         {places.status === 'error' && (
@@ -360,6 +393,14 @@ export default function AddDialog({ url: givenUrl = '', title: givenTitle = '', 
         {/* in a limited place the sharing question is asked up front; in an open space it waits under More details */}
         {(limited || versionOf) && sharingBlock}
 
+        {/* (1b) the dates the kind needs, with the worked-out notice date */}
+        {!versionOf && parts.dates.length > 0 && (
+          <fieldset className="lib-chips-field lib-kind-dates">
+            <legend className="small">Dates</legend>
+            <KindFields idPrefix="lib-add" kind={kind} fields={parts.dates} values={fields} onChange={setField} error={error} showNotice />
+          </fieldset>
+        )}
+
         {!versionOf && (
           <details className="lib-more" open={more} onToggle={(e) => setMore(e.currentTarget.open)}>
             <summary>More details</summary>
@@ -374,9 +415,7 @@ export default function AddDialog({ url: givenUrl = '', title: givenTitle = '', 
                   {people.list.filter((p) => p.id !== user?.id).map((p) => <option key={p.id} value={String(p.id)}>{p.full_name}</option>)}
                 </select>
               </Field>
-              <Field label="Other party (optional)" hint="The organisation on the other side, like Sample Agro">
-                <input className="input" value={form.counterparty} maxLength={200} onChange={(e) => set({ counterparty: e.target.value })} autoComplete="off" />
-              </Field>
+              <KindFields idPrefix="lib-add" kind={kind} fields={parts.texts} values={fields} onChange={setField} error={error} />
               <Field label="Tags (optional)" hint="Separate them with commas">
                 <input className="input" value={form.tags} onChange={(e) => set({ tags: e.target.value })} autoComplete="off" />
               </Field>

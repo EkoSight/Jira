@@ -51,8 +51,12 @@ const SPACE_KEY = /(^|_)space_id$/;
 const FOLDER_KEY = /(^|_)(folder|parent)_id$/;
 const ITEM_KEY = /(^|_)item_id$/;
 
-/** History actions about Needs a look items: for the space's managers and super admins only. */
-export const FLAG_ACTIONS = Object.freeze(['FLAG_RESOLVED']);
+/**
+ * History actions about Needs a look items: for the space's managers and
+ * super admins only (a report, and a report cleared by a fixed link or a new
+ * version, included; never shown to the document's owner).
+ */
+export const FLAG_ACTIONS = Object.freeze(['FLAG_RESOLVED', 'PROBLEM_REPORTED', 'FLAG_CLEARED']);
 
 /**
  * The people an entry's detail names by id: subject_user_id, and user_id in

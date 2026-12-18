@@ -9,8 +9,11 @@ import { badRequest } from '../../lib/errors.js';
 import {
   accessChange, audienceOf, canAddIn, canManageSpace, countDocuments, itemVisibleSql, loadPeople, placeState, ROLE_RANK,
 } from './access.js';
+import { cleanUrl } from '../../../../shared/libraryLinks.js';
 import { withoutAddress } from './activity.js';
 import { openFlagCount } from './flags.js';
+import { privateCounts } from './privacy.js';
+import { needsLookReasons } from './reasons.js';
 
 const runner = (c) => c || pool;
 
@@ -105,19 +108,24 @@ export async function spaceFolders(scope, user, spaceId, c) {
       WHERE i.folder_id = ANY($1::int[]) AND i.archived_at IS NULL AND ${visible} GROUP BY i.folder_id`,
     params,
   );
-  const { rows: extra } = await runner(c).query('SELECT id, description, created_by FROM library_folders WHERE id = ANY($1::int[])', [params[0]]);
+  const { rows: extra } = await runner(c).query('SELECT id, description, created_by, source_url FROM library_folders WHERE id = ANY($1::int[])', [params[0]]);
   const byCount = new Map(counts.map((r) => [r.folder_id, r.n]));
   const byExtra = new Map(extra.map((r) => [r.id, r]));
   const manages = canManageSpace(scope, spaceId);
+  // "More private · 3 people": only for folders the person can see (these are)
+  const privateCount = await privateCounts(c, Number(spaceId), folders.filter((f) => f.is_private).map((f) => f.id));
   return folders
     .map((f) => ({
       id: f.id,
       parent_id: f.parent_id,
       name: f.name,
       description: byExtra.get(f.id)?.description ?? null,
+      // "Also in Drive" (1b): the folder's own Drive folder, for anyone who can see the folder
+      source_url: byExtra.get(f.id)?.source_url ? (cleanUrl(byExtra.get(f.id).source_url) || null) : null,
       position: f.position,
       depth: f.depth,
       is_private: f.is_private,
+      people_count: f.is_private ? privateCount.get(f.id) ?? 0 : null,
       archived: f.archived,
       item_count: byCount.get(f.id) ?? 0,
       folder_count: folders.filter((x) => x.parent_id === f.id).length,
@@ -138,13 +146,16 @@ export async function spaceDetail(scope, row, c) {
       ...card,
       everyone_can_add: row.everyone_can_add,
       expected_sharing: row.expected_sharing,
-      source_url: row.source_url,
+      // "Also in Drive" (1b): its clean form, for anyone who can see the space
+      source_url: row.source_url ? (cleanUrl(row.source_url) || null) : null,
       archived_at: row.archived_at,
       created_at: row.created_at,
       ...(scope.isSuper ? { starter_key: row.starter_key } : {}),
     },
     my_role: scope.spaces.get(row.id),
+    // open Needs a look items (flags), and the reasons worked out from the data (1b); null for non-managers
     needs_look: await openFlagCount(scope, row.id, c),
+    needs_look_reasons: canManageSpace(scope, row.id) ? (await needsLookReasons(scope, row.id, { client: c })).length : null,
     can: { add: canAddIn(scope, row.id), manage: canManageSpace(scope, row.id) },
   };
 }

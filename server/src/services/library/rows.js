@@ -7,7 +7,8 @@
  *   version{ id, no, label, link_type, url, added_at }|null,
  *   owner{ id, full_name, avatar_color }|null,
  *   sharing{ value, how, by_name, at, wider, narrower },
- *   next_date|null, tags[], starred, featured, archived, created_at,
+ *   next_date|null, next_date_label|null, notice_on|null,
+ *   tags[], starred, featured, archived, created_at,
  *   limited (the limited-place test for where it sits), can{ edit, move, archive } }
  *
  * - Only documents the viewer can see come back (the visibility condition is
@@ -18,13 +19,19 @@
  *   addresses /u/N/ and authuser= are removed.
  * - `wider` / `narrower` compare the recorded sharing at Google or Canva with
  *   what the space expects; "Not checked" is neither.
- * - `next_date` is the nearest of "renew or give notice by", "ends on" and
- *   "review by" that is today or later (the dates arrive with 1b's forms).
+ * - `next_date` is the nearest date that matters for the document's kind,
+ *   today or later in the company's time zone: "Renew or give notice by",
+ *   "Ends on" / "Valid until", "Review by" or "Next fee due"
+ *   (shared/libraryKinds.js, nextDate and DATE_SOURCES); `next_date_label`
+ *   names it in the kind's words. `notice_on` is "Renew or give notice by"
+ *   (Ends on minus the notice period), worked out, never typed, whether or
+ *   not it has passed.
  */
 import { pool } from '../../db/pool.js';
 import { cleanUrl } from '../../../../shared/libraryLinks.js';
-import { noticeDate } from '../../../../shared/libraryKinds.js';
+import { datesAhead, noticeDate } from '../../../../shared/libraryKinds.js';
 import { canEditItem, folderChain, itemVisibleSql, limitedPlace } from './access.js';
+import { companyDay } from './dates.js';
 
 const SHARING_RANK = { RESTRICTED: 0, DOMAIN: 1, ANYONE_WITH_LINK: 2, PUBLIC: 3 };
 const runner = (c) => c || pool;
@@ -37,18 +44,17 @@ export function sharingAgainst(value, expected) {
   return { wider: v > e, narrower: v < e };
 }
 
-const today = () => new Date().toISOString().slice(0, 10);
+/**
+ * The nearest date that matters for the kind, today or later:
+ * { key, label, date } or null (the shared rule, datesAhead).
+ */
+export const nextDateOf = (item, today) => datesAhead(item, today)[0] ?? null;
 
-/** The nearest date to act on, today or later: 'YYYY-MM-DD' or null. */
-export function nextDate(item, on = today()) {
-  const dates = [noticeDate(item), item.expires_on, item.review_on].filter((d) => typeof d === 'string' && d >= on);
-  return dates.length ? dates.sort()[0] : null;
-}
-
-/** Turn one joined row (see itemRows) into the document row shape. */
-export function documentRow(r, { viewer, scope }) {
+/** Turn one joined row (see itemRows) into the document row shape. `today` is the company's day. */
+export function documentRow(r, { viewer, scope, today }) {
   const chain = folderChain(scope, r.folder_id);
   const editable = canEditItem(scope, viewer, r);
+  const next = nextDateOf(r, today);
   return {
     id: r.id,
     title: r.title,
@@ -73,7 +79,9 @@ export function documentRow(r, { viewer, scope }) {
       at: r.source_sharing_at,
       ...sharingAgainst(r.source_sharing, r.expected_sharing),
     },
-    next_date: nextDate(r),
+    next_date: next?.date ?? null,
+    next_date_label: next?.label ?? null,
+    notice_on: noticeDate(r),
     tags: r.tags || [],
     starred: Boolean(r.starred),
     featured: Boolean(r.is_featured),
@@ -97,7 +105,7 @@ export async function itemRows(viewer, scope, ids, c) {
   const visible = itemVisibleSql(scope, params);
   const { rows } = await runner(c).query(
     `SELECT i.id, i.title, i.kind, i.status, i.space_id, i.folder_id, i.owner_user_id, i.created_by,
-            i.source_sharing, i.source_sharing_how, i.source_sharing_at, i.expires_on, i.notice_days, i.review_on,
+            i.source_sharing, i.source_sharing_how, i.source_sharing_at, i.expires_on, i.notice_days, i.review_on, i.details,
             i.tags, i.is_featured, i.archived_at, i.created_at,
             s.name AS space_name, s.expected_sharing, f.name AS folder_name,
             v.id AS version_id, v.version_no, v.label AS version_label, v.link_type, v.url, v.added_at AS version_added_at,
@@ -112,6 +120,7 @@ export async function itemRows(viewer, scope, ids, c) {
       WHERE i.id = ANY($1::int[]) AND ${visible}`,
     params,
   );
-  const byId = new Map(rows.map((r) => [r.id, documentRow(r, { viewer, scope })]));
+  const today = rows.length ? await companyDay(scope) : null;
+  const byId = new Map(rows.map((r) => [r.id, documentRow(r, { viewer, scope, today })]));
   return wanted.map((id) => byId.get(id)).filter(Boolean);
 }

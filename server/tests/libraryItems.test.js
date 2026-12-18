@@ -386,7 +386,7 @@ test('edit and sharing: PATCH keeps before and after for status, owner, dates an
   assert.equal(edited.item.status, 'DRAFT');
   assert.equal(edited.item.expires_on, '2027-03-31');
   assert.equal(edited.item.notice_on, '2027-03-01', 'worked out, never typed');
-  assert.equal(edited.item.next_date, '2027-03-01');
+  assert.equal(edited.item.next_date, null, '1b: a Report has no dates that matter for its kind, so no next date');
   assert.equal(edited.item.space.id, ids.res, 'the place never changes through PATCH');
   const { rows: [entry] } = await query(`SELECT detail FROM library_activity WHERE item_id = $1 AND action = 'ITEM_EDITED' ORDER BY id DESC LIMIT 1`, [ids.dOwned]);
   assert.deepEqual(entry.detail.changes.status, { from: 'CURRENT', to: 'DRAFT' });
@@ -549,7 +549,7 @@ test('list: GET /items for a folder or the top of a space; sort; starred; total;
   assert.equal(pitch.archived_hidden, 0);
   assert.equal(pitch.next_cursor, null);
   assert.deepEqual(titles((await list('adder', { folder_id: ids.fPitch, sort: 'newest' })).items), ['Sample Agro term notes', 'Ana pitch notes', 'Example Capital pitch deck']);
-  assert.deepEqual(titles((await list('adder', { folder_id: ids.fPitch, sort: 'date' })).items), ['Sample Agro term notes', 'Ana pitch notes', 'Example Capital pitch deck'], 'Date reads as newest until 1b');
+  assert.deepEqual(titles((await list('adder', { folder_id: ids.fPitch, sort: 'date' })).items), ['Ana pitch notes', 'Example Capital pitch deck', 'Sample Agro term notes'], '1b: none has a next date, so by title');
   assert.deepEqual(titles((await list('adder', { folder_id: ids.fPitch, sort: 'title' })).items), ['Ana pitch notes', 'Example Capital pitch deck', 'Sample Agro term notes']);
   // pages
   const first = await list('adder', { folder_id: ids.fPitch, sort: 'title', limit: 2 });
@@ -580,7 +580,7 @@ test('list: GET /items for a folder or the top of a space; sort; starred; total;
   }
   assert.deepEqual(said, [], 'nothing reached the error log');
   // a real time a marker may hold, with its fraction and offset, still pages
-  assert.equal((await call('GET', `/library/items${qs({ folder_id: ids.fPitch, sort: 'newest', cursor: forged(['newest', '2024-02-29 23:59:59.123456+05:30', NEVER]) })}`, { who: 'adder' })).status, 200);
+  assert.equal((await call('GET', `/library/items${qs({ folder_id: ids.fPitch, sort: 'newest', cursor: forged(['newest', 0, '2024-02-29 23:59:59.123456+05:30', NEVER]) })}`, { who: 'adder' })).status, 200);
   // the top of a space holds only what is not in a folder
   assert.deepEqual(titles((await list('adder', { space_id: ids.agree })).items), ['Sample shared price sheet']);
   assert.equal((await list('adder', { space_id: ids.res })).total, 0);
@@ -660,7 +660,7 @@ test('search: "latest investor deck", "mous" and "sample agro mou"; every word m
   assert.deepEqual((await search('adder', { q: 'mou', space_id: ids.agree, folder_id: ids.fMous })).items.length, 2);
   assert.deepEqual((await search('adder', { q: 'pitch', folder_id: ids.fCap })).items, []);
   assert.deepEqual((await search('adder', { q: 'deck', kind: 'PITCH_DECK' })).folders, [], 'document filters leave the folders out');
-  assert.deepEqual((await search('owner', { has_date_within: 120 })).items.map((r) => r.id), [ids.dOwned], 'the notice date is within 120 days');
+  assert.deepEqual((await search('owner', { has_date_within: 120 })).items.map((r) => r.id), [], '1b: a Report has no dates that matter for its kind (library1bItems.test.js checks the dates)');
   for (const params of [{ kind: 'nope' }, { type: 'NOPE' }, { status: 'ARCHIVED' }, { sharing: 'x' }, { sort: 'size' }, { owner_id: 'x' }]) {
     assert.equal((await call('GET', `/library/search${qs(params)}`, { who: 'adder' })).status, 400, JSON.stringify(params));
   }

@@ -7,6 +7,8 @@ import {
   writeClipboard,
 } from '../../lib/library.js';
 import { isLimitedSpace } from './spaceCache.js';
+import { offerRecord } from './sentOffer.js';
+import { variantCopied } from '../../lib/libraryDates.js';
 
 const shortDate = (value) => formatDate(value);
 
@@ -44,10 +46,10 @@ export function useItemActions() {
       link: (item) => linkOf(item?.version),
       /** After an Open link was followed. */
       opened: (item) => used(item, 'OPEN'),
-      /** After Gmail, Other email or mailto was opened. */
-      emailed: (item) => used(item, 'EMAIL'),
-      /** After WhatsApp or the share sheet. */
-      shared: (item) => used(item, 'SHARE'),
+      /** After Gmail, Other email or mailto was opened ("Did you send it? Record it" follows). */
+      emailed: (item) => { used(item, 'EMAIL'); offerRecord(item, 'EMAIL'); },
+      /** After WhatsApp was opened. */
+      shared: (item) => { used(item, 'SHARE'); offerRecord(item, 'WHATSAPP'); },
 
       /** Copy link: the clean address, as plain text only (as Drive and Canva do). */
       async copyLink(item) {
@@ -61,6 +63,25 @@ export function useItemActions() {
         }
         used(item, 'COPY');
         say(wordsFor(item).copied('Link copied'));
+        offerRecord(item, 'OTHER');
+        return true;
+      },
+
+      /**
+       * (1b) One of the Google variants from Copy link ▾ (a slideshow, Make a
+       * copy, PDF, preview or download link), worked out from the saved address.
+       */
+      async copyVariant(item, variant) {
+        if (!variant?.url) { noLink(); return false; }
+        try {
+          await writeClipboard({ plain: variant.url });
+        } catch (err) {
+          toast.error(err.message);
+          return false;
+        }
+        used(item, 'COPY');
+        toast.success(variantCopied(variant));
+        offerRecord(item, 'OTHER');
         return true;
       },
 
@@ -94,6 +115,7 @@ export function useItemActions() {
         if (list.length === 1) {
           const words = wordsFor(list[0]).copied('Copied for email');
           say({ ...words, text: `${words.text}${plain}` });
+          offerRecord(list[0], 'EMAIL');
         } else {
           const left = block.skipped ? ` · ${block.skipped} without a link left out` : '';
           toast.success(`Copied ${block.count} for email${left}${plain}`);
@@ -112,6 +134,7 @@ export function useItemActions() {
           try {
             await navigator.share(shareData({ title: item.title, link }));
             used(item, 'SHARE');
+            offerRecord(item, 'OTHER');
             return true;
           } catch (err) {
             if (err?.name === 'AbortError') return false; // the person closed the sheet
@@ -125,6 +148,7 @@ export function useItemActions() {
         }
         used(item, 'COPY');
         toast.info('This app has no share menu here, so the link was copied. Paste it where you want to send it.');
+        offerRecord(item, 'OTHER');
         return true;
       },
 
