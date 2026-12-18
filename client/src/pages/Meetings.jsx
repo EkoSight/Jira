@@ -9,6 +9,7 @@ import { api } from '../api/client.js';
 import { useAuth, useRefData, useToast } from '../state/AppState.jsx';
 import { Badge, Modal, Spinner } from '../components/ui.jsx';
 import RemindMe from '../components/workspace/RemindMe.jsx';
+import DocumentsCard from '../components/library/DocumentsCard.jsx';
 import { useWidgetData } from '../components/workspace/Widgets.jsx';
 import { whenWords } from '../lib/workspace.js';
 import RecordSteps from '../components/todos/RecordSteps.jsx';
@@ -116,6 +117,7 @@ function Act({ meeting, onClose, onDone }) {
         )}
         {mode === 'outcome' && <label className="field"><span className="field-label">Next action, as a task for you (optional)</span><input className="input" value={followUp} onChange={(e) => setFollowUp(e.target.value)} placeholder="Only what you write is recorded" /></label>}
         <RecordSteps type="MEETING" id={meeting.id} label={meeting.title} compact />
+        <DocumentsCard type="MEETING" id={meeting.id} compact />
       </div>
     </Modal>
   );

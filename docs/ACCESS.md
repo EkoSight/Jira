@@ -30,6 +30,7 @@ permission or changing the person's department:
 | Email marketing (marketing) | Contacts, audiences, campaigns, approvals, sending |
 | Goals | Objectives and key results |
 | Black marks and recognition | Black marks and their rules, kudos, performer of the month |
+| Company library | Using the company library and making its spaces |
 | Settings, reports and requests (admin) | System settings, board columns, dashboards, notes, feature requests |
 
 - Each area shows how many of its permissions are on, and has **All on** and
@@ -221,3 +222,196 @@ open on the Board, and every figure one they could already read elsewhere.
 | `task.create`, plus `task.assign` for someone else | Give a person a card |
 | `task.assign` | Hand a card over (unchanged server rules) |
 | Edit rights on the card (`can_edit`) | Move it to another status |
+
+## Company library
+
+Two permissions (`docs/LIBRARY_PLAN.md`), in the **Company library** area of
+the Team page:
+
+| Permission | Key | Comes with |
+|---|---|---|
+| Use the company library | `library.view` | Every role: super admin, admin, manager, member, viewer |
+| Make library spaces and look after the ones they manage | `library.manage` | Super admin and admin |
+
+No permission opens a limited space. Who sees what is set space by space:
+
+| Who | May |
+|---|---|
+| Anyone with `library.view`, while the Library is switched on | Use the Library; see every space open to everyone, viewers included; their own stars and Recent (nobody else sees a person's Recent) |
+| The people on a limited space's list, by name or through their department | See that space, its name, its count and what is in it. Nobody else learns that it exists, admins included |
+| Can add, or everyone in a space with "Everyone can add" on | Add documents and folders (folders go three levels deep at most) |
+| The space's managers (Manages) | Change its name and rules, its people, archive and restore it; move, archive and restore folders; its history and Needs a look. They see archived and more private folders in it |
+| The person who made a folder | Rename it |
+| `library.manage` | Make a space; they become its first manager. It never opens a space they are not on |
+| Super admins | See and manage every space; set up the starter spaces |
+| `settings.manage` | Switch the Library on and off (Settings → Workspace). The setting holds no space or document names |
+
+The rules every answer follows:
+
+- A space or folder the person cannot see answers exactly as one that never
+  existed: "Not found". No count, search result, history line or warning
+  gives it away. History names a place only when the reader can see it, and
+  otherwise says "a place you can't see".
+- A space that expects Restricted, and every more private folder, takes named
+  people only. The server refuses a department there.
+- A change that lets more people see something says how many and asks to
+  confirm before it saves.
+
+**The honest limits.** Admins see a limited space only when they are on its
+list, but this can be detected, not prevented:
+
+- An admin can reset the password of anyone below them, and a manager can do
+  so for members and viewers. When someone else resets the password or
+  changes the sign-in email of a person who can see a limited space, that
+  space's history records it and its managers and the super admins see it
+  under **Needs a look**.
+- Anyone with `user.edit` can move people between departments, their own
+  included, and `user.create` can add new people straight into one. When a
+  move or a new person changes who can see a limited space, the space records
+  who moved whom and from where, and a department grant shows it under
+  **Needs a look**.
+- Switching someone off ends every library grant they hold by name, recorded
+  with who did it. Switching them back on restores nothing: the space shows
+  that their access was ended, with **Add back**. A department grant keeps
+  working for the people still in that department.
+- Library access changes are not written to the HR audit (`attendance_audit`),
+  whose readers would otherwise see the names of spaces they are not in. The
+  Library keeps its own history, which cannot be changed or removed and never
+  stores a web address.
+
+### More private folders
+
+A space's managers (and super admins) can make a folder **more private**: it
+then has its own list of named people, picked from those who can see the
+space. Who sees it and what is in it:
+
+| Who | Sees a more private folder |
+|---|---|
+| People on its list who can see the space, and who are on the list of every more private folder above it | Yes |
+| The space's managers, super admins | Yes, always |
+| Anyone else in the space, Can add included | No: it is not in the space's folders, its counts, search, Starred, Recent or Needs a look, and its documents answer "Not found" |
+
+- Named people only, never a department, so no department move ever opens
+  one. Someone not in the space, switched off, or not on the list of a more
+  private folder above is refused with the reason.
+- Making a folder more private, or taking someone off its list, only narrows
+  and saves at once, saying who loses access. Turning it off or adding someone
+  shows who would gain and how many documents, and asks to confirm.
+- Its people page shows everyone who can see it by name ("Also visible to the
+  space's managers: …"); only the managers see and change its own list.
+- Taken off a list, or switched off, a person's row is ended, not deleted, and
+  the history keeps who did it (by id). Switched back on, or added to the
+  space again, they do not get the folder back until a manager adds them.
+
+### Who reads what someone recorded as sent
+
+"Sent (recorded)" is a person's own note that they sent a document (by email,
+WhatsApp, LinkedIn, in person, a call, another way). TaskFlow sends nothing.
+
+| Who | Reads |
+|---|---|
+| Anyone who can see the document | That it was sent, how, by whom, when and which version |
+| The person who recorded it, the document's owner, the space's managers and super admins | Also who it went to and the note |
+
+The Library's history keeps the way it was sent only, never who it went to or
+the note.
+
+### Reports and Needs a look
+
+Anyone who can see a document can **report a problem** ("Doesn't open", "Asks
+for access", "Out of date", "Wrong place", with a short note). Only the
+space's managers and super admins see reports, with who reported and the
+note, under **Needs a look**, with the reasons TaskFlow works out itself
+(sharing wider at Google than the space expects, past its end date, an owner
+switched off or no longer able to see it, an old draft, a switched-off
+department). Needs a look only ever names documents the reader can see.
+
+### Who hears "Ask for it"
+
+When a search finds nothing, **Ask for it** sends a plain notice in TaskFlow
+("Ana Example is looking for a document", with the words typed) to every
+active person who holds **Make library spaces** (`library.manage`) and can use
+the Library, and to the super admins. Nobody else hears it, and the asker
+never hears their own. It names no space and nothing about what the asker
+could not see. It stays in the app: it is never sent to Google Chat or by
+email. Five an hour per person.
+
+### The library where the work is (phase 3)
+
+No new permission. Everything here starts from who can see the document, and
+for records elsewhere in TaskFlow from that record's own rule. Nothing here
+lets anyone see anything they could not see before.
+
+| Who | May |
+|---|---|
+| Anyone who can see a document | See its key dates and their notes; follow its dates (for themselves only); set their own Remind me on it; see the records it is linked to that they can also see; link it to a record they can see; send it to a colleague who can see it |
+| The document's owner, the person who added it, the space's managers and super admins | Add, change, mark done and remove key dates (patents and trademarks); unlink any link on it |
+| The person who made a link | Unlink it |
+| The space's managers and super admins | Check-ups for the spaces they manage (nothing for other spaces) |
+| `settings.manage` | Switch the Library's date reminders Off, Test mode or Live (Settings → Workspace → Library reminders) |
+
+- **Dates view.** Only documents the reader can see, in places that are not
+  archived. A task or to-do made from a date in a limited place has a general
+  title ("Renewal due: see Library"), because everyone who can see a task
+  reads its title; it links to the document, which opens only for its own
+  people.
+- **Where it's used** shows a link only to people who can see both the
+  document and the record. A record or document they cannot see is left out,
+  never counted, and asking for it answers "Not found".
+- **Send to a colleague** lists, and accepts, only people who can see the
+  document now. The notice stays in the bell (never Chat, never email), and
+  the bell checks again when it is read: someone who lost access since reads
+  "This item is not available to you".
+- **Reminders for dates** go to the owner and followers only while they can
+  see the document, checked when planned and again just before each send
+  (`canSeeRecord(user, 'LIBRARY_ITEM', id)`). Following a document gives no
+  access. For a document in a limited place, Chat and email leave out its
+  title and any key date note; the bell, which checks access when read, shows
+  them. No bell notice about a library document is relayed to Chat by the
+  alert relay (`neverRelayed`), so the only Chat words are the ones without the
+  title. The reminders start in Test mode with nobody to receive them.
+- The Library's history keeps ids and codes for these (`KEY_DATE_*`,
+  `RECORD_LINKED`, `RECORD_UNLINKED`, `ITEM_SENT` with the people's ids), never
+  a note, an address or a place's name.
+
+### Collections and Also linked from (phase 4)
+
+No new permission. A collection belongs to one space for good, so the people
+who can see it are the space's people; inside it, each person sees only the
+documents they can see where those documents sit. Also linked from shows a
+record only to people who can see that record by its own module's rule.
+
+| Who | May |
+|---|---|
+| Anyone who can see the space | See its collections that are not archived; open one; Copy for email, Copy links and Share… the documents in it they can see |
+| Can add in the space (or everyone, with "Everyone can add" on) | Make a collection there. Its maker may rename it, change its description, add documents, take them out, reorder them and archive it while they can still add in the space |
+| The space's managers and super admins | All of that for every collection in the space; see archived collections and restore them |
+| Anyone who can see a document | See Also linked from on it: the records that hold the same file in a link column, each only if they can see that record |
+
+- **A document they cannot see is not there for them.** A document in a more
+  private folder, an archived one (counted in "archived documents not shown" only for
+  those who could otherwise see it) or one moved to another space since is
+  left out of the list, the count on the collection's card, search and the
+  limit of 100. Asking to take it out answers "Not found". Reordering lists
+  only what the caller sees; the documents they cannot see keep their places,
+  so a reorder never tells anyone they exist.
+- **Only documents of its own space.** A document is added only if the caller
+  can see it and it sits in the collection's space; any other answers "Not
+  found" (hidden) or "A collection holds documents from its own space only".
+  A collection never lets anyone see a document they could not see before.
+- **An archived collection** is seen only by the space's managers and super
+  admins. Its maker who is not a manager no longer sees it once archived.
+- **Copy for email, Copy links and Share…** copy or hand over only what is on
+  the reader's screen. TaskFlow sends nothing; the Share… choices open the
+  person's own mail or WhatsApp with the text filled in. When any of them sits
+  in a limited place, the Share… window says so above its choices.
+- **Also linked from** reads the link columns of tasks (attachments, outcome
+  evidence), accounts (their links, restricted ones only with
+  `crm.manage.any`), deals and applications (agreement, proposals, orders,
+  invoices, payments, requirement evidence, the opportunity page and the
+  submitted link) and meetings. Each record passes
+  `canSeeRecord(user, type, id)` before it is shown; the others are left out
+  and never counted. Free-text notes are not read. Nothing is stored.
+- The Library's history keeps ids only for these (`COLLECTION_*` with the
+  collection's id and, for a document added or taken out, the document's id),
+  never a name, a description, a place's name or an address.

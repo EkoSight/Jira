@@ -907,3 +907,21 @@ test('people: key-result chips carry their objective, so they can link to it', a
   assert.deepEqual(person(all.people, 'goal').goals,
     [{ id: ids.obj, title: 'Sample Better Onboarding', kind: 'objective', objective_id: ids.obj }]);
 });
+
+test('mine: each card says whether its owner may move it, so a viewer is not offered Done', async (t) => {
+  if (skip(t)) return;
+  const card = await addTask({ title: 'Sample viewer-owned card', assignee: 'viewer' });
+  const led = await addTask({ title: 'Sample lead-owned card', assignee: 'lead' });
+  try {
+    const viewers = await get('viewer', '/tasks/mine');
+    const row = viewers.tasks.find((x) => x.id === card.id);
+    assert.ok(row, 'the viewer sees the card they own');
+    assert.equal(row.can_edit, false, 'the viewer role cannot move cards');
+    // and the move it would offer is refused
+    assert.equal((await call('POST', `/tasks/${card.id}/move`, { token: tokens.viewer, body: { status_id: ids.st_in_progress } })).status, 403);
+    const leads = await get('lead', '/tasks/mine');
+    assert.equal(leads.tasks.find((x) => x.id === led.id).can_edit, true, 'a member may move their own card');
+  } finally {
+    await query('UPDATE tasks SET is_archived = TRUE WHERE id = ANY($1)', [[card.id, led.id]]);
+  }
+});

@@ -157,6 +157,9 @@ self.addEventListener('fetch', (event) => {
   if (/\/api\/[^/]+\/m\//.test(url.pathname)) return;
   // pay estimates are never kept on a device, and never shown from an old copy
   if (/\/api\/[^/]+\/payroll(\/|$)/.test(url.pathname)) return;
+  // the company library is never kept on a device either: who can see a space,
+  // a folder or a document changes, and an old copy must never show it again
+  if (/\/api\/[^/]+\/library(\/|$)/.test(url.pathname)) return;
   // profile photos (and the private originals) are never kept by the offline copy:
   // a deleted photo must not linger on a shared device
   if (/\/api\/[^/]+\/photos(\/|$)/.test(url.pathname)) return;

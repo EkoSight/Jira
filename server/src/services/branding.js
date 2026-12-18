@@ -284,6 +284,8 @@ export async function manifest(prefix) {
       { name: 'My tasks', short_name: 'My tasks', url: '/my-tasks' },
       { name: 'Board', short_name: 'Board', url: '/board' },
       { name: 'Dashboard', short_name: 'Dashboard', url: '/' },
+      // the company library (docs/LIBRARY_PLAN.md); the app sends people home while it is off
+      { name: 'Library', short_name: 'Library', url: '/library' },
     ],
   };
 }

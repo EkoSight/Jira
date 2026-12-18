@@ -114,6 +114,11 @@ export const PERMISSIONS = {
   'marketing.approve': 'Approve campaigns and automations before anything is sent',
   'marketing.settings': 'Set up sending: senders, domain, limits, festivals and compliance',
   'marketing.export': 'Export contacts and marketing reports',
+
+  // The company library (docs/LIBRARY_PLAN.md). No key opens a limited space:
+  // only the space's own list and the super admin role do.
+  'library.view': 'Use the company library: the spaces open to everyone, and any they are added to',
+  'library.manage': 'Make library spaces and look after the ones they manage. It never opens a space they are not on',
 };
 
 export const PERMISSION_KEYS = Object.keys(PERMISSIONS);
@@ -171,6 +176,11 @@ export const PERMISSION_GROUPS = [
     key: 'performance', label: 'Black marks and recognition',
     hint: 'Black marks and their rules, kudos and performer of the month',
     permissions: ['blackmark.view', 'blackmark.create', 'blackmark.waive', 'blackmark.rules', 'kudos.give', 'recognition.manage'],
+  },
+  {
+    key: 'library', label: 'Company library',
+    hint: 'Using the company library and making its spaces; a limited space opens only to the people on its list',
+    permissions: ['library.view', 'library.manage'],
   },
   {
     key: 'admin', label: 'Settings, reports and requests (admin)',
@@ -241,6 +251,7 @@ export const ROLE_PERMISSIONS = {
     'marketing.send',
     'marketing.approve',
     'marketing.export',
+    'library.view',
   ],
 
   member: [
@@ -261,6 +272,7 @@ export const ROLE_PERMISSIONS = {
     'crm.view',
     'crm.create',
     'crm.activity.log',
+    'library.view',
   ],
 
   viewer: [
@@ -271,6 +283,7 @@ export const ROLE_PERMISSIONS = {
     'feature.request',
     'okr.view',
     'crm.view',
+    'library.view',
   ],
 };
 

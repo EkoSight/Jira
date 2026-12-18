@@ -17,6 +17,7 @@ import { threadHeadline } from '../lib/threads.js';
 import { useIsNarrow } from '../lib/useMedia.js';
 import { formatDate, relativeTime } from '../lib/format.js';
 import RecordSteps from '../components/todos/RecordSteps.jsx';
+import DocumentsCard from '../components/library/DocumentsCard.jsx';
 
 function AddKeyResultDialog({ objective, onClose, onSaved }) {
   const toast = useToast();
@@ -972,6 +973,7 @@ export default function ObjectiveDetail() {
         {tab === 'activity' && (
           <section className="card card-pad"><RecordSteps type="OBJECTIVE" id={objective.id} label={objective.title} title="Steps done" /></section>
         )}
+        {tab === 'activity' && <DocumentsCard type="OBJECTIVE" id={objective.id} />}
         {tab === 'activity' && <ActivityFeed activity={activity} />}
 
         {canEdit && (
@@ -1030,6 +1032,7 @@ export default function ObjectiveDetail() {
             onChanged={load}
           />
           <section className="card card-pad"><RecordSteps type="OBJECTIVE" id={objective.id} label={objective.title} title="Steps done" /></section>
+          <DocumentsCard type="OBJECTIVE" id={objective.id} />
           <ActivityFeed activity={activity} />
         </div>
 

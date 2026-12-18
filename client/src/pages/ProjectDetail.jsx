@@ -11,6 +11,7 @@ import { Avatar, Badge, ConfirmButton, Modal, Spinner, Who } from '../components
 import TaskDialog from '../components/TaskDialog.jsx';
 import { HealthSignals, ProgressBar, ProjectForm, projectBody } from './Projects.jsx';
 import { ProjectLinksCard } from '../components/projects/ProjectLinks.jsx';
+import DocumentsCard from '../components/library/DocumentsCard.jsx';
 import { TakeOut } from '../components/projects/StartFromExisting.jsx';
 import RecordSteps, { StepsCount } from '../components/todos/RecordSteps.jsx';
 import {
@@ -77,6 +78,7 @@ function OverviewTab({ page, setPage }) {
         <div className="small muted">Counted from the tasks you can see. Cancelled tasks are not counted.</div>
       </section>
       <ProjectLinksCard page={page} setPage={setPage} />
+      <DocumentsCard type="PROJECT" id={p.id} />
     </div>
   );
 }

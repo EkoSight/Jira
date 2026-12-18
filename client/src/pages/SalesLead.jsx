@@ -1,5 +1,6 @@
 import RemindMe from '../components/workspace/RemindMe.jsx';
 import { OriginPanel } from '../components/workspace/OriginPanel.jsx';
+import DocumentsCard from '../components/library/DocumentsCard.jsx';
 import { useCallback, useEffect, useState } from 'react';
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
 import { api } from '../api/client.js';
@@ -350,6 +351,7 @@ export default function SalesLead() {
       </div>
 
       <OriginPanel kind="lead" id={lead.id} canEdit={data.can.edit} accountId={lead.account_id || null} />
+      <DocumentsCard type="LEAD" id={lead.id} />
 
       {canCall && (
         <section className="card" id="call-outcome" aria-labelledby="call-outcome-title">

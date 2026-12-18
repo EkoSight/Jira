@@ -35,3 +35,14 @@ test('a permission taken away stays taken away when the role changes', () => {
   assert.equal(effectivePermissions(promoted).includes('task.assign'), false);
   assert.equal(effectivePermissions({ ...promoted, revoked_permissions: [] }).includes('task.assign'), true, 'the role\'s defaults bring it back');
 });
+
+test('the company library adds two keys: library.view for every role, library.manage for super admins and admins', async () => {
+  const { PERMISSIONS, SUPER_ADMIN_ONLY } = await import('../src/lib/permissions.js');
+  assert.ok(PERMISSIONS['library.view'] && PERMISSIONS['library.manage']);
+  assert.equal(PERMISSIONS['library.share.outside'], undefined, 'outside links wait for phase 2');
+  assert.deepEqual(PERMISSION_GROUPS.find((g) => g.key === 'library').permissions, ['library.view', 'library.manage']);
+  for (const role of ['super_admin', 'admin', 'manager', 'member', 'viewer']) assert.ok(ROLE_PERMISSIONS[role].includes('library.view'), `${role} has library.view`);
+  assert.ok(ROLE_PERMISSIONS.super_admin.includes('library.manage') && ROLE_PERMISSIONS.admin.includes('library.manage'));
+  for (const role of ['manager', 'member', 'viewer']) assert.ok(!ROLE_PERMISSIONS[role].includes('library.manage'), `${role} lacks library.manage`);
+  assert.ok(!SUPER_ADMIN_ONLY.some((p) => p.startsWith('library.')));
+});

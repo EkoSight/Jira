@@ -12,6 +12,7 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import { DayDialog, LinkPicker } from './Pickers.jsx';
 import { announceTodosChanged, newClientKey, splitLines, todoApi } from '../../lib/todos.js';
+import { lostConnection } from '../../api/client.js';
 
 const REF_HINT = /\b[A-Z][A-Z0-9]{1,9}-\d{1,6}\b/;
 
@@ -50,7 +51,7 @@ export default function AddTodo({
     ...(ignoreRef ? { read_ref: false } : {}),
   });
 
-  const fail = (e) => setError(e.status === 0 ? 'Not saved: you’re offline. Your words are kept; press Enter to try again.' : e.message);
+  const fail = (e) => setError(lostConnection(e) ? 'Not saved: you’re offline. Your words are kept; press Enter to try again.' : e.message);
 
   const save = async () => {
     const words = text.trim();

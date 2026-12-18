@@ -1,4 +1,5 @@
 import { HandoverCheck } from './workspace/OriginPanel.jsx';
+import DocumentsCard from './library/DocumentsCard.jsx';
 import { useCallback, useEffect, useState } from 'react';
 import { api } from '../api/client.js';
 import DealSales from './sales/DealSales.jsx';
@@ -1488,6 +1489,7 @@ function DealBody({ summary, canEditList, onChanged, onMove }) {
       <PeoplePanel opportunity={opportunity} handovers={detail?.handovers} canEdit={canEdit} onChanged={changed} />
       <ProjectsForDeal opportunityId={opportunity.id} won={opportunity.status === 'WON'} />
       <RecordSteps type="DEAL" id={opportunity.id} label={opportunity.name} />
+      <DocumentsCard type="DEAL" id={opportunity.id} compact />
       <hr className="divider" />
       <ValuePanel opportunity={opportunity} ledger={detail?.commercial} canEdit={canEdit} onChanged={changed} />
       <hr className="divider" />

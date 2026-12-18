@@ -22,7 +22,7 @@ function Preview({ mode, palette, appName }) {
   const style = {
     ...status,
     '--surface': g.surface, '--plane': g.plane, '--surface-2': g.surface2, '--surface-3': g.surface3, '--ink': g.ink,
-    '--ink-muted': mode === 'dark' ? '#898781' : '#6c6b67', '--border': mode === 'dark' ? 'rgba(255,255,255,0.12)' : 'rgba(11,11,11,0.12)',
+    '--ink-muted': mode === 'dark' ? '#8e8c86' : '#6c6b67', '--border': mode === 'dark' ? 'rgba(255,255,255,0.12)' : 'rgba(11,11,11,0.12)',
     ...palette[mode], background: g.plane, color: g.ink,
   };
   return (

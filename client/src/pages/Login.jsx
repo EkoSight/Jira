@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { api, tokenStore } from '../api/client.js';
-import { useAuth, useBranding, useToast } from '../state/AppState.jsx';
+import { useAuth, useBranding, useOnlineStatus, useToast } from '../state/AppState.jsx';
 import { Field } from '../components/ui.jsx';
 import { BrandMark, Wordmark } from '../components/BrandMark.jsx';
 
@@ -22,6 +22,43 @@ function Shell({ children }) {
         </div>
       </div>
     </div>
+  );
+}
+
+/**
+ * Opening the app could not reach the server (no network, the server
+ * restarting). The sign-in is kept: "Try again" checks it once more, and the
+ * app also tries by itself when the network or the app comes back. Signing
+ * out stays possible, for a shared device.
+ */
+export function CannotReachServer() {
+  const { bootError, retrying, retrySignIn, signOut } = useAuth();
+  const online = useOnlineStatus();
+  // TaskFlow's own words only (a 500, too many tries): not a lost connection,
+  // a gateway's page or the offline copy's "You are offline", which the
+  // sentence above already says
+  const message = bootError?.message || '';
+  const detail = bootError?.status >= 400 && message !== 'You are offline' && !/^Request failed \(\d+\)$/.test(message) ? message : null;
+  return (
+    <Shell>
+      <div className="stack">
+        {/* only the words are announced: the button's "Trying…" would re-read the whole alert on every retry */}
+        <div className="stack" role="alert">
+          <h2 style={{ margin: 0 }}>Can't reach TaskFlow right now</h2>
+          <p className="muted" style={{ margin: 0 }}>
+            {online
+              ? 'The server is not answering. You are still signed in: TaskFlow keeps trying, or try again now.'
+              : 'This device is offline. You are still signed in: TaskFlow opens again when the connection is back.'}
+          </p>
+          {detail && <p className="small muted" style={{ margin: 0 }}>{detail}</p>}
+        </div>
+        {/* not disabled while trying, so the focus stays on it; a second press waits for the first */}
+        <button type="button" className="btn btn-primary" onClick={retrySignIn} aria-disabled={retrying} aria-busy={retrying} autoFocus>
+          {retrying ? 'Trying…' : 'Try again'}
+        </button>
+        <button type="button" className="btn btn-ghost" onClick={signOut}>Sign out</button>
+      </div>
+    </Shell>
   );
 }
 
