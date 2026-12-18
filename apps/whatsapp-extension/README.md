@@ -11,6 +11,52 @@ this on, is in [docs/WHATSAPP_CHAT_SYNC.md](../../docs/WHATSAPP_CHAT_SYNC.md).
 > chat, nothing about people who aren't leads leaves the browser). WhatsApp can
 > still restrict a number that uses it. Try it on one company number first.
 
+## Status: WhatsApp Web changed its page (December 2026)
+
+WhatsApp Web's message ids no longer contain the chat's number
+(`3EB0…` instead of `false_<number>@c.us_3EB0…`), and no WhatsApp id is left
+anywhere on the page. This version (1.0.1) therefore still copies nothing: every
+chat shows "cannot tell which chat this is". It adds **diagnose mode** to check,
+on the real page, whether a chat can be told apart from what the page *shows*:
+
+- the number in the chat header (a contact not saved on the phone), or
+- the number in the contact info panel, which the person opens by clicking the
+  name at the top (the extension never clicks);
+- and whether each message reads as received or sent (WhatsApp Web's
+  `message-in` / `message-out` bubbles, or the ticks only sent messages carry).
+
+Syncing from the shown number is built only after this check passes with two
+company phones (below). Then come remembered identities (only if they can be
+kept unambiguous), regular rescans of the open chat, and a health page.
+
+### Diagnose mode
+
+On the extension's page (its icon in Chrome's toolbar), tick **Diagnose mode**.
+On WhatsApp Web the badge turns blue and a panel shows what it can read about
+the open chat. While it is on, **nothing is sent to TaskFlow** (not even the
+"is this a lead?" question), and it works without pairing. The report has no
+message text, no names and no message ids; numbers show as their last four
+digits. **Copy report** copies it.
+
+### The check, with two company phones (A on WhatsApp Web, B and C)
+
+Use company phones only, never a real lead.
+
+1. Save B in A's phone contacts by name. Leave C unsaved.
+2. Open the chat with **B**: copy the report. Click B's name at the top so the
+   contact info opens; copy the report again.
+3. Open the chat with **C** (unsaved): copy the report.
+4. Send and receive a message in each chat; check each one shows the right
+   side (received / sent) in "recent".
+5. Save **B and C under the same name** (for example "Test"); open each chat
+   with its contact info open; copy both reports.
+6. Switch quickly between the chats a few times; check the report follows.
+7. Send the copied reports to whoever looks after TaskFlow.
+
+It passes when, for every chat, the number read is the right one (last four
+digits), it is never read from another chat, every message's side is right,
+and when it cannot tell it says so instead of guessing.
+
 ## What it does and does not do
 
 - **It reads.** It reads only the messages already rendered in the chat the
@@ -47,10 +93,11 @@ this on, is in [docs/WHATSAPP_CHAT_SYNC.md](../../docs/WHATSAPP_CHAT_SYNC.md).
 | `rows.js` | Reads one message row strictly; identifies the open chat. No DOM. |
 | `sync.js` | The sync engine: generations, grants, queue, retries. No DOM or Chrome APIs. |
 | `cache.js` | The ids the server confirmed, per chat. |
-| `selectors.js` | Every place the extension touches WhatsApp Web's page. |
+| `selectors.js` | Every place the extension touches WhatsApp Web's page, with a version number. Also reads the number the page shows (header or contact info) and each message's side. |
+| `diagnose.js` | The diagnose report: what can be told about the open chat, with no text, names or whole numbers. |
 | `content.js` | Watches the page, shows the badge (with Pause). |
 | `background.js` | The only part that talks to TaskFlow; cancels a left chat's requests. |
-| `options.html`, `options.js` | Pairing with a one-time code; sign out; pause. |
+| `options.html`, `options.js` | Pairing with a one-time code; sign out; pause; diagnose mode. |
 | `defaults.js` | TaskFlow's address, filled in when TaskFlow builds the zip. |
 
 ## Installing
@@ -69,10 +116,16 @@ reload icon on `chrome://extensions`. The server can refuse old versions with
 
 ## Tests
 
-- `npm test`: the row reader, the cache and the sync engine, in Node.
+- `npm test`: the row reader, the cache, the sync engine, phone numbers as
+  text, id shapes and the diagnose report, in Node.
+- `npm run test:page` (`tests/page.e2e.mjs`): the page-reading code in
+  Chromium on the stand-in page in WhatsApp Web's late-2026 shapes (header and
+  contact info numbers, another name's panel, two numbers, numbers in the chat
+  list or in messages, bubble classes and ticks), then the real extension in
+  diagnose mode, which must make no request. No TaskFlow server needed.
 - `tests/e2e.mjs`: the real extension in Chromium, on a stand-in for WhatsApp
   Web, against a local TaskFlow. It needs PostgreSQL. See the header of the
   file for how to run it.
 
-Neither touches the real WhatsApp Web. Before rollout, run the real-phone
+None of them touches the real WhatsApp Web. Before rollout, run the real-phone
 checklist in docs/WHATSAPP_CHAT_SYNC.md with two company test phones.

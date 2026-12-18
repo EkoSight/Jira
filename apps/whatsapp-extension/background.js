@@ -75,7 +75,7 @@ async function forChat(tabId, gen, path, body) {
 
 const BADGE = {
   SYNCED: ['✓', '#3ebd93'], SYNCING: ['…', '#3ebd93'], PAUSED: ['II', '#f0b429'], RETRYING: ['!', '#f0b429'],
-  NEEDS_UPDATE: ['!', '#ef4e4e'], NOT_IDENTIFIED: ['?', '#ef4e4e'], SIGNED_OUT: ['off', '#9aa5b1'], ERROR: ['!', '#ef4e4e'], SWITCHED_OFF: ['off', '#9aa5b1'],
+  NEEDS_UPDATE: ['!', '#ef4e4e'], NOT_IDENTIFIED: ['?', '#ef4e4e'], SIGNED_OUT: ['off', '#9aa5b1'], DIAGNOSE: ['D', '#2a78d6'], ERROR: ['!', '#ef4e4e'], SWITCHED_OFF: ['off', '#9aa5b1'],
 };
 
 function setBadge(tabId, state) {

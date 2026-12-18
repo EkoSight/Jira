@@ -24,7 +24,11 @@
       const copy = r.time
         ? `<div class="copyable-text" data-pre-plain-text="[${r.time}] ${r.out ? 'Me' : 'Them'}: "><span class="selectable-text">${r.text || ''}</span></div>`
         : '';
-      return `<div role="row"><div data-id="${r.id}"><div class="msg">${media}${copy}<span class="time">${r.time ? r.time.split(',')[0] : ''}</span></div></div></div>`;
+      // r.side: 'class' (default: WhatsApp Web's message-in / message-out bubble), 'ticks' (only a sent tick), 'none'
+      const side = r.side || 'class';
+      const bubble = side === 'class' ? ` message-${r.out ? 'out' : 'in'}` : '';
+      const ticks = side === 'ticks' && r.out ? '<span data-icon="msg-dblcheck"></span>' : '';
+      return `<div role="row"><div data-id="${r.id}"><div class="msg${bubble}">${media}${copy}<span class="time">${r.time ? r.time.split(',')[0] : ''}</span>${ticks}</div></div></div>`;
     };
     window.openChat = (key) => {
       const c = CHATS[key];
@@ -40,6 +44,15 @@
       const list = document.querySelector('#main [role="application"]');
       if (list) list.insertAdjacentHTML('beforeend', rowHtml(r));
     };
+    // the contact info panel, beside the open chat (outside #main), as the person opens it
+    window.openInfo = (name, numbers) => {
+      window.closeInfo();
+      const d = document.createElement('div');
+      d.id = 'info-drawer';
+      d.innerHTML = `<section><div><span dir="auto">${name}</span></div>${[].concat(numbers).map((n) => `<div><span>${n}</span></div>`).join('')}<div><span>About: Hey there</span></div></section>`;
+      document.getElementById('app').appendChild(d);
+    };
+    window.closeInfo = () => { document.getElementById('info-drawer')?.remove(); };
     window.breakPage = () => { const h = document.querySelector('#main header'); if (h) h.remove(); };
   </script>
 </body>
