@@ -2,10 +2,11 @@
  * TaskFlow for WhatsApp Web: reading one message row, with no DOM.
  *
  * selectors.js turns each rendered message into a plain descriptor
- *   { dataId, prePlainText, text, media: { kind, fileName } | null, deleted, edited }
+ *   { dataId, direction, prePlainText, text, media: { kind, fileName } | null, deleted, edited }
  * and this file decides, strictly, what it is. Anything it cannot read for
  * sure is skipped, never guessed: an id in any other shape (@lid, groups,
- * broadcasts, channels, a new format), or a time it cannot read.
+ * broadcasts, channels, albums, a new format), a time it cannot read, or a
+ * bare id (WhatsApp Web since December 2026) without a known chat or side.
  *
  * A plain script (content scripts cannot be modules); it puts its functions
  * on globalThis.TFWA so the other scripts, and the tests, can use them.
@@ -17,7 +18,7 @@
   const DATA_ID = /^(true|false)_(\d{8,15})@c\.us_([A-Za-z0-9]{8,64})$/;
   // ids that show the open chat is not one-to-one with a phone number
   const NOT_ONE_TO_ONE = /@(g\.us|broadcast|newsletter|lid)(?![a-z.])/;
-  // what WhatsApp Web shows since late 2026: the message's own id only, no number (Phase 1: read, not yet synced)
+  // what WhatsApp Web shows since late 2026: the message's own id only, no number (sent as web:<chat>:<id>)
   const BARE_ID = /^[A-Za-z0-9]{8,64}$/;
 
   /**
@@ -105,9 +106,18 @@
    * the open chat was identified as; a row from any other number is refused.
    */
   function readRow(desc, { chat = null, order = null, now = new Date(), live = false } = {}) {
-    const id = parseDataId(desc?.dataId);
-    if (!id) return { skip: NOT_ONE_TO_ONE.test(String(desc?.dataId || '')) ? 'NOT_ONE_TO_ONE' : 'UNKNOWN_ID' };
-    if (chat && id.number !== chat) return { skip: 'OTHER_CHAT', number: id.number };
+    const raw = String(desc?.dataId || '');
+    let id = parseDataId(raw);
+    if (id) {
+      if (chat && id.number !== chat) return { skip: 'OTHER_CHAT', number: id.number };
+    } else if (NOT_ONE_TO_ONE.test(raw)) return { skip: 'NOT_ONE_TO_ONE' };
+    else if (BARE_ID.test(raw)) {
+      // WhatsApp Web since December 2026: the id holds no number, so the chat is
+      // the one read off the page, and the side the one read off the bubble
+      if (!chat) return { skip: 'NO_CHAT' };
+      if (desc.direction !== 'INBOUND' && desc.direction !== 'OUTBOUND') return { skip: 'NO_DIRECTION' };
+      id = { direction: desc.direction, number: chat, id: raw, raw: `web:${chat}:${raw}` };
+    } else return { skip: 'UNKNOWN_ID' };
     const when = parsePrePlainText(desc.prePlainText, { order, now });
     if (!when) return { skip: 'NO_TIME' };
     const text = typeof desc.text === 'string' ? desc.text.trim() : '';

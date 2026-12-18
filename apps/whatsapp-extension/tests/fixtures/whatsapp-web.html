@@ -46,6 +46,18 @@
           <div role="application">${c.rows.map(rowHtml).join('')}</div>
         </div>`;
     };
+    // another chat in the same pane element (as WhatsApp Web may do): only the header and the rows change
+    window.swapChat = (key) => {
+      const c = CHATS[key];
+      const main = document.getElementById('main');
+      main.querySelector('header span[title]').setAttribute('title', c.title);
+      main.querySelector('header span[title]').textContent = c.title;
+      main.querySelector('[role="application"]').innerHTML = c.rows.map(rowHtml).join('');
+    };
+    // the chat list: one row per name, as shown
+    window.setChatList = (names) => {
+      document.getElementById('pane-side').innerHTML = names.map((n) => `<div role="listitem"><span dir="auto" title="${n}">${n}</span><span>last message</span></div>`).join('');
+    };
     window.closeChat = () => { document.getElementById('main-slot').innerHTML = ''; };
     window.addRow = (key, r) => {
       CHATS[key].rows.push(r);

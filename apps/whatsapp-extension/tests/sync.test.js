@@ -8,6 +8,8 @@ import assert from 'node:assert/strict';
 import '../rows.js';
 import '../cache.js';
 import '../sync.js';
+import '../names.js';
+import '../health.js';
 
 const T = globalThis.TFWA;
 const A = '919800000001';
@@ -125,17 +127,18 @@ function fakeTransport() {
 const tick = () => new Promise((r) => setImmediate(r));
 async function settle() { for (let i = 0; i < 10; i += 1) await tick(); }
 
-function engine() {
+function engine({ random = () => 0.5, store = memoryStore() } = {}) {
   const transport = fakeTransport();
-  const cache = new T.SyncedCache(memoryStore());
+  const cache = new T.SyncedCache(store);
   const timers = [];
   const states = [];
+  const skips = [];
   const sync = new T.ChatSync({
-    transport, cache, onState: (s) => states.push(s), now: () => now, order: 'dmy',
+    transport, cache, onState: (s) => states.push(s), onSkip: (r) => skips.push(r), now: () => now, order: 'dmy', random,
     setTimer: (fn, ms) => { const h = { fn, ms }; timers.push(h); return h; }, clearTimer: (h) => { const i = timers.indexOf(h); if (i >= 0) timers.splice(i, 1); },
   });
   const runTimers = async () => { while (timers.length) { const h = timers.shift(); h.fn(); await settle(); } };
-  return { sync, transport, cache, timers, states, runTimers };
+  return { sync, transport, cache, timers, states, skips, runTimers };
 }
 
 test('engine: nothing is sent before the server allows the chat; then it is sent and confirmed', async () => {
@@ -310,4 +313,200 @@ test('engine: pause stops everything until resumed', async () => {
   sync.resume([row(A, 1)]);
   await settle();
   assert.equal(transport.next('check').payload.number, A);
+});
+
+// ---------------------------------------------------------------- 1.1.0: WhatsApp Web without numbers in its ids
+
+const bare = (i, { out = false, direction = out ? 'OUTBOUND' : 'INBOUND', time = '10:32 am, 17/12/2026', text = `web ${i}` } = {}) => ({
+  dataId: `A1B2C3D4${String(i).padStart(8, '0')}`, direction, prePlainText: `[${time}] Someone: `, text, media: null, deleted: false, edited: false,
+});
+
+test('readRow: a bare id is sent as web:<chat>:<id>, only with a known chat and side', () => {
+  const ok = T.readRow(bare(1, { out: true }), { chat: A, now });
+  assert.equal(ok.item.providerId, `web:${A}:A1B2C3D400000001`);
+  assert.equal(ok.item.chatNumber, A);
+  assert.equal(ok.item.direction, 'OUTBOUND');
+  assert.equal(T.readRow(bare(1), { chat: null, now }).skip, 'NO_CHAT');
+  assert.equal(T.readRow(bare(1, { direction: null }), { chat: A, now }).skip, 'NO_DIRECTION');
+  assert.equal(T.readRow({ ...bare(1), dataId: 'album-A1B2C3D4E5F6-ABC-9' }, { chat: A, now }).skip, 'UNKNOWN_ID');
+  assert.equal(T.readRow({ ...bare(1), prePlainText: null }, { chat: A, now }).skip, 'NO_TIME');
+  // an old id still decides its own side and chat, whatever the bubble said
+  const old = T.readRow({ ...row(A, 9), direction: 'OUTBOUND' }, { chat: A, now });
+  assert.equal(old.item.direction, 'INBOUND');
+  assert.equal(T.readRow(row(B, 9), { chat: A, now }).skip, 'OTHER_CHAT');
+});
+
+test('names: learned from the contact info, ambiguous for good, kept per paired number', async () => {
+  const store = memoryStore();
+  const book = new T.NameBook(store);
+  assert.equal(book.learn('Asha', A), 'IGNORED', 'nothing before a paired number is known');
+  await book.use(7);
+  assert.equal(book.lookup('Asha'), null);
+  assert.equal(book.learn('Asha', A), 'LEARNED');
+  assert.equal(book.learn('Asha', A), 'SAME');
+  assert.deepEqual(book.lookup('Asha'), { number: A });
+  assert.equal(book.learn('Asha', B), 'AMBIGUOUS', 'another number for the same name');
+  assert.deepEqual(book.lookup('Asha'), { ambiguous: true });
+  assert.equal(book.learn('Asha', A), 'AMBIGUOUS', 'and it stays so');
+  book.learn('Bina', B);
+  await tick();
+
+  const again = new T.NameBook(store);
+  await again.use(7);
+  assert.deepEqual(again.lookup('Asha'), { ambiguous: true }, 'kept across reloads');
+  assert.deepEqual(again.lookup('Bina'), { number: B });
+  await again.use(8);
+  assert.equal(again.lookup('Bina'), null, 'another paired number has its own names');
+  await again.use(null);
+  assert.equal(again.lookup('Bina'), null);
+  assert.equal(JSON.stringify([...store.m.keys()]), JSON.stringify(['names:7']));
+});
+
+test('chat identity: ids, header, contact info, remembered name; never a guess', async () => {
+  const book = new T.NameBook(memoryStore());
+  await book.use(1);
+  const vis = (over = {}) => ({ number: null, source: null, reason: 'NO_NUMBER_SHOWN', panel: { all: 0, numbers: [] }, headerIsNumber: false, headerNumber: null, ...over });
+  const id = (args) => T.chatIdentity({ book, sameNameInList: 1, ...args });
+
+  assert.deepEqual(id({ descs: [row(A, 1)], visible: vis(), name: 'Asha' }), { number: A, source: 'IDS', reason: null });
+  assert.equal(id({ descs: [row(A, 1)], visible: vis({ number: B, source: 'HEADER', reason: null }), name: 'x' }).reason, 'MIXED_NUMBERS');
+  assert.equal(id({ descs: [row(A, 1), row(B, 2)], visible: vis(), name: 'x' }).reason, 'MIXED_NUMBERS');
+
+  // an unsaved number in the header: used, never remembered
+  const header = id({ descs: [bare(1)], visible: vis({ number: B, source: 'HEADER', reason: null, headerIsNumber: true, headerNumber: B }), name: '+91 98000 00002' });
+  assert.deepEqual(header, { number: B, source: 'HEADER', reason: null });
+  assert.equal(book.lookup('+91 98000 00002'), null);
+
+  // a saved name: not known until its contact info is opened, then remembered
+  assert.equal(id({ descs: [bare(1)], visible: vis(), name: 'Asha' }).reason, 'NO_NUMBER_SHOWN');
+  assert.equal(id({ descs: [bare(1)], visible: vis({ number: A, source: 'INFO_PANEL', reason: null }), name: 'Asha' }).source, 'INFO_PANEL');
+  assert.deepEqual(id({ descs: [bare(1)], visible: vis(), name: 'Asha' }), { number: A, source: 'REMEMBERED', reason: null });
+
+  // the contact info shows another number for a remembered name: that number, and the name is never trusted again
+  assert.equal(id({ descs: [bare(1)], visible: vis({ number: B, source: 'INFO_PANEL', reason: null }), name: 'Asha' }).number, B);
+  assert.equal(id({ descs: [bare(1)], visible: vis(), name: 'Asha' }).reason, 'AMBIGUOUS_NAME');
+
+  // two chats under one name in the chat list: never remembered, even after the contact info showed one
+  id({ descs: [bare(1)], visible: vis({ number: B, source: 'INFO_PANEL', reason: null }), name: 'Test', sameNameInList: 2 });
+  assert.equal(id({ descs: [bare(1)], visible: vis(), name: 'Test' }).reason, 'AMBIGUOUS_NAME');
+  book.learn('Solo', A);
+  assert.equal(id({ descs: [bare(1)], visible: vis(), name: 'Solo', sameNameInList: 2 }).reason, 'AMBIGUOUS_NAME', 'a remembered name seen twice later');
+
+  // what the page cannot settle
+  for (const reason of ['PANEL_SEVERAL', 'HEADER_PANEL_DIFFER', 'NO_HEADER']) {
+    assert.equal(id({ descs: [bare(1)], visible: vis({ reason }), name: 'Bina' }).reason, reason);
+  }
+});
+
+test('engine (1.1.0): a chat known from the page is checked with its number and sent as web: ids', async () => {
+  const { sync, transport, runTimers, skips } = engine();
+  sync.openChat([bare(1), bare(2, { out: true }), bare(3, { direction: null }), bare(1)], { number: A, source: 'HEADER', reason: null });
+  await settle();
+  const check = transport.next('check');
+  assert.equal(check.payload.number, A);
+  check.resolve({ ok: true, status: 200, body: { store: true, grant: 'G-A' } });
+  await settle();
+  await runTimers();
+  const send = transport.next('send');
+  assert.deepEqual(send.payload.items.map((i) => [i.providerId, i.direction]), [[`web:${A}:A1B2C3D400000001`, 'INBOUND'], [`web:${A}:A1B2C3D400000002`, 'OUTBOUND']], 'the repeated row once, the one without a side not at all');
+  assert.deepEqual(skips, ['NO_DIRECTION']);
+  send.resolve({ ok: true, status: 200, body: { settled: send.payload.items.map((i) => i.providerId) } });
+  await settle();
+  assert.equal(sync.state.name, 'SYNCED');
+  assert.ok(sync.lastSyncAt);
+  // offered again (the 12-second rescan): nothing is sent
+  await sync.addRows([bare(1), bare(2, { out: true })], { live: false });
+  await runTimers();
+  assert.equal(transport.waiting.filter((w) => w.kind === 'send').length, 0);
+});
+
+test('engine (1.1.0): an unknown chat is never checked', async () => {
+  const { sync, transport } = engine();
+  await sync.openChat([bare(1)], { number: null, reason: 'NO_NUMBER_SHOWN' });
+  assert.equal(sync.state.name, 'NOT_IDENTIFIED');
+  assert.equal(sync.state.reason, 'NO_NUMBER_SHOWN');
+  assert.equal(transport.calls.length, 0);
+});
+
+test('engine: retries wait 0.8 to 1.2 times the backoff; back online tries at once', async () => {
+  for (const [r, ms] of [[0, 1600], [1, 2400]]) {
+    const { sync, transport, timers, runTimers } = engine({ random: () => r });
+    sync.openChat([row(A, 1)]);
+    await settle();
+    transport.next('check').resolve({ ok: true, status: 200, body: { store: true, grant: 'G-A' } });
+    await settle();
+    await runTimers();
+    transport.next('send').resolve({ ok: false, status: 0, body: {} });
+    await settle();
+    assert.equal(timers[0].ms, ms);
+    assert.equal(sync.state.tries, 1);
+    assert.equal(sync.retries, 1);
+    sync.retryNow();
+    assert.equal(timers.at(-1).ms, 0, 'online: the retry goes now');
+  }
+});
+
+test('engine: a lost acknowledgement is sent again later, and confirmed then', async () => {
+  const { sync, transport, timers, runTimers, cache } = engine();
+  sync.openChat([row(A, 1)]);
+  await settle();
+  transport.next('check').resolve({ ok: true, status: 200, body: { store: true, grant: 'G-A' } });
+  await settle();
+  await runTimers();
+  // the server stored it, but the answer settled nothing (or never came)
+  transport.next('send').resolve({ ok: true, status: 200, body: { counts: {} } });
+  await settle();
+  assert.equal(sync.state.name, 'RETRYING');
+  assert.equal(timers[0].ms, 2000, 'not at once');
+  assert.equal(sync.queue.size, 1);
+  await runTimers();
+  const again = transport.next('send');
+  again.resolve({ ok: true, status: 200, body: { counts: { already: 1 }, settled: [again.payload.items[0].providerId] } });
+  await settle();
+  assert.equal(sync.state.name, 'SYNCED');
+  assert.equal(await cache.has(A, again.payload.items[0].providerId), true);
+});
+
+test('engine: after a reload only what the server did not confirm is sent', async () => {
+  const store = memoryStore();
+  const first = engine({ store });
+  first.sync.openChat([bare(1), bare(2)], { number: A, source: 'HEADER', reason: null });
+  await settle();
+  first.transport.next('check').resolve({ ok: true, status: 200, body: { store: true, grant: 'G-A' } });
+  await settle();
+  await first.runTimers();
+  const s = first.transport.next('send');
+  s.resolve({ ok: true, status: 200, body: { settled: [s.payload.items[0].providerId] } });
+  await settle();
+
+  const second = engine({ store }); // the page was reloaded
+  second.sync.openChat([bare(1), bare(2), bare(3)], { number: A, source: 'REMEMBERED', reason: null });
+  await settle();
+  second.transport.next('check').resolve({ ok: true, status: 200, body: { store: true, grant: 'G-A2' } });
+  await settle();
+  await second.runTimers();
+  const s2 = second.transport.next('send');
+  assert.deepEqual(s2.payload.items.map((i) => i.providerId), [`web:${A}:A1B2C3D400000002`, `web:${A}:A1B2C3D400000003`]);
+  assert.ok(s2.payload.items.every((i) => i.live === false), 'rows read at opening move no clocks');
+});
+
+test('health: counts and times only', () => {
+  const writes = [];
+  const h = new T.Health({ set: (k, v) => { writes.push([k, v]); } }, { version: '1.1.0', now: () => now, setTimer: (fn) => { fn(); return 1; } });
+  h.onState({ name: 'NOT_IDENTIFIED', reason: 'NO_NUMBER_SHOWN' });
+  h.onState({ name: 'NOT_IDENTIFIED', reason: 'NO_NUMBER_SHOWN' });
+  h.onState({ name: 'NEEDS_UPDATE', reason: 'SELECTORS' });
+  h.onSkip('NO_TIME');
+  h.onSkip('NO_TIME');
+  h.onSkip('Asha 98000 00001');
+  h.onState({ name: 'RETRYING', in_ms: 2000 }, { queue: new Map([[1, 1]]), retries: 3, lastSyncAt: now.toISOString() });
+  const d = h.snapshot();
+  assert.deepEqual(d.not_identified, { NO_NUMBER_SHOWN: 1 }, 'counted when it starts, not on every look');
+  assert.equal(d.selector_failures, 1);
+  assert.equal(d.skipped.NO_TIME, 2);
+  assert.equal(d.pending, 1);
+  assert.equal(d.retries, 3);
+  assert.equal(d.retrying_in_ms, 2000);
+  assert.equal(writes.at(-1)[0], 'health');
+  assert.ok(!/Asha|\d{5,}(?![^"]*Z")/.test(JSON.stringify({ ...d, started_at: 0, updated_at: 0, last_sync_at: 0 })), JSON.stringify(d));
 });

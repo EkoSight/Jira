@@ -2,9 +2,13 @@
  * TaskFlow for WhatsApp Web: the part that runs on web.whatsapp.com.
  *
  * It watches the page (a MutationObserver; it never clicks, types or
- * scrolls), works out which chat is open, and hands that chat's rows to the
- * sync engine. It shows a small badge with what it is doing and a Pause
- * button. All requests to TaskFlow go through the background worker.
+ * scrolls), works out which chat is open from what the page shows (names.js),
+ * and hands that chat's rows to the sync engine. Every 12 seconds, and when
+ * the tab comes back into view, it offers the open chat's rows again, so a
+ * row that was missed or not confirmed is sent (the engine skips what the
+ * server already confirmed). It shows a small badge with what it is doing and
+ * a Pause button, and keeps a health report (health.js) for the extension's
+ * page. All requests to TaskFlow go through the background worker.
  */
 (function main() {
   const T = globalThis.TFWA;
@@ -27,7 +31,17 @@
     ERROR: 'stopped (see the extension)',
     DIAGNOSE: 'diagnose mode: reading only, nothing is sent',
   };
-  const REASONS = { DO_NOT_SYNC: 'on a do-not-sync list: not copied', OWN_NUMBER: 'your own number: not copied' };
+  const REASONS = {
+    DO_NOT_SYNC: 'on a do-not-sync list: not copied',
+    OWN_NUMBER: 'your own number: not copied',
+    NO_NUMBER_SHOWN: 'open the contact info once (click the name at the top)',
+    AMBIGUOUS_NAME: 'two contacts share this name: open the contact info',
+    PANEL_SEVERAL: 'the contact info shows more than one number: not copied',
+    HEADER_PANEL_DIFFER: 'the contact info shows another number: not copied',
+    MIXED_NUMBERS: 'cannot tell which chat this is: not copied',
+    NOT_ONE_TO_ONE: 'groups and channels are not copied',
+  };
+  const RECONCILE_MS = 12000;
 
   // ---------------------------------------------------------------- the badge (in a shadow root, so neither page styles the other)
 
@@ -91,18 +105,41 @@
   let lastReport = '';
   let signedIn = false;
   let broken = false;
-  const sync = new T.ChatSync({ transport, cache: new T.SyncedCache(store), onState: show, order: T.dateOrder(navigator.language) });
+  const health = new T.Health(store, { version: chrome.runtime.getManifest?.().version || null });
+  const book = new T.NameBook(store);
+  let sync = null;
+  sync = new T.ChatSync({
+    transport,
+    cache: new T.SyncedCache(store),
+    onState: (state) => { show(state); health.onState(state, sync); },
+    onSkip: (reason) => health.onSkip(reason),
+    order: T.dateOrder(navigator.language),
+  });
 
   // ---------------------------------------------------------------- watching the page
 
   let pane = null; // the chat pane element of the chat being synced
   let headerKey = null;
-  let seen = new Set(); // ids already handed to the engine for this chat
+  let shownIds = new Set(); // the ids rendered at the last look, to notice a switch between two chats with the same name
+  let seen = new Set(); // ids already handed to the engine for this chat (only to tell live rows from the rest)
 
-  function startChat(descs) {
-    seen = new Set(descs.map((d) => d.dataId).filter(Boolean));
-    sync.openChat(descs).catch((err) => console.warn('TaskFlow for WhatsApp Web:', err));
+  const idsOf = (descs) => descs.map((d) => d.dataId).filter(Boolean);
+
+  function forget() { pane = null; headerKey = null; shownIds = new Set(); }
+
+  function startChat(descs, ident) {
+    seen = new Set(idsOf(descs));
+    sync.openChat(descs, ident).catch((err) => console.warn('TaskFlow for WhatsApp Web:', err));
   }
+
+  function identify(descs, key) {
+    return T.chatIdentity({
+      descs, visible: T.visibleChatNumber(document), name: key, sameNameInList: T.chatListNameCount(document, key), book,
+    });
+  }
+
+  // reasons that mean the page now positively contradicts the chat being synced
+  const CONTRADICTION = ['NOT_ONE_TO_ONE', 'MIXED_NUMBERS', 'PANEL_SEVERAL', 'HEADER_PANEL_DIFFER'];
 
   // diagnose mode: read and describe the open chat, send nothing (no /check, no /messages)
   function showDiagnose() {
@@ -116,8 +153,7 @@
 
   function look() {
     if (diagnosing) {
-      pane = null;
-      headerKey = null;
+      forget();
       if (sync.state.name !== 'DIAGNOSE') sync.stop('DIAGNOSE');
       showDiagnose();
       return;
@@ -127,14 +163,13 @@
     const check = T.selfCheck(document);
     if (check.state === 'BROKEN') {
       broken = true;
-      pane = null;
+      forget();
       if (sync.state.name !== 'NEEDS_UPDATE') sync.closeChat('NEEDS_UPDATE', { reason: 'SELECTORS' });
       return;
     }
     broken = false;
     if (!check.ok) {
-      pane = null;
-      headerKey = null;
+      forget();
       if (!['IDLE', 'LOADING'].includes(sync.state.name)) sync.closeChat(check.state === 'LOADING' ? 'LOADING' : 'IDLE');
       else if (sync.state.name !== (check.state === 'LOADING' ? 'LOADING' : 'IDLE')) show({ name: check.state === 'LOADING' ? 'LOADING' : 'IDLE' });
       return;
@@ -142,24 +177,42 @@
     const nowPane = document.querySelector(T.SEL.pane);
     const key = T.headerKey(document);
     const descs = T.readMessages(document);
-    const ident = T.identifyChat(descs);
-    // another chat: a new pane, a new header, or rows naming another number
-    const switched = nowPane !== pane || key !== headerKey || (sync.chat && ident.number && ident.number !== sync.chat);
+    const ids = idsOf(descs);
+    const ident = identify(descs, key);
+    // another chat: a new pane, a new header, none of the rows seen at the last look
+    // (two chats under one name have the same header), or the page shows another number
+    const sameRows = !ids.length || !shownIds.size || ids.some((id) => shownIds.has(id));
+    if (ids.length) shownIds = new Set(ids);
+    const switched = nowPane !== pane || key !== headerKey || !sameRows || (sync.chat && ident.number && ident.number !== sync.chat);
     if (switched) {
       pane = nowPane;
       headerKey = key;
-      startChat(descs);
-      return;
+      startChat(descs, ident);
+      return null;
+    }
+    // the same chat: once known, it stays known while it stays open, unless the page says otherwise
+    if (sync.chat && !ident.number && CONTRADICTION.includes(ident.reason)) {
+      sync.stop('NOT_IDENTIFIED', { reason: ident.reason });
+      return null;
     }
     if (['NOT_A_LEAD', 'NOT_IDENTIFIED', 'CHECKING', 'ERROR', 'SWITCHED_OFF'].includes(sync.state.name)) {
-      // a chat that could not be identified becomes readable once its rows render
-      if (sync.state.name === 'NOT_IDENTIFIED' && ident.number) startChat(descs);
-      return;
+      // a chat that could not be identified becomes known once its number shows (the contact info opened)
+      if (sync.state.name === 'NOT_IDENTIFIED' && ident.number) startChat(descs, ident);
+      return null;
     }
     const fresh = descs.filter((d) => d.dataId && !seen.has(d.dataId));
-    if (!fresh.length) return;
     for (const d of fresh) seen.add(d.dataId);
-    sync.addRows(fresh, { live: true });
+    if (fresh.length) sync.addRows(fresh, { live: true });
+    return descs;
+  }
+
+  // the open chat's rows again, all of them as not live: anything missed or not yet confirmed is sent
+  function reconcile() {
+    if (diagnosing || broken) return;
+    const descs = look();
+    if (descs && sync.chat && sync.grant && ['SYNCED', 'SYNCING', 'RETRYING'].includes(sync.state.name)) {
+      sync.addRows(descs, { live: false });
+    }
   }
 
   let pending = null;
@@ -170,7 +223,7 @@
     paused = !paused;
     await chrome.storage.local.set({ paused });
     if (paused) sync.pause();
-    else { pane = null; headerKey = null; sync.paused = false; look(); }
+    else { forget(); sync.paused = false; look(); }
     show(sync.state);
   });
 
@@ -178,7 +231,8 @@
     const status = await ask({ type: 'status' });
     const was = signedIn;
     signedIn = Boolean(status?.signedIn);
-    if (signedIn !== was) { pane = null; headerKey = null; }
+    await book.use(signedIn ? status?.number?.id : null);
+    if (signedIn !== was) forget();
     look();
   }
 
@@ -192,19 +246,25 @@
     if (changes.diagnose) {
       diagnosing = changes.diagnose.newValue === true;
       lastReport = '';
-      if (!diagnosing) { pane = null; headerKey = null; sync.paused = paused; sync.closeChat(paused ? 'PAUSED' : 'IDLE'); }
+      if (!diagnosing) { forget(); sync.paused = paused; sync.closeChat(paused ? 'PAUSED' : 'IDLE'); }
       look();
     }
     if (changes.session) refreshSignIn();
-    if (changes.paused) { paused = changes.paused.newValue === true; if (!paused) { pane = null; sync.paused = false; } look(); }
+    if (changes.paused) { paused = changes.paused.newValue === true; if (!paused) { forget(); sync.paused = false; } look(); }
   });
 
   (async () => {
+    await ask({ type: 'tab-start' }); // before any request of this page
     const saved = await chrome.storage.local.get(['paused', 'diagnose']);
     paused = saved.paused === true;
     diagnosing = saved.diagnose === true;
     document.documentElement.appendChild(host);
     await refreshSignIn();
     setInterval(() => { if (!broken || diagnosing) look(); }, 5000);
+    setInterval(reconcile, RECONCILE_MS);
   })();
+
+  window.addEventListener('online', () => sync.retryNow());
+  window.addEventListener('focus', () => { sync.retryNow(); reconcile(); });
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') { sync.retryNow(); reconcile(); } });
 }());

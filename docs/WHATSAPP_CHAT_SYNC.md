@@ -136,13 +136,16 @@ chat belongs to a lead.
 
 ## The WhatsApp Web extension (Part D)
 
-> **Status (December 2026): not copying.** WhatsApp Web no longer shows the
-> chat's number in its message ids, so every chat says "cannot tell which chat
-> this is" and nothing is sent. Version 1.0.1 adds a **diagnose mode** (1.0.2 reads sent or received from the new page) to check,
-> with two company phones, whether chats can be told apart by the number the
-> page shows (the header for unsaved contacts, the contact info panel for saved
-> ones). Syncing comes back only once that check passes. The steps are in
-> `apps/whatsapp-extension/README.md` ("The check, with two company phones").
+> **Status (December 2026): copying again from 1.1.0.** WhatsApp Web no
+> longer shows the chat's number in its message ids. From 1.1.0 the extension
+> reads the number the page shows:
+> - for a contact not saved on the phone, the chat header;
+> - for a saved contact, its contact info, which you open once by clicking the
+>   name at the top of the chat. The name is then remembered.
+>
+> Versions before 1.1.0 copy nothing. Set `WA_EXTENSION_MIN_VERSION=1.1.0` to
+> sign them out. Diagnose mode (on the extension's page) shows what it can
+> read, and sends nothing.
 
 This is the same approach as TeleCRM's WhatsApp CRM extension, built to keep
 the risk as low as possible. The code and its own notes are in
@@ -162,7 +165,8 @@ one first.
    **End** to sign one out at once.
 3. Unticking the box signs every browser out at once.
 4. To refuse an old version of the extension, set `WA_EXTENSION_MIN_VERSION`
-   on the server (for example `1.0.1`).
+   on the server (for example `1.1.0`, the first version that reads today's
+   WhatsApp Web).
 
 **For a salesperson:** in My WhatsApp, the **WhatsApp Web extension** card
 (shown once your number is on):
@@ -174,6 +178,13 @@ one first.
    extension (its icon in the toolbar). The code works once, for 10 minutes.
 4. Open WhatsApp Web. A small TaskFlow badge at the bottom right says what it
    is doing, and has a **Pause** button.
+5. For a contact saved on your phone, the badge says "open the contact info
+   once". Click the name at the top of the chat. Once the contact info shows
+   the number, the chat is copied, and the next time it is known with the
+   contact info closed. If two contacts share a name, open the contact info
+   each time, or better, save them under distinct names.
+6. The extension's page shows **How syncing is going**: when something was
+   last copied, what is waiting, retries, and messages not copied and why.
 
 **How it keeps chats apart and safe:**
 
@@ -188,19 +199,36 @@ one first.
   forgets its grant. The server refuses a whole batch unless the grant, the
   chat number, and every message's own number and message id all name the
   same chat. Nothing of a refused batch is stored.
+- **Which chat it is, from what the page shows.**
+  - The number comes from the chat header (an unsaved contact) or from the
+    contact info you opened (a saved one), never from a guess.
+  - A saved contact's name is remembered with its number, in this browser
+    only, and deleted on sign-out. A name the contact info once showed with
+    another number, or that the chat list shows twice, is never remembered.
+  - The one limit: two contacts saved under exactly the same name, where the
+    contact info was opened for only one of them and the chat list never
+    showed both. A chat with the other one would be copied to the first one's
+    lead. Save contacts under distinct names.
+  - A chat counts as the same chat only while its pane, header and rows stay;
+    anything else is a new chat, and its number is worked out again first.
 - **It reads strictly, or stops.**
-  - Only one-to-one message ids of WhatsApp Web's exact form are read.
-  - Groups, broadcasts, channels, chats with no phone number (`@lid`) and any
-    new id format are skipped.
+  - Received or sent is read from the bubble's tail or the delivery status
+    (WhatsApp Web in English); a message where that is unsure is not sent.
+  - Groups, broadcasts, channels, chats with no phone number (`@lid`), albums
+    and any other id format are skipped.
   - When the chat cannot be told for sure, the badge says "cannot tell which
     chat this is" and nothing is sent.
   - When WhatsApp Web's page changes so the extension cannot find its parts,
     the badge says "needs an update" and nothing is sent.
-- **Confirmed or retried.** A message counts as synced in the browser only
-  after TaskFlow confirms it saved it. A failed upload is retried (2 seconds,
-  doubling up to a minute), and sent again next time the chat is opened.
-  Sending something twice is harmless: TaskFlow matches it, also against chat
-  files.
+- **Confirmed or retried.**
+  - A message counts as synced in the browser only after TaskFlow confirms it
+    saved it.
+  - A failed upload, or one whose answer was lost, is retried (2 seconds,
+    doubling up to a minute), at once when the browser is back online.
+  - The open chat is rescanned every 12 seconds, so a missed message is sent,
+    and a reloaded page sends only what was not confirmed.
+  - Sending something twice is harmless: TaskFlow matches it, also against
+    chat files.
 - **The sign-in:**
   - A pairing code is single use and lasts 10 minutes.
   - Five wrong tries end a code, and too many wrong codes from one address are

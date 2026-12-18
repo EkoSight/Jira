@@ -8,7 +8,7 @@
 <body>
   <main>
     <h1>TaskFlow for WhatsApp Web</h1>
-    <p class="muted">Copies your one-to-one chats with TaskFlow leads and customers onto the lead, while the chat is open in WhatsApp Web. It never sends, clicks or scrolls, and chats with anyone else never leave this browser.</p>
+    <p class="muted">Copies your one-to-one chats with TaskFlow leads and customers onto the lead, while the chat is open in WhatsApp Web. It never sends, clicks or scrolls, and chats with anyone else never leave this browser. For a contact saved on your phone, open its contact info once (click the name at the top of the chat) so the extension can see its number.</p>
 
     <section id="signed-in" hidden>
       <h2>Signed in</h2>
@@ -33,6 +33,12 @@
         <input id="label" maxlength="80" placeholder="Office laptop">
         <button type="submit">Pair</button>
       </form>
+    </section>
+
+    <section id="health-section">
+      <h2>How syncing is going</h2>
+      <p class="muted">Counts only: no message text, names or numbers.</p>
+      <ul id="health" class="muted"></ul>
     </section>
 
     <section id="diagnose-section">

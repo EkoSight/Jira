@@ -274,8 +274,22 @@
     return { ...base, number: null, source: null, reason: 'NO_NUMBER_SHOWN' };
   }
 
+  /**
+   * How many times the chat list shows exactly `name` (two contacts saved
+   * under one name show it twice). Only what is rendered is counted; nothing
+   * is scrolled.
+   */
+  function chatListNameCount(doc, name) {
+    const list = doc.querySelector(SEL.chatList);
+    if (!list || !name) return 0;
+    let n = 0;
+    const walker = doc.createTreeWalker(list, 4);
+    for (let t = walker.nextNode(); t; t = walker.nextNode()) if (t.nodeValue.trim() === name) n += 1;
+    return n;
+  }
+
   Object.assign(TFWA, {
     SELECTORS_VERSION, SEL, selfCheck, describe, directionOf, settleBySender, senderOf, readMessages, messageElements, listElement, headerElement, headerKey, textOf,
-    phoneDigits, panelNumbers, visibleChatNumber,
+    phoneDigits, panelNumbers, visibleChatNumber, chatListNameCount,
   });
 }(globalThis));

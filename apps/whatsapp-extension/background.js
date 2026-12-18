@@ -16,6 +16,12 @@ async function session() {
   return (await chrome.storage.local.get('session')).session || null;
 }
 
+/** Signing out also forgets the remembered contact names (names.js) of every paired number. */
+async function dropSession() {
+  const all = await chrome.storage.local.get(null);
+  await chrome.storage.local.remove(['session', ...Object.keys(all).filter((k) => k.startsWith('names:'))]);
+}
+
 async function call(path, { method = 'POST', body, token, signal } = {}) {
   const s = await session();
   const apiBase = s?.apiBase || DEFAULT_API_BASE;
@@ -38,7 +44,7 @@ async function call(path, { method = 'POST', body, token, signal } = {}) {
     });
     let parsed = null;
     try { parsed = await res.json(); } catch { parsed = null; }
-    if (res.status === 401 && path !== '/pair') await chrome.storage.local.remove('session');
+    if (res.status === 401 && path !== '/pair') await dropSession();
     return { ok: res.ok, status: res.status, body: parsed };
   } catch (err) {
     return { ok: false, status: 0, aborted: signal?.aborted === true, body: { error: String(err?.message || err) } };
@@ -89,6 +95,7 @@ async function pair({ apiBase, code, label }) {
   if (!/^https:\/\//.test(base) && !/^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?\//.test(`${base}/`)) {
     return { ok: false, status: 0, body: { error: 'The TaskFlow address must start with https://' } };
   }
+  await dropSession(); // a new pairing starts with no remembered names
   await chrome.storage.local.set({ session: { apiBase: base } });
   const res = await call('/pair', { body: { code, label: label || null }, token: '' });
   if (!res.ok) { await chrome.storage.local.remove('session'); return res; }
@@ -107,6 +114,12 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
         const s = await session();
         return { signedIn: Boolean(s?.token), number: s?.number || null, user: s?.user || null, apiBase: s?.apiBase || DEFAULT_API_BASE, expires_at: s?.expires_at || null };
       }
+      case 'tab-start': {
+        // the page was (re)loaded: its generations start again from 0, and nothing of the old page is still wanted
+        for (const r of inflight.get(tabId) || []) r.controller.abort();
+        tabGen.delete(tabId);
+        return { ok: true };
+      }
       case 'chat-changed': chatChanged(tabId, Number(msg.gen) || 0); return { ok: true };
       case 'check': return forChat(tabId, Number(msg.gen) || 0, '/check', { number: String(msg.number || '') });
       case 'send': return forChat(tabId, Number(msg.gen) || 0, '/messages', { number: String(msg.number || ''), grant: String(msg.grant || ''), items: msg.items || [] });
@@ -115,7 +128,7 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
       case 'config': return call('/config', { method: 'GET' });
       case 'sign-out': {
         const res = await call('/sign-out');
-        await chrome.storage.local.remove('session');
+        await dropSession();
         return res;
       }
       default: return { ok: false, status: 0, body: { error: 'Unknown message' } };
