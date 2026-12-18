@@ -220,7 +220,13 @@ export default function MyReminders() {
             <thead><tr><th>Reminder</th><th>When</th><th>Where</th></tr></thead>
             {groups.map((g) => (
               <tbody key={g}>
-                <tr><th colSpan={3} scope="colgroup" className="small muted" style={{ textAlign: 'left' }}>{g}</th></tr>
+                <tr><th colSpan={3} scope="colgroup" className="small muted" style={{ textAlign: 'left' }}>
+                  {g}
+                  {/* the Library's date reminders have their own switch (Settings → Workspace) */}
+                  {g === 'Library' && data.library_mode && data.library_mode !== 'LIVE' && (
+                    <> · {data.library_mode === 'TEST' ? 'in test mode: nothing reaches you until an administrator switches them on' : 'switched off'}</>
+                  )}
+                </th></tr>
                 {data.rules.filter((r) => r.group === g).map((r) => <RuleRow key={r.key} r={r} chatOk={data.channels.chat} emailOk={data.channels.email} onSave={saveRule} />)}
               </tbody>
             ))}

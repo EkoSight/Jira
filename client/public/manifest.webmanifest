@@ -86,6 +86,12 @@
       "name": "Dashboard",
       "short_name": "Dashboard",
       "url": "/"
+    },
+    {
+      "name": "Library",
+      "short_name": "Library",
+      "description": "Find, open and copy company documents",
+      "url": "/library"
     }
   ]
 }

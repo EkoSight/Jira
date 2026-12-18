@@ -5,6 +5,7 @@ import { runOkrScan } from './okrScanner.js';
 import { runAccountScan } from './accountScanner.js';
 import { runAttendanceScan } from './attendanceScanner.js';
 import { runPipelineWeekly } from './pipelineWeekly.js';
+import { runLibrarySweep } from './librarySweep.js';
 import { getSettings } from '../services/settings.js';
 
 let timer = null;
@@ -84,6 +85,14 @@ export async function runScanOnce() {
     }
   } catch (err) {
     console.error('[taskflow] attendance scan failed:', err.message);
+  }
+
+  // once a day: each person's Library Recent keeps 90 days
+  try {
+    const sweep = await runLibrarySweep();
+    if (sweep.removed) console.log(`[taskflow] library sweep cleared ${sweep.removed} old Recent row(s)`);
+  } catch (err) {
+    console.error('[taskflow] library sweep failed:', err.message);
   }
 
   return result;

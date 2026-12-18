@@ -19,6 +19,7 @@ import {
   renumberEmployeeCodes, saveEmployeeIdFormat,
 } from '../services/employeeDetails.js';
 import { onUserDeactivated } from '../services/sales/waChatSync.js';
+import { libraryOnAccountReset, libraryOnPersonChanged, libraryOnUserDeactivated } from '../services/library/hooks.js';
 import {
   accountEmailsOf, cancelResetRequests, emailReadiness, newTempPassword, sendAccountEmail,
 } from '../services/accountEmail.js';
@@ -330,6 +331,8 @@ router.post(
     if (!employeeCode) await assignMissingEmployeeCodes({ actorId: req.currentUser.id, source: 'team_page', onlyIds: [rows[0].id] });
 
     const { rows: created } = await query(`${SELECT_USER} WHERE u.id = $1`, [rows[0].id]);
+    // someone created straight into a department can see what it is granted in the Library: recorded and flagged
+    await libraryOnPersonChanged({ userId: rows[0].id, before: null, after: created[0], actorId: req.currentUser.id });
     if (data.role !== 'member' || data.extra_permissions?.length || data.revoked_permissions?.length) {
       await audit(null, {
         entityType: 'USER_ACCESS', entityId: rows[0].id, subjectUserId: rows[0].id, actorId: req.currentUser.id,
@@ -427,6 +430,8 @@ router.patch(
     await query(`UPDATE users SET ${fields.join(', ')}, updated_at = now() WHERE id = $${params.length}`, params);
     // their WhatsApp numbers stop syncing in the same step (docs/WHATSAPP_CHAT_SYNC.md)
     if (data.is_active === false && existing[0].is_active) await onUserDeactivated(id, req.currentUser.id);
+    // their named library grants end in the same step; switching back on restores nothing (docs/LIBRARY_PLAN.md)
+    if (data.is_active === false && existing[0].is_active) await libraryOnUserDeactivated(id, req.currentUser.id);
     // an employee id that waited for the department (or for being switched on again) is given now
     if (data.department_id || data.is_active === true) await assignMissingEmployeeCodes({ actorId: req.currentUser.id, source: 'team_page', onlyIds: [id] });
 
@@ -442,6 +447,12 @@ router.patch(
         });
       }
     }
+    // a department or access change that changes what they can see in the Library is recorded and flagged there
+    // (the Team page sends the department back unchanged on every save: only a real move counts)
+    const movedDepartment = data.department_id !== undefined && (data.department_id ?? null) !== (existing[0].department_id ?? null);
+    if (movedDepartment || data.is_active !== undefined || touchesPermissions) await libraryOnPersonChanged({ userId: id, before: existing[0], after: rows[0], actorId: req.currentUser.id });
+    // another person changing their sign-in email or password is shown to the managers of the limited spaces they see
+    if (!self && (data.email !== undefined || data.password)) await libraryOnAccountReset({ userId: id, actorId: req.currentUser.id, what: data.password ? 'PASSWORD' : 'EMAIL' });
     res.json({ user: withPermissions(rows[0]) });
   }),
 );
@@ -561,6 +572,8 @@ async function issueAndSend(req, userId, { kind, emailDetails, resend = false })
     action: resend ? 'SIGN_IN_DETAILS_RESENT' : 'PASSWORD_RESET',
     after: { emailed: Boolean(email?.sent), status: email?.status ?? 'SHOWN_ON_SCREEN' }, source: 'team_page',
   });
+  // a new password set by another person: shown to the managers of the limited spaces they see (not for their own)
+  await libraryOnAccountReset({ userId, actorId: req.currentUser.id, what: 'PASSWORD' });
   return {
     temporary_password: email?.sent ? undefined : issued.password,
     temporary_password_expires_at: issued.expiresAt,
@@ -585,6 +598,7 @@ router.delete(
     // deactivate rather than delete so task history stays intact
     await query('UPDATE users SET is_active = FALSE, token_version = token_version + 1 WHERE id = $1', [id]);
     if (rows[0].is_active) await onUserDeactivated(id, req.currentUser.id);
+    if (rows[0].is_active) await libraryOnUserDeactivated(id, req.currentUser.id);
     if (rows[0].is_active) {
       await audit(null, {
         entityType: 'USER_ACCESS', entityId: id, subjectUserId: id, actorId: req.currentUser.id, action: 'DEACTIVATED',

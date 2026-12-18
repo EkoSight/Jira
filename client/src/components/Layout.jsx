@@ -1,7 +1,7 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { Component, lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import { NavLink, useLocation, useNavigate } from 'react-router-dom';
 import { api } from '../api/client.js';
-import { useAuth, useOnlineStatus, useRefData, useTheme } from '../state/AppState.jsx';
+import { useAuth, useOnlineStatus, useRefData, useTheme, useToast } from '../state/AppState.jsx';
 import { BrandLockup, BrandMark, introOnce } from './BrandMark.jsx';
 import { Avatar, Icon, Modal, PageErrorBoundary } from './ui.jsx';
 import TaskDialog from './TaskDialog.jsx';
@@ -19,6 +19,38 @@ import {
   notificationPermission,
 } from '../lib/alerts.js';
 import TodosHeaderButton from './todos/TodosDrawer.jsx';
+import { useLibraryAccess } from '../lib/useLibraryAccess.js';
+import { useSentOffer } from './library/sentOffer.js';
+
+// Ctrl K / ⌘ K: the library's finder, loaded only when it is first opened.
+// React keeps a failed download for good, so after a failure (offline, a new
+// release) the loader is made again and the next Ctrl K downloads it afresh.
+const loadFinder = () => import('./library/Finder.jsx');
+let Finder = lazy(loadFinder);
+// "Did you send it? Record it" after a library copy or share (loaded when first offered)
+const SentOfferBar = lazy(() => import('./library/RecordSent.jsx'));
+
+/** Around the finder only: a failure closes it with a toast, not a blank app. */
+class FinderBoundary extends Component {
+  constructor(props) {
+    super(props);
+    this.state = { failed: false };
+  }
+
+  static getDerivedStateFromError() {
+    return { failed: true };
+  }
+
+  componentDidCatch(error) {
+    console.error('[taskflow] search could not open', error?.message || error);
+    Finder = lazy(loadFinder);
+    this.props.onFail?.();
+  }
+
+  render() {
+    return this.state.failed ? null : this.props.children;
+  }
+}
 
 const NAV = [
   { to: '/', label: 'Dashboard', icon: 'dashboard', end: true },
@@ -26,6 +58,10 @@ const NAV = [
   { to: '/projects', label: 'Projects', icon: 'pipeline', module: 'projects' },
   { to: '/my-tasks', label: 'My tasks', icon: 'list' },
   { to: '/todos', label: 'To-dos', icon: 'check', module: 'todos' },
+  // right after To-dos, so My workspace's NAV.slice(1, 5) is unchanged and the
+  // Library shows after Applications there; only for people who can see a
+  // space or make one (`library`, from GET /library/access)
+  { to: '/library', label: 'Library', icon: 'folder', permission: 'library.view', module: 'library', library: true },
   { to: '/review', label: 'Overdue review', icon: 'alert' },
   { to: '/attendance', label: 'Attendance', icon: 'clock' },
   { to: '/standup', label: 'Daily standup', icon: 'list' },
@@ -60,7 +96,11 @@ const ATTENDANCE_TYPES = {
 const MARKETING_TYPES = { marketing_review: '/marketing?tab=overview', marketing: '/marketing?tab=contacts' };
 // the sales CRM's notices without a lead or organization on them
 const SALES_TYPES = { crm_approval: '/sales?tab=approvals', crm_automation: '/sales', crm_reminder: '/sales', crm_escalation: '/sales?tab=day&team=1', crm_report: '/sales?tab=reports', crm_stale_digest: '/sales?tab=leads&view=stale' };
-const noticeRoute = (type) => ATTENDANCE_TYPES[type] || MARKETING_TYPES[type] || SALES_TYPES[type] || null;
+// the Library's notices: someone asking for a document they could not find, and
+// a document sent by a colleague (that one carries the document, so the bell
+// opens it through the record check, BellItem)
+const LIBRARY_TYPES = { library_ask: '/library', library_sent: '/library' };
+const noticeRoute = (type) => ATTENDANCE_TYPES[type] || MARKETING_TYPES[type] || SALES_TYPES[type] || LIBRARY_TYPES[type] || null;
 
 // picked by route rather than position, so adding a nav item never silently
 // reshuffles the phone tab bar
@@ -89,7 +129,9 @@ export default function Layout({ children }) {
 
   // a module switched off in settings disappears from the navigation entirely
   const enabled = (item) => !item.module || settings?.[item.module]?.enabled !== false;
-  const allowed = (item) => (!item.permission || can(item.permission)) && enabled(item);
+  // the Library: on, and the person can see at least one space or make one
+  const libraryShows = useLibraryAccess().shows;
+  const allowed = (item) => (!item.permission || can(item.permission)) && enabled(item) && (!item.library || libraryShows);
 
   // My workspace as home: "/" is My workspace and the overview keeps its own
   // entry; for everyone else the navigation is exactly as before
@@ -105,6 +147,42 @@ export default function Layout({ children }) {
 
   const [soundOn, setSoundOn] = useState(soundEnabled());
   const [openTaskId, setOpenTaskId] = useState(null);
+
+  // Ctrl K / ⌘ K anywhere in TaskFlow finds a library document (no other part
+  // of TaskFlow uses it; the to-do shortcut is Alt N). Only while the Library
+  // shows for this person, and never behind the check-in screen. On the
+  // Library home it goes to the home page's own search box.
+  // (blocked, not gated: /attendance and /settings stay open before check-in, the Library does not)
+  const finderOn = libraryShows && !blocked;
+  const sentOffer = useSentOffer();
+  const [finding, setFinding] = useState(false);
+  // one function for the life of the page: the finder's dialog keeps its Esc
+  // handler, so Esc in a menu opened inside it closes only that menu
+  const closeFinder = useCallback(() => setFinding(false), []);
+  const toast = useToast();
+  const finderFailed = useCallback(() => {
+    setFinding(false);
+    toast?.error('Could not open search. Check your connection.');
+  }, [toast]);
+  useEffect(() => {
+    if (!finderOn) {
+      setFinding(false);
+      return undefined;
+    }
+    const onKey = (e) => {
+      if (!(e.ctrlKey || e.metaKey) || e.altKey || e.shiftKey || (e.code !== 'KeyK' && e.key?.toLowerCase() !== 'k')) return;
+      e.preventDefault();
+      const homeBox = location.pathname === '/library' && !document.querySelector('.modal-backdrop') ? document.getElementById('lib-home-search') : null;
+      if (homeBox) {
+        homeBox.focus();
+        homeBox.select();
+        return;
+      }
+      setFinding(true);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [finderOn, location.pathname]);
 
   // links from Google Chat (and anywhere else) open a task with ?task=ID
   useEffect(() => {
@@ -166,7 +244,21 @@ export default function Layout({ children }) {
   const EXTRA_TITLES = { '/workspace': 'My workspace', '/overview': 'Overview', '/applications': 'Applications', '/meetings': 'Meetings' };
   // the My tasks tabs have their own titles; checked first because '/my-tasks' would match them all
   const TAB_TITLES = [['/my-tasks/managers', 'Managers'], ['/my-tasks/team', 'Team tasks']];
-  const pageTitle = TAB_TITLES.find(([p]) => location.pathname === p || location.pathname.startsWith(`${p}/`))?.[1]
+  // each Library screen has its own title
+  const LIBRARY_TITLES = [
+    [/^\/library\/d\//, 'Library document'],
+    [/^\/library\/setup/, 'Set up the library'],
+    [/^\/library\/dates/, 'Library dates'],
+    [/^\/library\/checkups/, 'Library check-ups'],
+    [/^\/library\/s\/[^/]+\/manage/, 'Space settings'],
+    [/^\/library\/s\/[^/]+\/needs-look/, 'Needs a look'],
+    [/^\/library\/s\/[^/]+\/f\//, 'Library folder'],
+    [/^\/library\/s\/[^/]+\/c\//, 'Library collection'],
+    [/^\/library\/s\//, 'Library space'],
+    [/^\/library(\/|$)/, 'Library'],
+  ];
+  const pageTitle = LIBRARY_TITLES.find(([p]) => p.test(location.pathname))?.[1]
+    || TAB_TITLES.find(([p]) => location.pathname === p || location.pathname.startsWith(`${p}/`))?.[1]
     || visible.find((item) => (item.end ? location.pathname === item.to : location.pathname.startsWith(item.to)))?.label
     || Object.entries(EXTRA_TITLES).find(([p]) => location.pathname.startsWith(p))?.[1]
     || 'TaskFlow';
@@ -218,6 +310,14 @@ export default function Layout({ children }) {
           <div className="topbar-title grow truncate">{pageTitle}</div>
 
           {!gated && <TodosHeaderButton />}
+
+          {/* the phone's bottom bar has no room for it: on phones the Library sits beside the To-dos button */}
+          {!gated && libraryShows && (
+            <NavLink to="/library" className={({ isActive }) => `btn btn-ghost btn-sm lib-head-btn ${isActive ? 'is-active' : ''}`}
+              aria-label="Library" title="Library (Ctrl K finds a document)">
+              <Icon name="folder" size={16} />
+            </NavLink>
+          )}
 
           <button
             type="button"
@@ -287,7 +387,9 @@ export default function Layout({ children }) {
         <main className="page">
           <div className="page-narrow">
             {/* keyed by page, so moving to another page clears a crash */}
-            <PageErrorBoundary key={location.pathname}>{gated ? <AttendanceGate /> : children}</PageErrorBoundary>
+            {/* the Library keeps one boundary for all its addresses (it has its own per page),
+                so opening a document's panel never reloads the list behind it */}
+            <PageErrorBoundary key={location.pathname.startsWith('/library') ? '/library' : location.pathname}>{gated ? <AttendanceGate /> : children}</PageErrorBoundary>
           </div>
         </main>
       </div>
@@ -387,12 +489,14 @@ export default function Layout({ children }) {
                     : String(n.type).startsWith('crm_') ? 'target'
                     : ATTENDANCE_TYPES[n.type] ? 'clock'
                     : MARKETING_TYPES[n.type] ? 'mail'
+                    : LIBRARY_TYPES[n.type] ? 'folder'
                     : 'bell'
                   }
                 />
                 <div className="grow">
                   <div style={{ fontWeight: 600 }}>{n.title}</div>
                   {n.body && <div className="small muted">{n.body}</div>}
+                  {LIBRARY_TYPES[n.type] && <span className="small muted">Library · asked for a document</span>}
                   {n.task_ref && <span className="task-ref">{n.task_ref}</span>}
                   {n.objective_title && <span className="small muted">{n.objective_title}</span>}
                   {n.account_name && <span className="small muted">{n.account_name}</span>}
@@ -411,6 +515,22 @@ export default function Layout({ children }) {
 
       {openTaskId && (
         <TaskDialog taskId={openTaskId} onClose={() => setOpenTaskId(null)} onSaved={loadNotifications} />
+      )}
+
+      {finding && finderOn && (
+        <FinderBoundary onFail={finderFailed}>
+          <Suspense fallback={null}>
+            <Finder onClose={closeFinder} />
+          </Suspense>
+        </FinderBoundary>
+      )}
+
+      {sentOffer && libraryShows && (
+        <FinderBoundary>
+          <Suspense fallback={null}>
+            <SentOfferBar />
+          </Suspense>
+        </FinderBoundary>
       )}
     </div>
   );

@@ -13,6 +13,8 @@ import { ENTITY_TYPES, canSeeRecord, recordLabel } from './access.js';
 import { planRecord, registerPlanner } from './reminders.js';
 import { workspaceSettings } from './layout.js';
 import { addContributor } from './attention.js';
+import { documentOutside } from '../library/outside.js';
+import { OUTSIDE_HINT } from '../../../../shared/libraryWork.js';
 
 const fmt = (at, tz) => `${new Intl.DateTimeFormat('en-GB', { timeZone: tz, weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(at)}${tz === 'Asia/Kolkata' ? ' IST' : ` (${tz})`}`;
 
@@ -41,11 +43,20 @@ registerPlanner({
     return rows;
   },
   async words(runner, o, { tz, label }) {
-    return {
+    const when = `You asked to be reminded on ${fmt(new Date(o.remind_at), tz)}.`;
+    const words = {
       title: `Your reminder: ${label?.label || 'a record'}`,
-      body: [o.facts?.note ? `"${o.facts.note}"` : null, `You asked to be reminded on ${fmt(new Date(o.remind_at), tz)}.`].filter(Boolean).join('\n'),
+      body: [o.facts?.note ? `"${o.facts.note}"` : null, when].filter(Boolean).join('\n'),
       why: 'You set this reminder yourself',
     };
+    // a library document in a limited place is not named in Chat or email (nor the note, which may name it)
+    if (o.entity_type === 'LIBRARY_ITEM') {
+      const doc = await documentOutside(runner, o.entity_id);
+      if (!doc || doc.limited) {
+        words.outside = { title: `Your reminder about a document${doc?.space_name ? ` in ${doc.space_name}` : ''}`, body: [when, OUTSIDE_HINT].join('\n') };
+      }
+    }
+    return words;
   },
 });
 

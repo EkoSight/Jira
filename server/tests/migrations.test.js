@@ -68,6 +68,56 @@ test('every migration after the first is additive only', async () => {
   }
 });
 
+/**
+ * The ADD COLUMN IF NOT EXISTS clauses of some SQL that are NOT NULL with no
+ * DEFAULT. Quoted text and every parenthesised group (at any depth) are taken
+ * out first, so a comma inside NUMERIC(10,2) or a CHECK (…) does not end a
+ * clause early, and a NOT NULL inside a CHECK is not read as the column's;
+ * then the SQL is split at commas, as a multi-column ALTER is.
+ */
+function notNullWithoutDefault(sqlText) {
+  // comments first (an apostrophe in one would read as quoted text)
+  let sql = sqlText.replace(/--[^\n]*/g, ' ').replace(/\/\*[\s\S]*?\*\//g, ' ').toUpperCase().replace(/'(?:[^']|'')*'/g, "''");
+  for (let prev; prev !== sql;) { prev = sql; sql = sql.replace(/\([^()]*\)/g, ' '); }
+  return [...sql.matchAll(/ADD COLUMN IF NOT EXISTS[^;,]*/g)]
+    .map(([clause]) => clause.trim())
+    .filter((clause) => /NOT NULL/.test(clause) && !/DEFAULT/.test(clause));
+}
+
+test('the IF NOT EXISTS guard reads types and checks with commas and brackets', () => {
+  const bad = [
+    'ALTER TABLE library_items ADD COLUMN IF NOT EXISTS size_mb NUMERIC(10,2) NOT NULL;',
+    "ALTER TABLE t ADD COLUMN IF NOT EXISTS c TEXT CHECK (length(trim(c)) > 0) NOT NULL;",
+    'ALTER TABLE t ADD COLUMN IF NOT EXISTS a INT DEFAULT 0, ADD COLUMN IF NOT EXISTS b INT NOT NULL;',
+    'ALTER TABLE t ADD COLUMN IF NOT EXISTS b INT NOT NULL, ADD COLUMN IF NOT EXISTS a INT DEFAULT 0;',
+    'ALTER TABLE t ADD COLUMN IF NOT EXISTS b INT NOT NULL;',
+  ];
+  for (const sql of bad) assert.equal(notNullWithoutDefault(sql).length, 1, sql);
+  const fine = [
+    "ALTER TABLE t ADD COLUMN IF NOT EXISTS c TEXT NOT NULL DEFAULT 'x' CHECK (c IN ('x','y'));",
+    "ALTER TABLE t ADD COLUMN IF NOT EXISTS c TEXT CHECK (c IN ('x','y')) NOT NULL DEFAULT 'x';",
+    'ALTER TABLE t ADD COLUMN IF NOT EXISTS n NUMERIC(10,2) NOT NULL DEFAULT round(1.234, 2);',
+    'ALTER TABLE t ADD COLUMN IF NOT EXISTS c TEXT CHECK (c IS NOT NULL OR c IS NULL);',
+    "ALTER TABLE t ADD COLUMN IF NOT EXISTS c TEXT NOT NULL DEFAULT 'a, (b'",
+    "-- the person's own list\nALTER TABLE t ADD COLUMN IF NOT EXISTS c TEXT NOT NULL DEFAULT 'x';",
+  ];
+  for (const sql of fine) assert.deepEqual(notNullWithoutDefault(sql), [], sql);
+});
+
+test('from 051 on, a column added with IF NOT EXISTS and NOT NULL has a default too', async () => {
+  // The rule above skips ADD COLUMN IF NOT EXISTS, the form later library
+  // phases use. Checked only for files from 051 on, so no earlier migration is
+  // judged again (docs/LIBRARY_PLAN.md, "What the guard does not see").
+  const files = (await fs.readdir(migrationsDir)).filter((f) => f.endsWith('.sql') && f >= '051').sort();
+  assert.ok(files.includes('051_company_library.sql'));
+  for (const file of files) {
+    const sql = await fs.readFile(path.join(migrationsDir, file), 'utf8');
+    for (const clause of notNullWithoutDefault(sql)) {
+      assert.fail(`${file}: "${clause}" is NOT NULL with no default, which breaks existing rows`);
+    }
+  }
+});
+
 test('a check constraint redefined later still allows every value it allowed before', async () => {
   // Widening a CHECK means dropping and re-adding it. Re-adding it with a value
   // missing fails the migration on a database that already holds that value,

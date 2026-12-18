@@ -11,6 +11,7 @@ import CrmOpportunities, { CommitmentsPanel } from '../components/CrmOpportuniti
 import CrmMeetings from '../components/CrmMeetings.jsx';
 import CrmDelivery from '../components/CrmDelivery.jsx';
 import CrmResources from '../components/CrmResources.jsx';
+import DocumentsCard from '../components/library/DocumentsCard.jsx';
 import AccountDossier from '../components/AccountDossier.jsx';
 import CrmBlockers from '../components/CrmBlockers.jsx';
 import { ConvertDialog } from '../components/LeadMoveDialogs.jsx';
@@ -401,6 +402,7 @@ export default function AccountDetail() {
         />
       )}
 
+      {tab === 'library' && <DocumentsCard type="ACCOUNT" id={account.id} />}
       {tab === 'library' && (
         <CrmResources
           accountId={account.id}

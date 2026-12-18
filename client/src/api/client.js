@@ -20,6 +20,36 @@ export const setUnauthorizedHandler = (fn) => {
   onUnauthorized = fn;
 };
 
+/**
+ * Whether a failed request means this device has no connection, as opposed to
+ * a server that is not answering (a gateway page, status 0 too): the words
+ * differ, "you're offline" against "the server is not answering".
+ */
+export const lostConnection = (err) => err?.status === 0 && err?.details?.code !== 'UNREADABLE_ANSWER';
+
+/**
+ * The answer's JSON. A body that is not JSON did not come from TaskFlow: a
+ * gateway's 502 or 504 page while the server restarts, a proxy's block page.
+ * It counts as no answer at all, status 0 like a lost connection, so offline
+ * queues keep their work and opening the app keeps the sign-in. The status
+ * the gateway gave is kept in details.http_status.
+ */
+export function readAnswer(text, response) {
+  if (!text && [502, 503, 504].includes(response?.status)) {
+    throw new ApiError('The server is not answering right now. Try again in a moment.', 0, { code: 'UNREADABLE_ANSWER', http_status: response.status });
+  }
+  if (!text) return {};
+  try {
+    return JSON.parse(text);
+  } catch {
+    const status = response?.status;
+    const message = [502, 503, 504].includes(status)
+      ? 'The server is not answering right now. Try again in a moment.'
+      : `The server sent an answer TaskFlow could not read (${status})`;
+    throw new ApiError(message, 0, { code: 'UNREADABLE_ANSWER', http_status: status });
+  }
+}
+
 async function request(method, path, body, options = {}) {
   const token = tokenStore.get();
   const headers = { ...(body ? { 'Content-Type': 'application/json' } : {}), ...options.headers };
@@ -39,7 +69,7 @@ async function request(method, path, body, options = {}) {
 
   const offline = response.headers.get('X-Taskflow-Offline') === 'true';
   const text = await response.text();
-  const data = text ? JSON.parse(text) : {};
+  const data = readAnswer(text, response);
 
   if (!response.ok) {
     if (response.status === 401) onUnauthorized();
@@ -47,11 +77,34 @@ async function request(method, path, body, options = {}) {
     if (data.details?.code === 'ATTENDANCE_REQUIRED' && typeof window !== 'undefined') {
       window.dispatchEvent(new CustomEvent('taskflow:attendance-required'));
     }
-    throw new ApiError(data.error || `Request failed (${response.status})`, response.status, data.details);
+    const error = new ApiError(data.error || `Request failed (${response.status})`, response.status, data.details);
+    // the whole answer, for refusals that carry their numbers at the top
+    // (the library's 409 WIDENS_ACCESS and ALREADY_HERE)
+    error.body = data;
+    throw error;
   }
 
   if (offline && data && typeof data === 'object') data.__offline = true;
   return data;
+}
+
+/**
+ * A small note to the server that must survive the tab leaving (the library's
+ * "used" record after Open). Sent with keepalive; it never throws and nobody
+ * waits for it.
+ */
+function keepalivePost(path, body) {
+  try {
+    const token = tokenStore.get();
+    return fetch(`${BASE}${path}`, {
+      method: 'POST',
+      keepalive: true,
+      headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}) },
+      body: JSON.stringify(body || {}),
+    }).then(() => undefined, () => undefined);
+  } catch {
+    return Promise.resolve();
+  }
 }
 
 /** Multipart upload — the browser sets its own Content-Type boundary. */
@@ -61,14 +114,19 @@ async function upload(path, file, title) {
   if (title) form.append('title', title);
 
   const token = tokenStore.get();
-  const response = await fetch(`${BASE}${path}`, {
-    method: 'POST',
-    headers: token ? { Authorization: `Bearer ${token}` } : {},
-    body: form,
-  });
+  let response;
+  try {
+    response = await fetch(`${BASE}${path}`, {
+      method: 'POST',
+      headers: token ? { Authorization: `Bearer ${token}` } : {},
+      body: form,
+    });
+  } catch {
+    throw new ApiError('Cannot reach the server — check your connection', 0);
+  }
 
   const text = await response.text();
-  const data = text ? JSON.parse(text) : {};
+  const data = readAnswer(text, response);
   if (!response.ok) {
     if (response.status === 401) onUnauthorized();
     throw new ApiError(data.error || `Upload failed (${response.status})`, response.status);
@@ -190,7 +248,7 @@ export const api = {
   token: tokenStore,
 
   login: (email, password) => request('POST', '/auth/login', { email, password }),
-  me: () => request('GET', '/auth/me'),
+  me: (options) => request('GET', '/auth/me', undefined, options),
   changePassword: (currentPassword, newPassword) =>
     request('POST', '/auth/change-password', { currentPassword, newPassword }),
   authOptions: () => request('GET', '/auth/options'),
@@ -620,4 +678,108 @@ export const api = {
 
   notifications: () => request('GET', '/notifications'),
   markNotificationsRead: (ids) => request('POST', '/notifications/read', ids ? { ids } : {}),
+
+  // The company library (docs/LIBRARY_PLAN.md, "Phase 1 API"). A hidden or
+  // missing id answers 404 { error: 'Not found' }; refusals with numbers
+  // (409 WIDENS_ACCESS, ALREADY_HERE, NAMED_PEOPLE_ONLY; 403 NEEDS_MANAGER)
+  // carry them in err.details or err.body (read both with problemOf in
+  // lib/library.js). `options.signal` lets a screen drop a stale request.
+  library: {
+    // overview and search
+    access: (options) => request('GET', '/library/access', undefined, options),
+    home: (options) => request('GET', '/library/home', undefined, options),
+    // { q, space_id, folder_id, kind, type, status, sharing, owner_id, tag, has_date_within, archived, sort, limit, cursor }
+    search: (params, options) => request('GET', `/library/search${qs(params)}`, undefined, options),
+
+    // spaces
+    createStarterSpaces: (spaces) => request('POST', '/library/spaces/starter', { spaces }),
+    createSpace: (data) => request('POST', '/library/spaces', data),
+    space: (id, options) => request('GET', `/library/spaces/${id}`, undefined, options),
+    updateSpace: (id, data) => request('PATCH', `/library/spaces/${id}`, data),
+    spacePeople: (id, options) => request('GET', `/library/spaces/${id}/people`, undefined, options),
+    previewSpacePeople: (id, data) => request('POST', `/library/spaces/${id}/people/preview`, data),
+    setSpacePeople: (id, data) => request('PUT', `/library/spaces/${id}/people`, data),
+    archiveSpace: (id) => request('POST', `/library/spaces/${id}/archive`, {}),
+    restoreSpace: (id, data) => request('POST', `/library/spaces/${id}/restore`, data || {}),
+    spaceActivity: (id, params) => request('GET', `/library/spaces/${id}/activity${qs(params)}`),
+    // { resolved: 1 } lists the items already resolved
+    needsLook: (id, params) => request('GET', `/library/spaces/${id}/needs-look${qs(params)}`),
+    resolveFlag: (id, note) => request('POST', `/library/flags/${id}/resolve`, note ? { note } : {}),
+
+    // folders
+    createFolder: (data) => request('POST', '/library/folders', data),
+    updateFolder: (id, data) => request('PATCH', `/library/folders/${id}`, data),
+    // { with_documents: true } archives it with what is still in it (409 FOLDER_HAS_DOCUMENTS otherwise)
+    archiveFolder: (id, data) => request('POST', `/library/folders/${id}/archive`, data || {}),
+    restoreFolder: (id, data) => request('POST', `/library/folders/${id}/restore`, data || {}),
+    // a more private folder: who can see it (anyone who sees the folder; `people`, its own list, for managers only),
+    // then { is_private, people: [user ids], confirm_widen? } previewed and saved (managers; 409 WIDENS_ACCESS)
+    folderPeople: (id, options) => request('GET', `/library/folders/${id}/people`, undefined, options),
+    previewFolderPeople: (id, data) => request('POST', `/library/folders/${id}/people/preview`, data),
+    setFolderPeople: (id, data) => request('PUT', `/library/folders/${id}/people`, data),
+
+    // documents
+    // { space_id, folder_id, kind, status, sharing, tag, owner_id, starred, archived, sort, limit, cursor }
+    items: (params, options) => request('GET', `/library/items${qs(params)}`, undefined, options),
+    // a POST, so pasted addresses stay out of server logs
+    checkUrl: (data) => request('POST', '/library/items/check-url', data),
+    item: (id, options) => request('GET', `/library/items/${id}`, undefined, options),
+    createItem: (data) => request('POST', '/library/items', data),
+    bulkItems: (data) => request('POST', '/library/items/bulk', data),
+    updateItem: (id, data) => request('PATCH', `/library/items/${id}`, data),
+    setSharing: (id, sourceSharing) => request('PUT', `/library/items/${id}/sharing`, { source_sharing: sourceSharing }),
+    addVersion: (id, data) => request('POST', `/library/items/${id}/versions`, data),
+    fixVersion: (id, versionId, data) => request('PATCH', `/library/items/${id}/versions/${versionId}`, data),
+    withdrawVersion: (id, versionId, reason) => request('POST', `/library/items/${id}/versions/${versionId}/withdraw`, { reason }),
+    restoreVersion: (id, versionId) => request('POST', `/library/items/${id}/versions/${versionId}/restore`, {}),
+    // { item_ids, space_id, folder_id?, confirm_widen? }
+    previewMove: (data) => request('POST', '/library/items/move/preview', data),
+    moveItems: (data) => request('POST', '/library/items/move', data),
+    archiveItems: (itemIds) => request('POST', '/library/items/archive', { item_ids: itemIds }),
+    restoreItem: (id) => request('POST', `/library/items/${id}/restore`, {}),
+    star: (id) => request('PUT', `/library/items/${id}/star`, {}),
+    unstar: (id) => request('DELETE', `/library/items/${id}/star`),
+    // 'OPEN' | 'COPY' | 'EMAIL' | 'SHARE': feeds the person's own Recent; never blocks the action
+    used: (id, action) => keepalivePost(`/library/items/${id}/used`, { action }),
+    itemActivity: (id, params) => request('GET', `/library/items/${id}/activity${qs(params)}`),
+    // { featured, position? } (managers) → the same answer as item()
+    feature: (id, data) => request('PUT', `/library/items/${id}/feature`, data),
+    // { reason: DOESNT_OPEN | ASKS_FOR_ACCESS | OUT_OF_DATE | WRONG_PLACE, note? } → 204
+    report: (id, data) => request('POST', `/library/items/${id}/report`, data),
+    // "Sent (recorded)": TaskFlow sends nothing; { channel, recipient?, note?, version_id? } → { claim, message }
+    claims: (id, params) => request('GET', `/library/items/${id}/claims${qs(params)}`),
+    addClaim: (id, data) => request('POST', `/library/items/${id}/claims`, data),
+    // Ask for it: an in-app notice to the people who manage the Library (429 after 5 in an hour)
+    ask: (words) => request('POST', '/library/ask', { words }),
+    // phase 3: the library where the work is (docs/API.md, "Company library, phase 3")
+    dates: (params, options) => request('GET', `/library/dates${qs(params)}`, undefined, options),
+    work: (id, options) => request('GET', `/library/items/${id}/work`, undefined, options),
+    addKeyDate: (id, data) => request('POST', `/library/items/${id}/dates`, data),
+    updateKeyDate: (id, dateId, data) => request('PATCH', `/library/items/${id}/dates/${dateId}`, data),
+    endKeyDate: (id, dateId) => request('POST', `/library/items/${id}/dates/${dateId}/end`, {}),
+    follow: (id) => request('PUT', `/library/items/${id}/watch`, {}),
+    unfollow: (id) => request('DELETE', `/library/items/${id}/watch`),
+    links: (id, options) => request('GET', `/library/items/${id}/links`, undefined, options),
+    addLink: (id, data) => request('POST', `/library/items/${id}/links`, data),
+    endLink: (id, linkId) => request('POST', `/library/items/${id}/links/${linkId}/end`, {}),
+    searchRecords: (params, options) => request('GET', `/library/records/search${qs(params)}`, undefined, options),
+    recordDocuments: (type, id, options) => request('GET', `/library/records/${type}/${id}/documents`, undefined, options),
+    linkFromRecord: (type, id, itemId) => request('POST', `/library/records/${type}/${id}/documents`, { item_id: itemId }),
+    unlinkFromRecord: (type, id, linkId) => request('POST', `/library/records/${type}/${id}/documents/${linkId}/end`, {}),
+    sendPeople: (id, params, options) => request('GET', `/library/items/${id}/send/people${qs(params)}`, undefined, options),
+    sendTo: (id, data) => request('POST', `/library/items/${id}/send`, data),
+    checkups: (options) => request('GET', '/library/checkups', undefined, options),
+    // phase 4 (docs/API.md, "Company library, phase 4"): Also linked from, read-only
+    alsoLinked: (id, options) => request('GET', `/library/items/${id}/also-linked`, undefined, options),
+    // Collections: named groups of documents inside one space; each reader sees only what they can see
+    collections: (spaceId, params, options) => request('GET', `/library/spaces/${spaceId}/collections${qs(params)}`, undefined, options),
+    collection: (id, options) => request('GET', `/library/collections/${id}`, undefined, options),
+    createCollection: (data) => request('POST', '/library/collections', data),
+    updateCollection: (id, data) => request('PATCH', `/library/collections/${id}`, data),
+    addToCollection: (id, itemIds) => request('POST', `/library/collections/${id}/items`, { item_ids: itemIds }),
+    removeFromCollection: (id, itemId) => request('POST', `/library/collections/${id}/items/${itemId}/end`, {}),
+    orderCollection: (id, itemIds) => request('PUT', `/library/collections/${id}/order`, { item_ids: itemIds }),
+    archiveCollection: (id) => request('POST', `/library/collections/${id}/archive`, {}),
+    restoreCollection: (id) => request('POST', `/library/collections/${id}/restore`, {}),
+  },
 };

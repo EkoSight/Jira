@@ -1,4 +1,5 @@
 import RemindMe from './workspace/RemindMe.jsx';
+import DocumentsCard from './library/DocumentsCard.jsx';
 import { useEffect, useState } from 'react';
 import { api } from '../api/client.js';
 import { useAuth, useRefData, useToast } from '../state/AppState.jsx';
@@ -880,6 +881,7 @@ export default function TaskDialog({ taskId, defaults, onClose, onSaved, onOpenT
         <RemindMe entityType="TASK" entityId={activeId} label="Remind me" />
         <span className="small muted">A private reminder for you; it does not change the deadline.</span>
       </div>
+      <DocumentsCard type="TASK" id={activeId} compact />
       {sections.filter((sec) => sec.count > 0 || openedSections[sec.key]).map((sec) => (
         <div key={sec.key}>{sec.node}</div>
       ))}

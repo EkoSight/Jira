@@ -563,6 +563,12 @@ export const DEFAULT_SETTINGS = {
     // A person's own "remind me" always reaches them (it reaches nobody else).
     reminderMode: 'TEST',
     testRecipientId: null,
+    // the Library's date reminders (docs/LIBRARY.md, "Reminders for dates"):
+    // their own switch, TEST from the start with nobody to receive them, so
+    // nothing is sent until an administrator switches them on. The test
+    // recipient is whoever chose Test mode.
+    libraryReminderMode: 'TEST',
+    libraryTestRecipientId: null,
   },
   // Projects (docs/PROJECTS.md). Off hides project fields, widgets and pages;
   // the data is kept and tasks keep working.
@@ -602,6 +608,10 @@ export const DEFAULT_SETTINGS = {
   projects: { enabled: true },
   // To-dos and the notebook (docs/TODOS.md). Off hides every surface; the data is kept.
   todos: { enabled: true },
+  // The company library (docs/LIBRARY_PLAN.md). Off until a holder of
+  // settings.manage turns it on. Every signed-in person can read GET /settings,
+  // so this never holds a space, folder or document name.
+  library: { enabled: false },
 };
 
 const isPlainObject = (v) => v && typeof v === 'object' && !Array.isArray(v);

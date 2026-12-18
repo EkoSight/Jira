@@ -4,7 +4,8 @@ import { workspaceCache } from '../lib/workspace.js';
 import { REFRESH_MS, applyBranding, cachedBranding, fetchBranding, rememberLook, resolveMode, storedAccent, storedMode } from '../lib/brand.js';
 import { clearPhotoVersions, loadPhotoVersions } from '../lib/photos.js';
 import { clearOfflineCopies } from '../lib/offline.js';
-import { accessChanged } from '../lib/access.js';
+import { accessChanged, signInRefused } from '../lib/access.js';
+import { clearLibraryAccess } from '../lib/libraryAccessCache.js';
 
 const AuthContext = createContext(null);
 const ToastContext = createContext(null);
@@ -26,6 +27,8 @@ export function ToastProvider({ children }) {
     () => ({
       info: (m) => push(m, 'info'),
       success: (m) => push(m, 'success'),
+      // amber: done, with something worth knowing (a library copy of a link anyone can open)
+      warning: (m) => push(m, 'warning'),
       error: (m) => push(typeof m === 'string' ? m : m?.message || 'Something went wrong', 'error'),
     }),
     [push],
@@ -52,19 +55,38 @@ export const useToast = () => useContext(ToastContext);
 // how often the app checks the signed-in person's access again
 const RECHECK_EVERY_MS = 3 * 60_000;
 const RECHECK_MIN_MS = 30_000;
+// opening the app gives the server this long to answer the sign-in check
+const SIGN_IN_CHECK_MS = 15_000;
+// gaps between tries while the server cannot be reached
+const RETRY_GAPS_MS = [5_000, 15_000, 30_000, 60_000];
 
 export function AuthProvider({ children }) {
   const [user, setUser] = useState(null);
   const [loading, setLoading] = useState(true);
+  // set when opening the app could not reach the server (the sign-in is kept)
+  const [bootError, setBootError] = useState(null);
+  // the sign-in checks (below): numbered, so signing out or in drops the answer
+  // to one still on its way
+  const checkSeq = useRef(0);
+  const inFlight = useRef(false);
+  const [retrying, setRetrying] = useState(false);
 
   const signOut = useCallback(() => {
+    checkSeq.current += 1;
+    inFlight.current = false;
+    setRetrying(false);
     tokenStore.clear();
     clearPhotoVersions();
     // the cached copy of My workspace, and every offline copy of API reads,
     // belong to this sign-in only
     workspaceCache.clear();
     clearOfflineCopies();
+    // what the library showed this person is asked again by the next sign-in
+    clearLibraryAccess();
+    setBootError(null);
     setUser(null);
+    // a check it cuts short (a refusal at open, say) no longer clears this itself
+    setLoading(false);
   }, []);
 
   useEffect(() => {
@@ -72,21 +94,86 @@ export function AuthProvider({ children }) {
       tokenStore.clear();
       workspaceCache.clear();
       clearOfflineCopies();
+      clearLibraryAccess();
+      setBootError(null);
       setUser(null);
     });
   }, []);
 
-  useEffect(() => {
+  // Opening the app checks the saved sign-in with the server. Only the server
+  // saying it is no good (401, or 403 for a switched-off account) signs the
+  // person out. No network, the server restarting or a gateway's error page
+  // keep the sign-in: the app says it cannot reach the server and tries again.
+  // Checks are numbered, so a late answer to an older one never overrides a
+  // newer one, and a retry keeps that screen up (with "Trying…") instead of
+  // the full-screen loader.
+  const userRef = useRef(null);
+  userRef.current = user;
+  const checkSignIn = useCallback(({ retry = false } = {}) => {
     if (!tokenStore.get()) {
+      setBootError(null);
       setLoading(false);
       return;
     }
+    if (retry && (inFlight.current || userRef.current)) return;
+    const mine = ++checkSeq.current;
+    inFlight.current = true;
+    if (retry) setRetrying(true);
+    else setLoading(true);
+    const controller = typeof AbortController === 'function' ? new AbortController() : null;
+    const timer = controller ? setTimeout(() => controller.abort(), SIGN_IN_CHECK_MS) : null;
     api
-      .me()
-      .then((data) => setUser(data.user))
-      .catch(() => tokenStore.clear())
-      .finally(() => setLoading(false));
-  }, []);
+      .me(controller ? { signal: controller.signal } : undefined)
+      .then((data) => {
+        if (mine !== checkSeq.current) return;
+        setBootError(null);
+        setUser(data.user);
+      })
+      .catch((err) => {
+        if (mine !== checkSeq.current) return;
+        if (signInRefused(err)) signOut();
+        else if (!userRef.current) setBootError(err || new Error('Cannot reach the server'));
+      })
+      .finally(() => {
+        if (timer) clearTimeout(timer);
+        if (mine !== checkSeq.current) return;
+        inFlight.current = false;
+        setRetrying(false);
+        setLoading(false);
+      });
+  }, [signOut]);
+  useEffect(() => { checkSignIn(); }, [checkSignIn]);
+
+  // while it cannot reach the server: try again when the network or the app
+  // comes back, and on its own after 5, 15 and 30 seconds, then every minute
+  // while the app is in view
+  const stuck = Boolean(bootError) && !user;
+  useEffect(() => {
+    if (!stuck) return undefined;
+    let attempt = 0;
+    let timer = null;
+    const schedule = () => {
+      clearTimeout(timer);
+      if (document.visibilityState === 'hidden') return;
+      timer = setTimeout(() => {
+        attempt += 1;
+        checkSignIn({ retry: true });
+        schedule();
+      }, RETRY_GAPS_MS[Math.min(attempt, RETRY_GAPS_MS.length - 1)]);
+    };
+    const again = () => {
+      if (document.visibilityState !== 'hidden') checkSignIn({ retry: true });
+      schedule();
+    };
+    window.addEventListener('online', again);
+    document.addEventListener('visibilitychange', again);
+    schedule();
+    return () => {
+      clearTimeout(timer);
+      window.removeEventListener('online', again);
+      document.removeEventListener('visibilitychange', again);
+    };
+  }, [stuck, checkSignIn]);
 
   // What a person may do can change while TaskFlow is open (an administrator
   // gives them a new role, or takes a permission away). The app checks again
@@ -117,6 +204,9 @@ export function AuthProvider({ children }) {
 
   const signIn = useCallback(async (email, password) => {
     const data = await api.login(email, password);
+    checkSeq.current += 1;
+    inFlight.current = false;
+    setRetrying(false);
     // a new sign-in starts with no offline copies from anyone before
     await clearOfflineCopies();
     tokenStore.set(data.token);
@@ -128,13 +218,16 @@ export function AuthProvider({ children }) {
     () => ({
       user,
       loading,
+      bootError,
+      retrying,
+      retrySignIn: () => checkSignIn({ retry: true }),
       signIn,
       signOut,
       setUser,
       can: (permission) => Boolean(user?.permissions?.includes(permission)),
       canAny: (...permissions) => permissions.some((p) => user?.permissions?.includes(p)),
     }),
-    [user, loading, signIn, signOut],
+    [user, loading, bootError, retrying, checkSignIn, signIn, signOut],
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

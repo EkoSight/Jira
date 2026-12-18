@@ -21,6 +21,8 @@ import { makeRoutineTodos } from '../services/todos/routines.js';
 // the planners register themselves with the workspace reminder engine
 import '../services/workspace/personal.js';
 import '../services/workspace/rules.js';
+// the Library's date rules (TEST until an administrator switches them on)
+import '../services/library/reminders.js';
 
 const SWEEP_EVERY_MS = 10 * 60 * 1000;
 let timer = null;

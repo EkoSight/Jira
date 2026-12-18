@@ -4,7 +4,7 @@ import { AuthProvider, BrandingProvider, RefDataProvider, ToastProvider, useAuth
 import { Spinner } from './components/ui.jsx';
 import { BrandLoader } from './components/BrandMark.jsx';
 import Layout from './components/Layout.jsx';
-import Login, { ForcePasswordChange } from './pages/Login.jsx';
+import Login, { CannotReachServer, ForcePasswordChange } from './pages/Login.jsx';
 import Dashboard from './pages/Dashboard.jsx';
 import Home from './pages/Home.jsx';
 import MyWorkspace from './pages/MyWorkspace.jsx';
@@ -43,6 +43,8 @@ const SalesLead = lazy(() => import('./pages/SalesLead.jsx'));
 const ShareRecording = lazy(() => import('./pages/ShareRecording.jsx'));
 const ShareChat = lazy(() => import('./pages/ShareChat.jsx'));
 const PhoneSetup = lazy(() => import('./pages/PhoneSetup.jsx'));
+// the company library: /library, /library/s/:spaceId, /library/s/:spaceId/f/:folderId, /library/d/:id
+const Library = lazy(() => import('./pages/library/Library.jsx'));
 import { AttendanceProvider } from './state/attendance.jsx';
 import { CallSessionProvider } from './components/sales/PhoneCall.jsx';
 
@@ -222,6 +224,14 @@ function Shell() {
             </Protected>
           }
         />
+        <Route
+          path="/library/*"
+          element={
+            <Protected permission="library.view">
+              <Suspense fallback={<Spinner label="Opening the library" />}><Library /></Suspense>
+            </Protected>
+          }
+        />
         <Route path="/recognition" element={<Recognition />} />
         <Route path="/performance" element={<Performance />} />
         <Route path="/performance/:userId" element={<Performance />} />
@@ -242,8 +252,9 @@ function Shell() {
 }
 
 function Gate() {
-  const { user, loading } = useAuth();
+  const { user, loading, bootError } = useAuth();
   if (loading) return <BrandLoader label="Signing you in" />;
+  if (!user && bootError) return <CannotReachServer />;
   if (!user) return <Login />;
   if (user.must_change_password) return <ForcePasswordChange />;
   return (

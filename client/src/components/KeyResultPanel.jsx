@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import DocumentsCard from './library/DocumentsCard.jsx';
 import { api } from '../api/client.js';
 import { useAuth, useToast } from '../state/AppState.jsx';
 import { Avatar, Badge, EmptyState, Field, Icon, Modal, Spinner } from './ui.jsx';
@@ -491,6 +492,7 @@ export function KeyResultDrawer({ keyResult, tasks, canEdit, onClose, onChanged,
         {tab === 'updates' && (
           <RecordSteps type="KEY_RESULT" id={keyResult.id} label={keyResult.title} title="Steps done" compact />
         )}
+        {tab === 'updates' && <DocumentsCard type="KEY_RESULT" id={keyResult.id} compact />}
         {tab === 'updates' && (
           checkIns === null ? (
             <Spinner label="Loading updates" />
