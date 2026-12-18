@@ -510,3 +510,32 @@ export function linkVariants(input) {
   }
   return [];
 }
+
+// ---------------------------------------------------------------- (4) Also linked from
+
+/**
+ * A short piece of text that every address with this match key holds, so a
+ * query can pick out a few candidate rows by a plain substring test before
+ * each candidate's own match key is worked out and compared. Lower case
+ * (the query compares lower case); null for a key too short to be useful.
+ *
+ *   google:<id>, gfolder:<id>, canva:<id>, yt:<id>, loom:<id>  the id
+ *   the fallback key (host + path + query)                    the path, else the host
+ *
+ * It only narrows: a candidate counts only when matchKey(its address) equals
+ * the key.
+ * matchNeedle('google:1AbCdEfGhIjK') → '1abcdefghijk'; matchNeedle('example.com/price-list') → '/price-list'
+ */
+export function matchNeedle(key) {
+  if (typeof key !== 'string' || !key) return null;
+  const prefixed = /^(google|gfolder|canva|yt|loom):(.+)$/.exec(key);
+  if (prefixed) return prefixed[2].length >= 6 ? prefixed[2].toLowerCase() : null;
+  // a key shortened with a hash keeps its start, which every such address holds
+  const text = key.replace(/~[0-9a-f]{16}$/, '');
+  const slash = text.indexOf('/');
+  const host = slash >= 0 ? text.slice(0, slash) : text.split('?')[0];
+  const path = slash >= 0 ? text.slice(slash).split('?')[0] : '';
+  // a path is kept as the address shows it only when it needs no escaping
+  const needle = path.length > 1 && /^[\w\-./~]+$/.test(path) ? path : host;
+  return needle && needle.length >= 4 ? needle.toLowerCase() : null;
+}

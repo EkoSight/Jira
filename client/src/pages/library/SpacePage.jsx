@@ -26,6 +26,7 @@ import { ALSO_IN_DRIVE, DATE_WITHIN_CHOICES, dateWithinLabel } from '../../lib/l
 import { detectLink } from '../../../../shared/libraryLinks.js';
 import { useItemActions } from '../../components/library/useItemActions.js';
 import usePasteLinks from '../../components/library/usePasteLinks.js';
+import CollectionsStrip from '../../components/library/CollectionsStrip.jsx';
 
 const NO_FILTERS = { kind: '', status: '', tag: '', owner_id: '', sharing: '', starred: '', has_date_within: '' };
 const PAGE = 50;
@@ -45,7 +46,8 @@ function useReloadOnChange(load, changes) {
 /**
  * A space (/library/s/:spaceId) or a folder in it (/library/s/:spaceId/f/:folderId):
  * where it is, who can see it, its folders first, then its documents, with
- * select-several for Copy for email, Move and Archive.
+ * select-several for Copy for email, Move and Archive. At the top of a space,
+ * (4) its Collections.
  */
 export default function SpacePage() {
   const { spaceId, folderId } = useParams();
@@ -282,6 +284,9 @@ export default function SpacePage() {
         )}
         {roleWords(role) && <span className="muted">{roleWords(role)}</span>}
       </div>
+
+      {/* (4) the space's collections, at the top of the space only */}
+      {!folder && <CollectionsStrip space={space} changes={lib.changes} />}
 
       {children.length > 0 && (
         <nav className="lib-folders" aria-label="Folders">

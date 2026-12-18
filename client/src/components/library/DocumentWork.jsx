@@ -7,6 +7,7 @@ import {
   KEY_DATE_KINDS, KEY_DATE_LABELS, KEY_NOTE_MAX, REMIND_DAYS_MAX, blankKeyDate, dateTone, dayWords, groupRecords, keyDateBody, keyDateForm,
   keyDateProblem, remindWords, whenWords,
 } from '../../lib/libraryWork.js';
+import { alsoLinkedLine } from '../../lib/libraryCollections.js';
 import RemindMe from '../workspace/RemindMe.jsx';
 import { Badge, Icon, Modal, Spinner } from '../ui.jsx';
 import useReturnFocus from './useReturnFocus.js';
@@ -106,6 +107,40 @@ export function RecordPicker({ linked = [], onPick, onClose, title = 'Link to a 
         <p className="small muted" style={{ margin: 0 }}>The link shows only to people who can see both the document and the record.</p>
       </div>
     </Modal>
+  );
+}
+
+/**
+ * (4) Also linked from: where this document's address already appears in
+ * TaskFlow (a task's attached link, an organization's links, a deal's
+ * agreement…), read-only. Each record shows only to people who can see it
+ * under its own rule; the server leaves out the rest and counts none of them.
+ */
+export function AlsoLinkedFrom({ doc }) {
+  const load = useLoad((signal) => api.library.alsoLinked(doc.id, { signal }), [doc.id, doc.version?.id]);
+  const hits = load.data?.hits || [];
+  return (
+    <section className="lib-section" aria-labelledby="lib-also-head">
+      <h3 id="lib-also-head" className="lib-subhead"><Icon name="link" size={13} /> Also linked from</h3>
+      {load.status === 'loading' && !load.data && <Spinner label="Looking for the same link elsewhere" />}
+      {load.status === 'error' && !load.data && (
+        <div className="small">Could not look just now. <button type="button" className="btn-link" onClick={load.retry}>Try again</button></div>
+      )}
+      {load.data && !hits.length && <p className="small muted" style={{ margin: 0 }}>Not saved anywhere else you can see.</p>}
+      {hits.length > 0 && (
+        <ul className="lib-used lib-also">
+          {hits.map((h) => (
+            <li key={`${h.type}:${h.id}`} className="lib-also-row">
+              <Link to={h.url} className="lib-used-link lib-also-link">{h.label}</Link>
+              <span className="small muted">{alsoLinkedLine(h)}</span>
+            </li>
+          ))}
+        </ul>
+      )}
+      <p className="small muted" style={{ margin: 0 }}>
+        The same file saved as a link on a task, an organization, a deal, an application or a meeting. Only records you can see are shown. Nothing changes here.
+      </p>
+    </section>
   );
 }
 
@@ -224,6 +259,8 @@ export default function DocumentWork({ doc, onChanged }) {
         )}
         <p className="small muted" style={{ margin: 0 }}>Each link shows only to people who can see both the document and the record.</p>
       </section>
+
+      <AlsoLinkedFrom doc={doc} />
 
       {editing && (
         <KeyDateDialog item={doc} keyDate={editing.keyDate} onClose={() => setEditing(null)}

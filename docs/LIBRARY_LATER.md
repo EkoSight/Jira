@@ -176,8 +176,14 @@ space archived, version withdrawn); no request accepts `file_id`.
   (Android's Drive and Canva put the address in `text`). Everything else goes
   where it goes today.
 - **Also linked from** (read-only): where a document's address already appears
-  in TaskFlow, each shown only through that record's own rule.
-- **Collections:** one outside link for several documents ("Investor pack").
+  in TaskFlow, each shown only through that record's own rule. **Built**
+  (docs/LIBRARY.md "Also linked from"): matched by the shared match key, read
+  when asked for, nothing stored.
+- **Collections:** ~~one outside link for several documents ("Investor
+  pack")~~. **Built** as a named group inside TaskFlow instead, since outside
+  links (phase 2) were not built (docs/LIBRARY.md "Collections", migration
+  053): one space's documents in order, to open, Copy for email, Copy links
+  or Share… together. No outside link.
 - **Previews** inside the document page through the viewer's own sign-in,
   tried first, because blocked third-party cookies often show a sign-in box.
 - **Knowing the Google side.** Three ways, each needing the owner's word:

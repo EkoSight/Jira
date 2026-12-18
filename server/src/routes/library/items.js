@@ -33,6 +33,7 @@ import {
 } from '../../services/library/items.js';
 import { itemRows } from '../../services/library/rows.js';
 import { LIST_SORTS, SEARCH_SORTS, findItems, matchingFolders } from '../../services/library/search.js';
+import { matchingCollections } from '../../services/library/collections.js';
 import { replanRecord } from '../../services/workspace/reminders.js';
 import '../../services/library/reminders.js';
 
@@ -306,7 +307,9 @@ async function readPlace(scope, q) {
  * GET /search: one box for titles, kinds, tags and places (never the words
  * inside documents). Matching folders come first ("Go to folder"); filters
  * for documents leave them out. Archived documents are left out unless
- * archived=1, and counted in archived_hidden.
+ * archived=1, and counted in archived_hidden. (4) Collections whose name
+ * holds every word, in spaces the caller can see, come with the folders
+ * ("Go to collection"), each with the caller's own count.
  */
 router.get('/search', asyncHandler(async (req, res) => {
   const scope = await scopeFor(req);
@@ -326,6 +329,7 @@ router.get('/search', asyncHandler(async (req, res) => {
   res.json({
     words,
     folders: cursor || documentFilters ? [] : matchingFolders(scope, words, { spaceId: space?.id, within: folder?.id, archived }),
+    collections: cursor || documentFilters || folder ? [] : await matchingCollections(scope, req.currentUser, words, { spaceId: space?.id ?? null }),
     items: await itemRows(req.currentUser, scope, found.ids),
     total: found.total,
     archived_hidden: found.archived_hidden,

@@ -5,6 +5,7 @@ import { LibraryActionsProvider } from '../../components/library/LibraryActions.
 import DocumentPanel from '../../components/library/DocumentPanel.jsx';
 import { clearLibraryAccess, useLibraryAccess } from '../../lib/useLibraryAccess.js';
 import Checkups from './Checkups.jsx';
+import CollectionPage from './CollectionPage.jsx';
 import Dates from './Dates.jsx';
 import LibraryHome from './LibraryHome.jsx';
 import NeedsLook from './NeedsLook.jsx';
@@ -35,6 +36,8 @@ function PanelRoute() {
  * as a panel over the page it was opened from). Shown only while the Library
  * is on and the person can see a space or make one; behind the check-in
  * screen like every work page (Layout).
+ *
+ * (4) A collection is a page of its own too (s/:spaceId/c/:id).
  *
  * Space settings (s/:spaceId/manage), Needs a look (s/:spaceId/needs-look),
  * the set-up (setup), the Dates view (dates) and Check-ups (checkups) are
@@ -77,6 +80,7 @@ export default function Library() {
           <Route index element={<LibraryHome />} />
           <Route path="s/:spaceId" element={<SpacePage />} />
           <Route path="s/:spaceId/f/:folderId" element={<SpacePage />} />
+          <Route path="s/:spaceId/c/:id" element={<CollectionPage />} />
           <Route path="s/:spaceId/manage" element={<SpaceSettings />} />
           <Route path="s/:spaceId/needs-look" element={<NeedsLook />} />
           <Route path="setup" element={<SetUp />} />

@@ -373,3 +373,45 @@ lets anyone see anything they could not see before.
 - The Library's history keeps ids and codes for these (`KEY_DATE_*`,
   `RECORD_LINKED`, `RECORD_UNLINKED`, `ITEM_SENT` with the people's ids), never
   a note, an address or a place's name.
+
+### Collections and Also linked from (phase 4)
+
+No new permission. A collection belongs to one space for good, so the people
+who can see it are the space's people; inside it, each person sees only the
+documents they can see where those documents sit. Also linked from shows a
+record only to people who can see that record by its own module's rule.
+
+| Who | May |
+|---|---|
+| Anyone who can see the space | See its collections that are not archived; open one; Copy for email, Copy links and Share… the documents in it they can see |
+| Can add in the space (or everyone, with "Everyone can add" on) | Make a collection there. Its maker may rename it, change its description, add documents, take them out, reorder them and archive it while they can still add in the space |
+| The space's managers and super admins | All of that for every collection in the space; see archived collections and restore them |
+| Anyone who can see a document | See Also linked from on it: the records that hold the same file in a link column, each only if they can see that record |
+
+- **A document they cannot see is not there for them.** A document in a more
+  private folder, an archived one (counted in "archived documents not shown" only for
+  those who could otherwise see it) or one moved to another space since is
+  left out of the list, the count on the collection's card, search and the
+  limit of 100. Asking to take it out answers "Not found". Reordering lists
+  only what the caller sees; the documents they cannot see keep their places,
+  so a reorder never tells anyone they exist.
+- **Only documents of its own space.** A document is added only if the caller
+  can see it and it sits in the collection's space; any other answers "Not
+  found" (hidden) or "A collection holds documents from its own space only".
+  A collection never lets anyone see a document they could not see before.
+- **An archived collection** is seen only by the space's managers and super
+  admins. Its maker who is not a manager no longer sees it once archived.
+- **Copy for email, Copy links and Share…** copy or hand over only what is on
+  the reader's screen. TaskFlow sends nothing; the Share… choices open the
+  person's own mail or WhatsApp with the text filled in. When any of them sits
+  in a limited place, the Share… window says so above its choices.
+- **Also linked from** reads the link columns of tasks (attachments, outcome
+  evidence), accounts (their links, restricted ones only with
+  `crm.manage.any`), deals and applications (agreement, proposals, orders,
+  invoices, payments, requirement evidence, the opportunity page and the
+  submitted link) and meetings. Each record passes
+  `canSeeRecord(user, type, id)` before it is shown; the others are left out
+  and never counted. Free-text notes are not read. Nothing is stored.
+- The Library's history keeps ids only for these (`COLLECTION_*` with the
+  collection's id and, for a document added or taken out, the document's id),
+  never a name, a description, a place's name or an address.

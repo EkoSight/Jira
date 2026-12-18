@@ -769,5 +769,17 @@ export const api = {
     sendPeople: (id, params, options) => request('GET', `/library/items/${id}/send/people${qs(params)}`, undefined, options),
     sendTo: (id, data) => request('POST', `/library/items/${id}/send`, data),
     checkups: (options) => request('GET', '/library/checkups', undefined, options),
+    // phase 4 (docs/API.md, "Company library, phase 4"): Also linked from, read-only
+    alsoLinked: (id, options) => request('GET', `/library/items/${id}/also-linked`, undefined, options),
+    // Collections: named groups of documents inside one space; each reader sees only what they can see
+    collections: (spaceId, params, options) => request('GET', `/library/spaces/${spaceId}/collections${qs(params)}`, undefined, options),
+    collection: (id, options) => request('GET', `/library/collections/${id}`, undefined, options),
+    createCollection: (data) => request('POST', '/library/collections', data),
+    updateCollection: (id, data) => request('PATCH', `/library/collections/${id}`, data),
+    addToCollection: (id, itemIds) => request('POST', `/library/collections/${id}/items`, { item_ids: itemIds }),
+    removeFromCollection: (id, itemId) => request('POST', `/library/collections/${id}/items/${itemId}/end`, {}),
+    orderCollection: (id, itemIds) => request('PUT', `/library/collections/${id}/order`, { item_ids: itemIds }),
+    archiveCollection: (id) => request('POST', `/library/collections/${id}/archive`, {}),
+    restoreCollection: (id) => request('POST', `/library/collections/${id}/restore`, {}),
   },
 };

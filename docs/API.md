@@ -1834,6 +1834,87 @@ Example (`GET /library/dates`, one row):
     "work_title": "Renewal due: Sample Example brand MOU" } ] }
 ```
 
+**Collections and Also linked from (phase 4).** A collection is a named
+group of documents inside one space ("Sample Investor pack"), in the order
+its makers chose, so people can open, copy or share them together. It is not
+an outside link: TaskFlow keeps no files and makes no link for anyone outside
+the company. Also linked from lists where a document's address appears
+elsewhere in TaskFlow, worked out when read and stored nowhere. No new
+permission. Every route starts from what the caller can see: a hidden
+space, collection, document or record answers exactly like one never used,
+`404 { "error": "Not found" }`; seen but not allowed answers 403 with
+`details.code`. The history keeps ids only, never a name, a description, a
+place's name or an address.
+
+| Method | Route | Permission and notes |
+|---|---|---|
+| GET | `/library/spaces/:id/collections?archived=1` | Can see the space — `{ collections[{ id, name, description, space{ id, name }, count, position, archived, can{ edit } }], can{ make } }`, in their order. `count` is the caller's own: documents they cannot see (in a more private folder, archived, or moved to another space since) are not counted, so nothing says they exist. `archived=1` adds the archived ones after them, for the space's managers and super admins only (anyone else gets the same list as without it). `can.make` is Can add in the space |
+| POST | `/library/collections` | Can add in the space — `{ space_id, name (1 to 80), description? (up to 500), item_ids?[1..100] }` → 201, the answer of `GET /collections/:id`. It goes after the space's other collections. A web address in the name or description → 400 `HOLDS_ADDRESS`; someone who can see the space but not add in it → 403 `CANNOT_ADD`; a space already holding 50 collections that are not archived → 400 `TOO_MANY` ("Archive one first"). `item_ids` are checked as for `POST /collections/:id/items` |
+| GET | `/library/collections/:id` | Can see the space — `{ collection{ id, name, description, space, count, position, archived, can{ edit }, created_by{ id, full_name }, created_at, updated_at, archived_at }, items[document rows], archived_hidden, can{ edit, add, archive, restore } }`. `items` are the documents the caller can see where they sit, in the collection's order; archived documents are left out and counted in `archived_hidden` (only those the caller could otherwise see), and a document moved to another space since it was added is left out. An archived collection is seen only by the space's managers and super admins |
+| PATCH | `/library/collections/:id` | The space's managers and super admins, and the person who made it while they can still add in the space — `{ name?, description? }` → the answer of `GET`. Anyone else who can see it → 403 `NOT_EDITOR` ("Only the space's managers and the person who made this collection can change it"). The history (`COLLECTION_CHANGED { collection_id, fields[] }`) names the fields, never the words |
+| POST | `/library/collections/:id/items` | Its editors — `{ item_ids[1..100] }` → 201 with `added` (200 and `added: 0` when all were in it already), the answer of `GET`. Each must be a document the caller can see (404 otherwise, for the whole request), in the collection's space (400 `OTHER_SPACE`) and not archived (400 `ITEM_ARCHIVED`). Added in the order given, after the ones there; one already in it stays where it is. More than 100 in it, counting only what the caller can see → 400 `TOO_MANY`. An archived collection → 400 `ARCHIVED` |
+| POST | `/library/collections/:id/items/:itemId/end` | Its editors → the answer of `GET`. Taken out; the row is kept, ended. A document the caller cannot see, or one not in it → 404 |
+| PUT | `/library/collections/:id/order` | Its editors — `{ item_ids[] }`, exactly the documents the caller sees in it, in the new order → the answer of `GET`. Documents the caller cannot see keep their places. A list that is not that set (a document added or taken out meanwhile, a repeat, or an id the caller cannot see) → 400 `ORDER_CHANGED` ("Load it again, then try again"), the same answer whichever it is |
+| POST | `/library/collections/:id/archive` | Its editors → the answer of `GET` for the space's managers. Its maker who is not a manager no longer sees it and gets `{ archived: true, collection{ id, archived: true } }`. Nothing is removed |
+| POST | `/library/collections/:id/restore` | The space's managers and super admins (the only people who see an archived collection) → the answer of `GET`. A full space → 400 `TOO_MANY` |
+| GET | `/library/items/:id/also-linked` | Can see it — `{ hits[{ type, id, word, label, url, where[], where_words[], current }] }`, at most 30: the records whose link columns hold the same file as one of the document's versions (its current one and up to four older ones not withdrawn), matched by the shared match key of `shared/libraryLinks.js` (a Google file by its id, a Canva design by its id, a YouTube or Loom video by its id, else host, path and query), never by the raw address. Read from task attachments (`TASK_ATTACHMENT`), task outcome evidence (`TASK_EVIDENCE`), an account's links (`ORG_LINKS`, and a link from the CRM's shared library that the account uses, `ORG_SHARED_LINKS`), a deal's agreement, proposals, orders, invoices and payments (`AGREEMENT`, `PROPOSAL`, `ORDER`, `INVOICE`, `PAYMENT`), its requirement evidence (`REQUIREMENT`), an application's page and submitted link (`APPLICATION_PAGE`, `APPLICATION_SUBMITTED`) and a meeting's link (`MEETING`). Each record is shown only if `canSeeRecord` lets the caller see it, by that module's own rule (a restricted account link only for `crm.manage.any`); the others are left out and never counted. `current` is false when only an older version matched. Free-text notes and descriptions are not read. Nothing is stored |
+
+New history actions (ids only): `COLLECTION_MADE`, `COLLECTION_CHANGED`
+(`{ collection_id, fields }`), `COLLECTION_ITEM_ADDED` and
+`COLLECTION_ITEM_REMOVED` (on the document, `{ collection_id }`),
+`COLLECTION_REORDERED`, `COLLECTION_ARCHIVED`, `COLLECTION_RESTORED`
+(`{ collection_id }`).
+
+`GET /library/search` also answers `collections[{ id, name, description,
+space, count, position, archived, can }]` ("Go to collection"): collections
+that are not archived, in spaces the caller can see (within `space_id` when
+given), whose name holds every word, on the first page only, and empty when a
+document filter or a folder is set. `count` is the caller's own, as above.
+
+Example (`GET /library/spaces/2/collections`, someone who can see the space
+but not a private folder in it; the collection holds three documents, one in
+that folder):
+
+```json
+{ "collections": [ { "id": 1, "name": "Sample Investor pack", "description": "For Example Capital",
+    "space": { "id": 2, "name": "Example Capital papers" }, "count": 2, "position": 0, "archived": false,
+    "can": { "edit": false } } ],
+  "can": { "make": false } }
+```
+
+Example (`POST /library/collections`, the answer of `GET /collections/:id`; one document row shown):
+
+```json
+{ "collection": { "id": 1, "name": "Sample Investor pack", "description": "For Example Capital",
+    "space": { "id": 2, "name": "Example Capital papers" }, "count": 3, "position": 0, "archived": false,
+    "can": { "edit": true }, "created_by": { "id": 2, "full_name": "Priya Sample" },
+    "created_at": "2026-12-18T08:53:07.257Z", "updated_at": "2026-12-18T08:53:07.257Z", "archived_at": null },
+  "items": [ { "id": 1, "title": "Sample Example investor deck", "kind": "OTHER", "status": "CURRENT",
+    "space": { "id": 2, "name": "Example Capital papers" }, "folder": null, "path": [],
+    "version": { "id": 1, "no": 1, "label": "v1", "link_type": "GOOGLE_DOC",
+      "url": "https://docs.google.com/document/d/1InvDeckAbCdEfGh/edit", "added_at": "2026-12-18T08:53:07.221Z" },
+    "limited": true, "…": "…" } ],
+  "archived_hidden": 0,
+  "can": { "edit": true, "add": true, "archive": true, "restore": false } }
+```
+
+Example (`POST /library/collections/2/items`): the answer of `GET` and
+`"added": 2`. Example (`PUT /library/collections/1/order`,
+`{ "item_ids": [3, 1] }`): the answer of `GET`, with `items` in that order.
+Example (`POST /library/collections/2/archive`, its maker who is not a
+manager):
+
+```json
+{ "archived": true, "collection": { "id": 2, "archived": true } }
+```
+
+Example (`GET /library/items/1/also-linked`):
+
+```json
+{ "hits": [ { "type": "TASK", "id": 1, "word": "Task", "label": "Task LB-1 Sample investor follow-up", "url": "/?task=1",
+    "where": ["TASK_ATTACHMENT"], "where_words": ["Attached link"], "current": true } ] }
+```
+
 **Outside the API.** `GET /manifest.webmanifest` adds a Library shortcut
 (`/library`). The nightly worker removes Recent rows older than 90 days.
 Changes on the Team page (a new person, a department move, switching someone

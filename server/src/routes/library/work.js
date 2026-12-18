@@ -17,6 +17,7 @@
  *   GET  /items/:id/send/people                Send to a colleague: who can be picked
  *   POST /items/:id/send                       a bell notice to each (never Chat, never email)
  *   GET  /checkups                             Check-ups across the spaces the caller manages
+ *   GET  /items/:id/also-linked                (4) Also linked from: where its address already appears
  *
  * A hidden document, record or key date answers exactly like one never used:
  * 404 { error: 'Not found' }. Visible but not allowed answers 403 in plain
@@ -40,6 +41,7 @@ import { kindLabel } from '../../../../shared/libraryKinds.js';
 import { NOT_FOUND, canEditItem, idOf, scopeFor, visibleItem, visibleSpace } from '../../services/library/access.js';
 import { logActivity } from '../../services/library/activity.js';
 import { companyDay } from '../../services/library/dates.js';
+import { alsoLinkedFrom } from '../../services/library/alsoLinked.js';
 import {
   DATES_WITHIN_MAX, checkups, dateRows, documentAudience, isWatching, itemLinks, keyDatesOf, recordDocuments, visibleRecord,
 } from '../../services/library/work.js';
@@ -437,6 +439,20 @@ router.post('/items/:id/send', asyncHandler(async (req, res) => {
     });
   });
   res.json({ sent: ids.length, message: ids.length === 1 ? 'Sent. It is in their bell in TaskFlow.' : `Sent to ${ids.length} people. It is in their bells in TaskFlow.` });
+}));
+
+// ---------------------------------------------------------------- Also linked from (4)
+
+/**
+ * GET /items/:id/also-linked → { hits[{ type, id, word, label, url, where[], where_words[], current }] }:
+ * the records elsewhere in TaskFlow whose own link columns hold the same
+ * file (by its match key), each only when the caller can see that record
+ * under its own rule. Read-only; nothing is stored. A hidden document is 404.
+ */
+router.get('/items/:id/also-linked', asyncHandler(async (req, res) => {
+  const scope = await scopeFor(req);
+  const item = await visibleItem(scope, req.params.id);
+  res.json(await alsoLinkedFrom(req.currentUser, item));
 }));
 
 // ---------------------------------------------------------------- Check-ups

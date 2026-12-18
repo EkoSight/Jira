@@ -42,6 +42,8 @@ How it works on the inside is in `docs/LIBRARY_PLAN.md`. The routes are in
 - [Send to a colleague](#send-to-a-colleague)
 - [Check-ups (for managers)](#check-ups-for-managers)
 - [Drag to move](#drag-to-move)
+- [Collections](#collections)
+- [Also linked from](#also-linked-from)
 - [What the Library does not do](#what-the-library-does-not-do)
 
 ## Spaces, folders and documents
@@ -563,6 +565,58 @@ On a computer, drag a document (or several selected ones) onto a folder, or
 onto a crumb above, to move it there. The Move window opens on that place,
 with the same preview of who gains or loses sight of it and the same
 confirmations as **Move…**, which does the same without a mouse.
+
+## Collections
+
+A **collection** is a named group of documents in one space, such as "Sample
+Investor pack", kept in the order you choose, so you can open, copy or share
+them together. It stays inside TaskFlow: it is not a link for people outside
+the company, and it holds links like the rest of the Library, never files.
+
+- **Where.** A space's collections show in the **Collections** strip at the
+  top of the space page, each with how many documents are in it. Search finds
+  collections by name too ("Go to collection"), in the spaces you can see.
+- **What you see.** A collection is seen by the space's people. Inside it you
+  see only the documents you can see where they sit: one in a more private
+  folder you are not on is left out, and is not counted either. Archived
+  documents are left out and counted ("1 archived document not shown."); a document
+  moved to another space is left out.
+- **On the collection page.** **Open** on each document; **Copy for email**
+  copies every document you see in it, as titles with their links, ready to
+  paste into a message; **Copy links** copies the addresses, one per line;
+  **Share…** opens Gmail, your own mail app, WhatsApp or your phone's Share
+  sheet with the text filled in. TaskFlow sends nothing itself. When any of
+  them sits in a limited place, Share… says so above its choices.
+- **Who makes and changes them.** Anyone who can add documents in the space
+  can make a collection there (**New collection**). The space's managers, and
+  the person who made it while they can still add in the space, can **Add
+  documents** (from that space only), **Remove** one, **Reorder**, **Rename**
+  and **Archive** it. Up to 100 documents in a collection and 50 collections
+  in a space.
+- **Archived** collections are kept, not deleted. Only the space's managers
+  see them and can **Restore** them. Taking a document out keeps a record
+  that it was in.
+- No web addresses in a collection's name or description. The space's
+  history records what was done (made, renamed, a document added or taken
+  out, reordered, archived, restored), never the name or description.
+
+## Also linked from
+
+On a document, **Also linked from** lists the other places in TaskFlow where
+the same file is already linked: a task's attached link or outcome evidence,
+an organization's links, a deal's or application's agreement, proposals,
+orders, invoices, payments, requirement evidence, opportunity page or
+submitted link, and a meeting's link. Each shows as, for example, "Task LB-1
+Sample investor follow-up · Attached link", with a link to it.
+
+- It matches the **file**, not the exact address: an edit link and a view
+  link to the same Google file count as the same, as for "Already in the
+  library?". An older version's file counts too and says so.
+- You see only the records you can see yourself, by that record's own rule.
+  The others are left out and not counted, so nothing says they exist.
+- It is read when you open it and stored nowhere. Notes and descriptions are
+  not searched, only link fields. To say a document is used on a record, use
+  **Where it's used**.
 
 ## What the Library does not do
 

@@ -478,6 +478,10 @@ export function entryText(entry) {
       return `Linked to ${aRecord(d.entity_type)}`;
     case 'RECORD_UNLINKED':
       return `No longer linked to ${aRecord(d.entity_type)}`;
+    case 'COLLECTION_ITEM_ADDED':
+      return 'Added to a collection';
+    case 'COLLECTION_ITEM_REMOVED':
+      return 'Taken out of a collection';
     case 'ITEM_SENT': {
       const n = Array.isArray(d.people) ? d.people.length : 0;
       return `Sent to ${n === 1 ? 'a colleague' : `${n} colleagues`} as a notice in TaskFlow`;

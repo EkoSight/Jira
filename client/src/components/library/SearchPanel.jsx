@@ -3,6 +3,7 @@ import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { useRefData } from '../../state/AppState.jsx';
 import { formatDate } from '../../lib/format.js';
 import { SHARING_FILTERS, firstDocumentRow, isPhoneLike, linkOf, placePath, typeName, versionWords } from '../../lib/library.js';
+import { collectionPath, documentCount } from '../../lib/libraryCollections.js';
 import { KINDS, KIND_GROUPS } from '../../../../shared/libraryKinds.js';
 import { LINK_TYPES, LINK_TYPE_CODES } from '../../../../shared/libraryLinks.js';
 import { highlightParts } from '../../../../shared/librarySearch.js';
@@ -30,7 +31,8 @@ function Highlighted({ text, words }) {
 }
 
 /**
- * The library's search: one box, then folders ("Go to folder") and documents.
+ * The library's search: one box, then folders ("Go to folder"), (4)
+ * collections ("Go to collection") and documents.
  * ↑ and ↓ move, Enter opens, Ctrl/⌘ Enter copies the link, Shift Enter copies
  * it for email. The box is a combobox over a grid of results: the focus stays
  * in the box while the active row moves, and each row's own buttons are there
@@ -64,6 +66,8 @@ export default function SearchPanel({ inputRef, autoFocus = false, filters: show
 
   const rows = useMemo(() => [
     ...(data?.folders || []).map((f) => ({ type: 'folder', key: `f${f.id}`, folder: f })),
+    // (4) collections by name, in spaces the person can see, each with their own count
+    ...(data?.collections || []).map((c) => ({ type: 'collection', key: `c${c.id}`, collection: c })),
     ...(data?.items || []).map((item) => ({ type: 'item', key: `i${item.id}`, item })),
   ], [data]);
 
@@ -92,6 +96,7 @@ export default function SearchPanel({ inputRef, autoFocus = false, filters: show
   const openRow = (row) => {
     if (!row) return;
     if (row.type === 'folder') navigate(folderTo(row.folder));
+    else if (row.type === 'collection') navigate(collectionPath(row.collection));
     else navigate(`/library/d/${row.item.id}`, { state: panelState });
     onPicked?.();
   };
@@ -114,8 +119,8 @@ export default function SearchPanel({ inputRef, autoFocus = false, filters: show
     } else if (e.key === 'Enter') {
       if (!current || !search.searching) return;
       e.preventDefault();
-      if (current.type === 'folder') {
-        // a copy key on a folder copies nothing and never leaves the page
+      if (current.type === 'folder' || current.type === 'collection') {
+        // a copy key on a folder or a collection copies nothing and never leaves the page
         if (e.ctrlKey || e.metaKey || e.shiftKey) return;
         openRow(current);
         return;
@@ -245,6 +250,22 @@ export default function SearchPanel({ inputRef, autoFocus = false, filters: show
                           <span className="lib-result-text">
                             <span className="lib-result-title"><span className="lib-result-name"><Highlighted text={f.name} words={search.words} /></span></span>
                             <span className="lib-result-meta small muted">Go to folder{where ? ` · ${where}` : ''}</span>
+                          </span>
+                        </Link>
+                      </div>
+                    </div>
+                  );
+                }
+                if (row.type === 'collection') {
+                  const c = row.collection;
+                  return (
+                    <div key={row.key} id={id} role="row" aria-rowindex={index + 1} aria-selected={isActive} className={`lib-result is-folder ${isActive ? 'is-active' : ''}`}>
+                      <div role="gridcell" id={`${id}-main`} className="lib-result-main">
+                        <Link to={collectionPath(c)} tabIndex={-1} className="lib-result-link" onClick={() => onPicked?.()}>
+                          <span className="lib-folder-icon" aria-hidden="true"><Icon name="layers" size={18} /></span>
+                          <span className="lib-result-text">
+                            <span className="lib-result-title"><span className="lib-result-name"><Highlighted text={c.name} words={search.words} /></span></span>
+                            <span className="lib-result-meta small muted">Go to collection · {[c.space?.name, documentCount(c.count)].filter(Boolean).join(' · ')}</span>
                           </span>
                         </Link>
                       </div>

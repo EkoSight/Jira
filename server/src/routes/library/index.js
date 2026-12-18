@@ -9,7 +9,8 @@
  *
  * This file: GET /access, GET /home and (1b) POST /ask. Spaces and Needs a
  * look are in spaces.js, folders in folders.js, documents and search in
- * items.js.
+ * items.js, (3) the work around documents and (4) Also linked from in
+ * work.js, and (4) Collections in collections.js.
  */
 import { Router } from 'express';
 import { z } from 'zod';
@@ -27,6 +28,7 @@ import spaceRoutes from './spaces.js';
 import folderRoutes from './folders.js';
 import itemRoutes from './items.js';
 import workRoutes from './work.js';
+import collectionRoutes from './collections.js';
 
 const router = Router();
 
@@ -158,5 +160,7 @@ router.use(folderRoutes);
 router.use(itemRoutes);
 // (3) the library where the work is: dates, key dates, links to records, Send to a colleague, Check-ups
 router.use(workRoutes);
+// (4) Collections: named groups of documents inside one space
+router.use(collectionRoutes);
 
 export default router;

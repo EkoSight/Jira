@@ -649,6 +649,10 @@ const ACTION_WORDS = {
   ITEM_ARCHIVED: 'Archived', ITEM_RESTORED: 'Restored', VERSION_ADDED: 'New version added', LINK_FIXED: 'Link fixed',
   VERSION_FIXED: 'Link fixed', VERSION_WITHDRAWN: 'Version withdrawn', VERSION_RESTORED: 'Version restored',
   SHARING_RECORDED: 'Sharing recorded', SHARING_CHANGED: 'Sharing recorded', OWNER_CHANGED: 'Owner changed',
+  // (4) collections: the history names none of them, only what happened
+  COLLECTION_MADE: 'Made a collection', COLLECTION_CHANGED: 'Changed a collection', COLLECTION_ITEM_ADDED: 'Added to a collection',
+  COLLECTION_ITEM_REMOVED: 'Taken out of a collection', COLLECTION_REORDERED: 'Reordered a collection',
+  COLLECTION_ARCHIVED: 'Archived a collection', COLLECTION_RESTORED: 'Restored a collection',
 };
 
 /**
