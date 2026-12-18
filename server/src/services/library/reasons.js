@@ -8,6 +8,7 @@
  *
  *   WIDER_AT_GOOGLE          the recorded sharing at Google or Canva is wider than the space expects
  *   PAST_END_DATE            its end date (expires_on) has passed and no version was added after it
+ *                            (the link it was first saved with does not count, even when saved after the end date)
  *   OWNER_SWITCHED_OFF       its owner was switched off ("Give to…")
  *   OWNER_CANNOT_SEE         its owner can no longer see it ("Give to…")
  *   OLD_DRAFT                a draft for more than 60 days (no version added since)
@@ -60,6 +61,7 @@ export async function needsLookReasons(scope, spaceId, { client, today = null } 
     `SELECT i.id, i.title, i.kind, i.status, i.folder_id, i.owner_user_id, i.source_sharing, i.expires_on,
             s.expected_sharing,
             (v.added_at AT TIME ZONE $2::text)::date::text AS version_added_on,
+            (v.version_no > 1 OR v.added_at > i.created_at + interval '1 minute') AS later_version,
             (GREATEST(i.created_at, COALESCE(v.added_at, i.created_at)) AT TIME ZONE $2::text)::date::text AS draft_since,
             GREATEST(i.created_at, COALESCE(v.added_at, i.created_at)) < now() - make_interval(days => $3::int) AS old_draft,
             o.full_name AS owner_name, o.is_active AS owner_active
@@ -94,7 +96,8 @@ export async function needsLookReasons(scope, spaceId, { client, today = null } 
         actions: ['CHANGE_SHARING', 'MOVE'],
       });
     }
-    if (i.expires_on && i.expires_on < day && (!i.version_added_on || i.version_added_on <= i.expires_on)) {
+    // the link it was saved with is not a newer version: a document saved after it ended still needs a look
+    if (i.expires_on && i.expires_on < day && (!i.version_added_on || !i.later_version || i.version_added_on <= i.expires_on)) {
       const label = fieldLabel(i.kind, 'expires_on');
       push({
         code: 'PAST_END_DATE', tone: 'amber', item,

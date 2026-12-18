@@ -75,7 +75,7 @@
 
   --ink: #ffffff;
   --ink-2: #c3c2b7;
-  --ink-muted: #898781;
+  --ink-muted: #8e8c86; /* 4.5:1 or more on --surface-2 (cards in dark mode) */
 
   --brand: #3E7059;
   --on-brand: #ffffff;
@@ -217,7 +217,8 @@ button, input, select, textarea {
 .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
 .grid-3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; }
 @media (max-width: 640px) {
-  .grid-2, .grid-3 { grid-template-columns: 1fr; }
+  /* minmax(0, …): a long line that truncates must not widen the column past the screen */
+  .grid-2, .grid-3 { grid-template-columns: minmax(0, 1fr); }
 }
 
 .card {
@@ -415,7 +416,7 @@ button, input, select, textarea {
     justify-content: center;
     text-align: center;
   }
-  .mobile-nav .nav-item.active { background: transparent; color: var(--brand); }
+  .mobile-nav .nav-item.active { background: transparent; color: var(--brand-ink); } /* the text shade of the brand: readable in dark mode too */
   .mobile-nav .nav-item svg { width: 20px; height: 20px; }
 }
 

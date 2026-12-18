@@ -54,7 +54,8 @@ export default function BellItem({ n, onChanged, onClose }) {
         <div className="row wrap" style={{ gap: 6 }}>
           <button type="button" className="btn btn-sm" onClick={open}>Open</button>
           {!n.resolved_at && !n.cancelled_at && <button type="button" className="btn btn-sm btn-ghost" aria-expanded={snoozing} onClick={() => setSnoozing((s) => !s)}>Snooze</button>}
-          <Link className="btn btn-sm btn-ghost" to="/settings?tab=account#my-reminders" onClick={onClose}>Manage my reminder</Link>
+          {/* a document a colleague sent is a notice, not one of your reminders */}
+          {n.type !== 'library_sent' && <Link className="btn btn-sm btn-ghost" to="/settings?tab=account#my-reminders" onClick={onClose}>Manage my reminder</Link>}
         </div>
         {snoozing && (
           <div className="row wrap" role="group" aria-label="Snooze until" style={{ gap: 6 }}>

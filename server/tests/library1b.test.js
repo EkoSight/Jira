@@ -471,6 +471,8 @@ test('reasons: worked out when read, for the managers, only for documents they c
   ids.rWide = await addItem({ space: ids.res, title: 'Sample wide deck', fileId: '1ReasonWideAbCdE', sharing: 'ANYONE_WITH_LINK' });
   ids.rPast = await addItem({ space: ids.res, title: 'Sample Example trademark', kind: 'TRADEMARK', fileId: '1ReasonPastAbCdE', expires: -30, age: 90, versionAge: 60 });
   ids.rRenewed = await addItem({ space: ids.res, title: 'Sample renewed trademark', kind: 'TRADEMARK', fileId: '1ReasonRenewAbCd', expires: -30, age: 90, versionAge: 5 });
+  // saved only after it ended: the link it was saved with is not a newer version
+  ids.rLate = await addItem({ space: ids.res, title: 'Sample saved late trademark', kind: 'TRADEMARK', fileId: '1ReasonLateAbCdE', expires: -30, age: 5 });
   ids.rFuture = await addItem({ space: ids.res, title: 'Sample future trademark', kind: 'TRADEMARK', fileId: '1ReasonFutureAbC', expires: 30 });
   ids.rOwnerOff = await addItem({ space: ids.res, folder: ids.fData, title: 'Sample orphan sheet', owner: 'offadmin', fileId: '1ReasonOwnerOffA' });
   ids.rHidden = await addItem({ space: ids.res, folder: ids.fSigned, title: 'Sample hidden notes', owner: 'adder', fileId: '1ReasonHiddenAbC', sharing: 'DOMAIN' });
@@ -481,7 +483,7 @@ test('reasons: worked out when read, for the managers, only for documents they c
   const look = keep('GET /spaces/:id/needs-look (reasons)', await needsLook('mgr', ids.res));
   const by = (code) => look.reasons.filter((r) => r.code === code).map((r) => r.item?.id);
   assert.deepEqual(sorted(by('WIDER_AT_GOOGLE')), sorted([ids.rWide, ids.rHidden]));
-  assert.deepEqual(by('PAST_END_DATE'), [ids.rPast]);
+  assert.deepEqual(by('PAST_END_DATE'), [ids.rPast, ids.rLate]);
   assert.deepEqual(by('OWNER_SWITCHED_OFF'), [ids.rOwnerOff]);
   assert.deepEqual(by('OWNER_CANNOT_SEE'), [ids.rHidden], 'Ravi Example is not on Lotus signed\'s list');
   assert.deepEqual(by('OLD_DRAFT'), [ids.rDraft]);
@@ -519,6 +521,7 @@ test('reasons: worked out when read, for the managers, only for documents they c
   await send('mgr', 'PATCH', `/library/items/${ids.rHidden}`, { owner_user_id: ids.viewA });
   await send('mgr', 'PUT', `/library/items/${ids.rWide}/sharing`, { source_sharing: 'RESTRICTED' });
   await send('mgr', 'POST', `/library/items/${ids.rPast}/versions`, { url: gdoc('1ReasonPastV2AbC') }, 201);
+  await send('mgr', 'POST', `/library/items/${ids.rLate}/versions`, { url: gdoc('1ReasonLateV2AbC') }, 201);
   await send('mgr', 'PATCH', `/library/items/${ids.rDraft}`, { status: 'CURRENT' });
   await send('mgr', 'PATCH', `/library/items/${ids.rOwnerOff}`, { owner_user_id: ids.viewB });
   const after = await needsLook('mgr', ids.res);

@@ -32,8 +32,11 @@ import { rememberSpaces } from './spaceCache.js';
 import { useItemActions } from './useItemActions.js';
 import useReturnFocus from './useReturnFocus.js';
 
-// a stored date (YYYY-MM-DD) shown as the same day wherever the device is
-const day = (value) => (value && /^\d{4}-\d{2}-\d{2}/.test(value) ? formatDate(`${String(value).slice(0, 10)}T12:00:00Z`) : formatDate(value));
+// a stored date (YYYY-MM-DD) shown as the same day wherever the device is, always
+// with its year: "Signed on Jan 7" next to "Ends on Jan 7, 2027" reads as the same day
+const day = (value) => (value && /^\d{4}-\d{2}-\d{2}/.test(value)
+  ? new Date(`${String(value).slice(0, 10)}T12:00:00Z`).toLocaleDateString(undefined, { timeZone: 'UTC', day: 'numeric', month: 'short', year: 'numeric' })
+  : formatDate(value));
 const nameOf = (person, fallback) => person?.full_name || fallback || null;
 
 /**

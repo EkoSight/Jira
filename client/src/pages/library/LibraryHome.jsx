@@ -5,6 +5,7 @@ import { formatDate } from '../../lib/format.js';
 import { useLoad } from '../../lib/useLoad.js';
 import { audienceWords, roleWords } from '../../lib/library.js';
 import { PHONE_TAB_OF, newsLine } from '../../lib/libraryDates.js';
+import { whenWords } from '../../lib/libraryWork.js';
 import { typingIn } from '../../lib/todos.js';
 import { useLibraryAccess } from '../../lib/useLibraryAccess.js';
 import { Badge, EmptyState, Icon, Spinner } from '../../components/ui.jsx';
@@ -63,7 +64,8 @@ function ComingUp({ items, where, onStarChange }) {
     <section className={`lib-home-coming lib-coming-${where}`} aria-labelledby={`lib-head-coming-${where}`}>
       <h2 id={`lib-head-coming-${where}`} className="lib-part-head"><Icon name="calendar" size={15} /> Coming up</h2>
       <p className="small muted lib-part-note">The next 60 days, for documents you own or spaces you manage.</p>
-      <DocList items={items} label="Coming up" onStarChange={onStarChange} dateAlways />
+      {/* how many days away, in words, under each ("in 10 days", "today") */}
+      <DocList items={items} label="Coming up" onStarChange={onStarChange} dateAlways extra={(item) => whenWords(item.coming?.in_days) || null} />
     </section>
   );
 }

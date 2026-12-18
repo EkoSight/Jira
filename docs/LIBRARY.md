@@ -461,7 +461,8 @@ themselves say needs a look. These have no Resolved: they go away as soon as
 the document changes.
 
 - shared more widely at Google or Canva than the space expects (as recorded);
-- past its end date, with no newer version;
+- past its end date, with no newer version (the link it was saved with is not
+  a newer one, so a document added after it ended shows here too);
 - its owner was switched off, or can no longer see it, with **Give to…**;
 - a draft for more than 60 days;
 - a department on the space's list was switched off, but its grant still

@@ -253,6 +253,7 @@ export default function Layout({ children }) {
     [/^\/library\/s\/[^/]+\/manage/, 'Space settings'],
     [/^\/library\/s\/[^/]+\/needs-look/, 'Needs a look'],
     [/^\/library\/s\/[^/]+\/f\//, 'Library folder'],
+    [/^\/library\/s\/[^/]+\/c\//, 'Library collection'],
     [/^\/library\/s\//, 'Library space'],
     [/^\/library(\/|$)/, 'Library'],
   ];
