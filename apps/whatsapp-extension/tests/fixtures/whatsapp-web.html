@@ -24,11 +24,19 @@
       const copy = r.time
         ? `<div class="copyable-text" data-pre-plain-text="[${r.time}] ${r.out ? 'Me' : 'Them'}: "><span class="selectable-text">${r.text || ''}</span></div>`
         : '';
-      // r.side: 'class' (default: WhatsApp Web's message-in / message-out bubble), 'ticks' (only a sent tick), 'none'
+      // r.side: 'class' (default: the old message-in / message-out bubble), 'ticks' (only a sent tick), 'none',
+      // or 'real' (WhatsApp Web, December 2026: a tail icon on the first bubble of a run, unless r.tail === false,
+      // and an aria-label status on sent messages, unless r.status === false)
       const side = r.side || 'class';
       const bubble = side === 'class' ? ` message-${r.out ? 'out' : 'in'}` : '';
       const ticks = side === 'ticks' && r.out ? '<span data-icon="msg-dblcheck"></span>' : '';
-      return `<div role="row"><div data-id="${r.id}"><div class="msg${bubble}">${media}${copy}<span class="time">${r.time ? r.time.split(',')[0] : ''}</span>${ticks}</div></div></div>`;
+      const tail = side === 'real' && r.tail !== false ? `<span data-icon="tail-${r.out ? 'out' : 'in'}"></span>` : '';
+      const status = side === 'real' && r.out && r.status !== false ? '<span aria-label=" Read "></span>' : '';
+      // r.quote: a reply quoting a message from the other side (its parts must not count for this row)
+      const quote = r.quote
+        ? `<div class="quoted-mention"><div class="copyable-text" data-pre-plain-text="[${r.time || '10:00, 01/12/2026'}] ${r.out ? 'Them' : 'Me'}: "><span class="selectable-text">quoted</span></div><span data-icon="tail-${r.out ? 'in' : 'out'}"></span>${r.out ? '' : '<span aria-label="Read"></span>'}</div>`
+        : '';
+      return `<div role="row"><div data-id="${r.id}">${tail}<div class="msg${bubble}">${quote}${media}${copy}<span class="time">${r.time ? r.time.split(',')[0] : ''}</span>${ticks}${status}</div></div></div>`;
     };
     window.openChat = (key) => {
       const c = CHATS[key];

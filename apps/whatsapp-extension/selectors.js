@@ -11,7 +11,7 @@
   const TFWA = root.TFWA || (root.TFWA = {});
 
   // raised whenever what this file reads changes, and shown in the diagnose report
-  const SELECTORS_VERSION = 2;
+  const SELECTORS_VERSION = 3;
 
   const SEL = {
     app: '#app',
@@ -29,6 +29,11 @@
     out: '.message-out',
     in: '.message-in',
     outTicks: '[data-icon="msg-check"], [data-icon="msg-dblcheck"], [data-icon="msg-time"], [data-icon="msg-check-light"], [data-icon="msg-dblcheck-light"]',
+    // the bubble's tail (first bubble of a run only; the same in every language)
+    tailIn: '[data-icon="tail-in"]',
+    tailOut: '[data-icon="tail-out"]',
+    // a quoted message inside a reply: never read for the reply's own side
+    quoted: '.quoted-mention, [data-testid="quoted-message"], [aria-label="Quoted message"]',
     // parts of the page that are never read for the contact's number
     notPanel: '#main, #pane-side',
     media: {
@@ -86,23 +91,69 @@
 
   const within = (el, sel) => Boolean(el.matches?.(sel) || el.querySelector(sel) || el.closest(sel));
 
+  // elements matching sel inside the row, leaving out a quoted message's parts
+  const own = (el, sel) => [...el.querySelectorAll(sel)].filter((e) => !e.closest(SEL.quoted) || !el.contains(e.closest(SEL.quoted)));
+  const hasOwn = (el, sel) => own(el, sel).length > 0;
+
+  // the delivery status WhatsApp Web shows on sent messages only (English page)
+  const STATUS = new Set(['read', 'delivered', 'sent', 'pending']);
+  const hasStatus = (el) => own(el, '[aria-label]').some((e) => STATUS.has(e.getAttribute('aria-label').trim().toLowerCase()));
+
   /**
-   * Which side a message is on, or null when unsure: the bubble's class (one
-   * side only), else the ticks that only sent messages carry. No ticks do not
-   * mean "received": that stays null.
+   * Which side a message is on, or null when unsure. Signs of "sent": the
+   * bubble's out tail, a delivery status, the old out class or ticks. Signs of
+   * "received": the in tail, the old in class. One kind only gives the side;
+   * both kinds is a conflict (null); none stays null (no ticks do not mean
+   * "received"). readMessages may still settle a null row by its sender.
    */
   function directionOf(el) {
-    const out = within(el, SEL.out);
-    const inn = within(el, SEL.in);
-    if (out && !inn) return { direction: 'OUTBOUND', via: 'CLASS' };
-    if (inn && !out) return { direction: 'INBOUND', via: 'CLASS' };
-    if (!out && !inn && el.querySelector(SEL.outTicks)) return { direction: 'OUTBOUND', via: 'TICKS' };
+    const outVia = hasOwn(el, SEL.tailOut) ? 'TAIL' : hasStatus(el) ? 'STATUS' : within(el, SEL.out) ? 'CLASS' : hasOwn(el, SEL.outTicks) ? 'TICKS' : null;
+    const inVia = hasOwn(el, SEL.tailIn) ? 'TAIL' : within(el, SEL.in) ? 'CLASS' : null;
+    if (outVia && inVia) return { direction: null, via: 'CONFLICT' };
+    if (outVia) return { direction: 'OUTBOUND', via: outVia };
+    if (inVia) return { direction: 'INBOUND', via: inVia };
     return { direction: null, via: null };
+  }
+
+  // the sender's name in "[10:12, 18/12/2026] Name: ", compared in memory only
+  const senderOf = (pre) => {
+    const m = /^\[[^\]]*\]\s*(.*?):\s*$/.exec(String(pre || ''));
+    return m && m[1] ? m[1] : null;
+  };
+
+  /**
+   * Rows with no sign of their side get one from their sender's name, only
+   * when the rendered rows hold exactly two names, each already tied to one
+   * side (and not both the same side) by rows that showed it. Anything else
+   * stays null. The names are not kept.
+   */
+  function settleBySender(descs, pres) {
+    const names = new Map();
+    pres.forEach((pre, i) => {
+      const n = senderOf(pre);
+      if (!n) return;
+      if (!names.has(n)) names.set(n, new Set());
+      if (descs[i].direction) names.get(n).add(descs[i].direction);
+    });
+    if (names.size !== 2) return descs;
+    const sides = [...names.values()];
+    if (sides.some((s) => s.size !== 1)) return descs;
+    const [a, b] = sides.map((s) => [...s][0]);
+    if (a === b) return descs;
+    const sideOf = new Map([...names.entries()].map(([n, s]) => [n, [...s][0]]));
+    pres.forEach((pre, i) => {
+      const d = descs[i];
+      if (d.direction || d.directionVia === 'CONFLICT') return;
+      const n = senderOf(pre);
+      if (n && sideOf.has(n)) { d.direction = sideOf.get(n); d.directionVia = 'SENDER'; }
+    });
+    return descs;
   }
 
   /** One rendered message → a plain descriptor for rows.js. */
   function describe(el) {
-    const copy = el.querySelector(SEL.copyable);
+    // the row's own text, not a quoted message's (which names the quoted sender)
+    const copy = own(el, SEL.copyable)[0] || null;
     const textEl = copy ? copy.querySelector(SEL.text) : null;
     const side = directionOf(el);
     return {
@@ -123,7 +174,10 @@
     return [...doc.querySelectorAll(SEL.message)].filter((el) => !el.parentElement?.closest('[data-id]'));
   }
 
-  const readMessages = (doc = document) => messageElements(doc).map(describe);
+  function readMessages(doc = document) {
+    const descs = messageElements(doc).map(describe);
+    return settleBySender(descs, descs.map((d) => d.prePlainText));
+  }
 
   /** The element whose changes mean "new rows" (the message list), or null. */
   const listElement = (doc = document) => doc.querySelector(SEL.list);
@@ -221,7 +275,7 @@
   }
 
   Object.assign(TFWA, {
-    SELECTORS_VERSION, SEL, selfCheck, describe, directionOf, readMessages, messageElements, listElement, headerElement, headerKey, textOf,
+    SELECTORS_VERSION, SEL, selfCheck, describe, directionOf, settleBySender, senderOf, readMessages, messageElements, listElement, headerElement, headerKey, textOf,
     phoneDigits, panelNumbers, visibleChatNumber,
   });
 }(globalThis));

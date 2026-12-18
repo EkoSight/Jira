@@ -72,6 +72,7 @@
     report.recent = rows.slice(-5).map((d) => ({
       id: TFWA.idShape(d.dataId),
       side: d.direction || 'UNKNOWN',
+      side_from: d.directionVia || null,
       time: Boolean(TFWA.parsePrePlainText(d.prePlainText, { order, now })),
       media: d.media?.kind || null,
     }));
@@ -81,6 +82,7 @@
     else verdict.push(WHY[vis.reason] || 'The chat cannot be told.');
     if (oldNumbers.size && vis.number && [...oldNumbers].some((n) => n !== vis.number)) verdict.push('Message ids name another number than the page shows: the chat cannot be told for sure.');
     const unknown = sides.UNKNOWN || 0;
+    if (via.CONFLICT) verdict.push(`${via.CONFLICT} messages show signs of both received and sent: left unread on purpose.`);
     const readable = rows.length - (shapes.ALBUM || 0);
     if (rows.length === 0) verdict.push('No messages found in the open chat.');
     else if (unknown) verdict.push(`${unknown} of ${rows.length} messages: received or sent could not be read.`);

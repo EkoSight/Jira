@@ -97,3 +97,28 @@ test('diagnose: a page it cannot read says so', () => {
   assert.match(T.diagnose(null, { check: { ok: false, state: 'BROKEN' } }).verdict[0], /needs an update/);
   assert.match(T.diagnose(null, { check: { ok: false, state: 'NO_CHAT' } }).verdict[0], /Open a chat/);
 });
+
+test('sender names settle a row only when both names are tied to opposite sides', () => {
+  const pre = (name) => `[10:32 am, 17/12/2026] ${name}: `;
+  const d = (direction, via = direction ? 'TAIL' : null) => ({ direction, directionVia: via });
+  assert.equal(T.senderOf(pre('Asha: Sample')), 'Asha: Sample');
+  assert.equal(T.senderOf(null), null);
+
+  let rows = T.settleBySender([d('OUTBOUND'), d('INBOUND'), d(null), d(null)], [pre('Me'), pre('Them'), pre('Them'), pre('Me')]);
+  assert.deepEqual(rows.map((x) => [x.direction, x.directionVia]), [['OUTBOUND', 'TAIL'], ['INBOUND', 'TAIL'], ['INBOUND', 'SENDER'], ['OUTBOUND', 'SENDER']]);
+
+  // one name only, a name seen on both sides, three names, both names on one side: nothing settled
+  for (const [descs, pres] of [
+    [[d('OUTBOUND'), d(null)], [pre('Me'), pre('Me')]],
+    [[d('OUTBOUND'), d('INBOUND'), d('INBOUND'), d(null)], [pre('Me'), pre('Me'), pre('Them'), pre('Them')]],
+    [[d('OUTBOUND'), d('INBOUND'), d(null)], [pre('Me'), pre('Them'), pre('Other')]],
+    [[d('OUTBOUND'), d('OUTBOUND'), d(null)], [pre('Me'), pre('Them'), pre('Them')]],
+  ]) {
+    const out = T.settleBySender(descs, pres);
+    assert.equal(out[out.length - 1].direction, null, JSON.stringify(pres));
+  }
+
+  // a conflict row stays a conflict
+  rows = T.settleBySender([d('OUTBOUND'), d('INBOUND'), d(null, 'CONFLICT')], [pre('Me'), pre('Them'), pre('Them')]);
+  assert.deepEqual([rows[2].direction, rows[2].directionVia], [null, 'CONFLICT']);
+});

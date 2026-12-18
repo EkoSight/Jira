@@ -104,6 +104,45 @@ try {
     assert.ok(r.report.verdict.some((v) => /1 of 2 messages/.test(v)));
   });
 
+  await step('sides on the December 2026 page: tails, delivery status, then the sender name', async () => {
+    // as the user's probe saw it: a received album, five sent (tail on the first only), one received;
+    // plus a received follow-up with no tail, and a reply quoting a sent message
+    const real = (over) => ({ id: bare(), time, text: 'zebra words', side: 'real', ...over });
+    await page.evaluate((rows) => { window.defineChat('real', '+91 98000 00001', rows); window.openChat('real'); }, [
+      { id: 'album-A1B2C3D4E5F6A7B8C9D0E1F2A3B4C5D6-ABC-9', side: 'real' },
+      real({ out: true }),
+      real({ out: true, tail: false }),
+      { id: bare(), side: 'real', out: true, tail: false },
+      real({ out: true, tail: false }),
+      real({ out: true, tail: false }),
+      real({}),
+      real({ tail: false }),
+      real({ tail: false, quote: true }),
+    ]);
+    const r = await read();
+    assert.deepEqual(r.rows.map((x) => [x.side, x.via]), [
+      ['INBOUND', 'TAIL'], ['OUTBOUND', 'TAIL'], ['OUTBOUND', 'STATUS'], ['OUTBOUND', 'STATUS'], ['OUTBOUND', 'STATUS'],
+      ['OUTBOUND', 'STATUS'], ['INBOUND', 'TAIL'], ['INBOUND', 'SENDER'], ['INBOUND', 'SENDER'],
+    ]);
+    assert.ok(r.report.verdict.some((v) => /read on every message/.test(v)), JSON.stringify(r.report.verdict));
+  });
+
+  await step('sides: signs of both is a conflict, and the sender name is not used without both sides proven', async () => {
+    await page.evaluate((rows) => { window.defineChat('odd', '+91 98000 00001', rows); window.openChat('odd'); }, [
+      { id: bare(), time, text: 'zebra words', side: 'real', out: true },
+      { id: bare(), time, text: 'zebra words', side: 'real', out: true, tail: false, status: false },
+    ]);
+    let r = await read();
+    assert.deepEqual(r.rows.map((x) => x.side), ['OUTBOUND', null], 'one sender name only: the other side is not proven');
+    await page.evaluate(() => {
+      const row = document.querySelectorAll('#main [data-id]')[0];
+      row.insertAdjacentHTML('afterbegin', '<span data-icon="tail-in"></span>');
+    });
+    r = await read();
+    assert.deepEqual(r.rows.map((x) => [x.side, x.via]), [[null, 'CONFLICT'], [null, null]]);
+    assert.ok(r.report.verdict.some((v) => /both received and sent/.test(v)));
+  });
+
   await step('the report never shows message text, names or whole numbers', async () => {
     const text = JSON.stringify((await read()).report);
     assert.ok(!/zebra|quokka|Asha|\d{5,}/.test(text), text);
