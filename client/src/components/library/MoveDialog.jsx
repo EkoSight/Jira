@@ -15,14 +15,17 @@ import useReturnFocus from './useReturnFocus.js';
  * anyone else the words say whom to ask, and Move stays off. When the move
  * widens, Cancel has the focus.
  *
- * Props: { items: [document rows], space_id?, onClose, onDone }
+ * Props: { items: [document rows], space_id?, initialTarget?, onClose, onDone }.
+ * initialTarget (a placeKey, such as 'f:4:12') is the place already chosen
+ * when a drag dropped the documents on a folder: the preview and every
+ * confirmation are the same as when it is picked here.
  */
-export default function MoveDialog({ items = [], onClose, onDone }) {
+export default function MoveDialog({ items = [], initialTarget = '', onClose, onDone }) {
   useReturnFocus();
   const toast = useToast();
   const places = usePlaces();
   const cancel = useRef(null);
-  const [target, setTarget] = useState('');
+  const [target, setTarget] = useState(initialTarget || '');
   const [preview, setPreview] = useState({ status: 'idle', data: null, error: null });
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');

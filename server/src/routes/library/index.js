@@ -26,6 +26,7 @@ import { comingUp, featuredFor, newInSpaces } from '../../services/library/home.
 import spaceRoutes from './spaces.js';
 import folderRoutes from './folders.js';
 import itemRoutes from './items.js';
+import workRoutes from './work.js';
 
 const router = Router();
 
@@ -155,5 +156,7 @@ router.post('/ask', asyncHandler(async (req, res) => {
 router.use(spaceRoutes);
 router.use(folderRoutes);
 router.use(itemRoutes);
+// (3) the library where the work is: dates, key dates, links to records, Send to a colleague, Check-ups
+router.use(workRoutes);
 
 export default router;

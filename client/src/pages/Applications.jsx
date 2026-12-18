@@ -10,6 +10,7 @@ import { api } from '../api/client.js';
 import { useAuth, useRefData, useToast } from '../state/AppState.jsx';
 import { Badge, Modal, Spinner, Who } from '../components/ui.jsx';
 import RemindMe from '../components/workspace/RemindMe.jsx';
+import DocumentsCard from '../components/library/DocumentsCard.jsx';
 import { OriginPanel } from '../components/workspace/OriginPanel.jsx';
 import { ProjectsForDeal } from '../components/projects/ProjectLinks.jsx';
 import RecordSteps from '../components/todos/RecordSteps.jsx';
@@ -338,6 +339,7 @@ export function ApplicationDetail() {
 
       <ProjectsForDeal opportunityId={a.id} won={a.status === 'WON'} />
       <RecordSteps type="APPLICATION" id={a.id} label={a.name} />
+      <DocumentsCard type="APPLICATION" id={a.id} />
 
       {dialog === 'submit' && <SubmitDialog app={a} onClose={() => setDialog(null)} onDone={() => { setDialog(null); reload(); }} />}
       {dialog === 'update' && <UpdateDialog app={a} kinds={d.update_kinds} onClose={() => setDialog(null)} onDone={() => { setDialog(null); reload(); }} />}

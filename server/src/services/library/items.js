@@ -26,6 +26,7 @@ import {
   NOT_FOUND, audienceOf, canEditItem, canManageSpace, canSeePlace, folderChain, idOf, itemVisibleSql, libraryScope,
   limitedPlace, loadPeople, placeState,
 } from './access.js';
+import { KEY_DATE_LABELS, RECORD_WORDS, dayWords } from '../../../../shared/libraryWork.js';
 import { CHANNEL_WORDS, itemClaims } from './claims.js';
 import { REPORT_WORDS, raiseFlag } from './flags.js';
 import { itemRows } from './rows.js';
@@ -404,6 +405,10 @@ const placeWords = (space, folder) => {
   if (space && space.id === null) return space.name;
   return [space?.name, ...(folder ? [folder.name] : [])].filter(Boolean).join(' › ');
 };
+const aRecord = (type) => {
+  const w = (RECORD_WORDS[type] || 'record').toLowerCase();
+  return `${/^[aeiou]/.test(w) ? 'an' : 'a'} ${w}`;
+};
 const typeWords = (type, host) => (type ? `${linkLabel(type)}${host ? ` (${host})` : ''}` : (host || 'a link'));
 
 /**
@@ -459,6 +464,24 @@ export function entryText(entry) {
       return `A report (${REPORT_WORDS[d.reason] || 'a problem'}) was cleared when ${d.how === 'NEW_VERSION' ? 'a new version was added' : 'the link was fixed'}`;
     case 'FLAG_RESOLVED':
       return 'A Needs a look item about it was resolved';
+    case 'KEY_DATE_ADDED':
+      return `Added a key date: ${KEY_DATE_LABELS[d.kind] || 'Other'}${d.due_on ? ` on ${dayWords(d.due_on)}` : ''}`;
+    case 'KEY_DATE_CHANGED':
+      return 'Changed a key date';
+    case 'KEY_DATE_DONE':
+      return `Marked a key date done: ${KEY_DATE_LABELS[d.kind] || 'Other'}`;
+    case 'KEY_DATE_REOPENED':
+      return `Reopened a key date: ${KEY_DATE_LABELS[d.kind] || 'Other'}`;
+    case 'KEY_DATE_ENDED':
+      return `Removed a key date: ${KEY_DATE_LABELS[d.kind] || 'Other'}`;
+    case 'RECORD_LINKED':
+      return `Linked to ${aRecord(d.entity_type)}`;
+    case 'RECORD_UNLINKED':
+      return `No longer linked to ${aRecord(d.entity_type)}`;
+    case 'ITEM_SENT': {
+      const n = Array.isArray(d.people) ? d.people.length : 0;
+      return `Sent to ${n === 1 ? 'a colleague' : `${n} colleagues`} as a notice in TaskFlow`;
+    }
     default:
       return entry.action ? entry.action.toLowerCase().replace(/_/g, ' ').replace(/^./, (ch) => ch.toUpperCase()) : 'Changed';
   }

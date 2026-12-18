@@ -335,3 +335,41 @@ the Library, and to the super admins. Nobody else hears it, and the asker
 never hears their own. It names no space and nothing about what the asker
 could not see. It stays in the app: it is never sent to Google Chat or by
 email. Five an hour per person.
+
+### The library where the work is (phase 3)
+
+No new permission. Everything here starts from who can see the document, and
+for records elsewhere in TaskFlow from that record's own rule. Nothing here
+lets anyone see anything they could not see before.
+
+| Who | May |
+|---|---|
+| Anyone who can see a document | See its key dates and their notes; follow its dates (for themselves only); set their own Remind me on it; see the records it is linked to that they can also see; link it to a record they can see; send it to a colleague who can see it |
+| The document's owner, the person who added it, the space's managers and super admins | Add, change, mark done and remove key dates (patents and trademarks); unlink any link on it |
+| The person who made a link | Unlink it |
+| The space's managers and super admins | Check-ups for the spaces they manage (nothing for other spaces) |
+| `settings.manage` | Switch the Library's date reminders Off, Test mode or Live (Settings → Workspace → Library reminders) |
+
+- **Dates view.** Only documents the reader can see, in places that are not
+  archived. A task or to-do made from a date in a limited place has a general
+  title ("Renewal due: see Library"), because everyone who can see a task
+  reads its title; it links to the document, which opens only for its own
+  people.
+- **Where it's used** shows a link only to people who can see both the
+  document and the record. A record or document they cannot see is left out,
+  never counted, and asking for it answers "Not found".
+- **Send to a colleague** lists, and accepts, only people who can see the
+  document now. The notice stays in the bell (never Chat, never email), and
+  the bell checks again when it is read: someone who lost access since reads
+  "This item is not available to you".
+- **Reminders for dates** go to the owner and followers only while they can
+  see the document, checked when planned and again just before each send
+  (`canSeeRecord(user, 'LIBRARY_ITEM', id)`). Following a document gives no
+  access. For a document in a limited place, Chat and email leave out its
+  title and any key date note; the bell, which checks access when read, shows
+  them. No bell notice about a library document is relayed to Chat by the
+  alert relay (`neverRelayed`), so the only Chat words are the ones without the
+  title. The reminders start in Test mode with nobody to receive them.
+- The Library's history keeps ids and codes for these (`KEY_DATE_*`,
+  `RECORD_LINKED`, `RECORD_UNLINKED`, `ITEM_SENT` with the people's ids), never
+  a note, an address or a place's name.

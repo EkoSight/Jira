@@ -41,7 +41,7 @@ export default function BellItem({ n, onChanged, onClose }) {
   }
   return (
     <div className={`activity-line ws-bell${n.resolved_at || n.cancelled_at ? ' ws-bell-done' : ''}`} style={{ borderBottom: '1px solid var(--border)', padding: '9px 0' }}>
-      <Icon name="clock" />
+      <Icon name={n.entity_type === 'LIBRARY_ITEM' ? 'folder' : 'clock'} />
       <div className="grow stack-sm" style={{ gap: 4 }}>
         <div className="row wrap" style={{ gap: 6 }}>
           <strong>{n.title}</strong>
@@ -50,6 +50,7 @@ export default function BellItem({ n, onChanged, onClose }) {
           {n.cancelled_at && <Badge>No longer applies</Badge>}
         </div>
         {n.body && <div className="small muted" style={{ whiteSpace: 'pre-line' }}>{n.body}</div>}
+        {n.type === 'library_sent' && <span className="small muted">Library · sent to you by a colleague</span>}
         <div className="row wrap" style={{ gap: 6 }}>
           <button type="button" className="btn btn-sm" onClick={open}>Open</button>
           {!n.resolved_at && !n.cancelled_at && <button type="button" className="btn btn-sm btn-ghost" aria-expanded={snoozing} onClick={() => setSnoozing((s) => !s)}>Snooze</button>}

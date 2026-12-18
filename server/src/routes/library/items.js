@@ -33,8 +33,19 @@ import {
 } from '../../services/library/items.js';
 import { itemRows } from '../../services/library/rows.js';
 import { LIST_SORTS, SEARCH_SORTS, findItems, matchingFolders } from '../../services/library/search.js';
+import { replanRecord } from '../../services/workspace/reminders.js';
+import '../../services/library/reminders.js';
 
 const router = Router();
+
+/**
+ * Plans the date reminders again for documents whose dates, owner, place or
+ * archive state may have changed. A failed plan is logged, never an error
+ * for the request: the reminder worker's sweep plans them again.
+ */
+async function replanDocs(ids) {
+  for (const id of new Set(ids)) await replanRecord('LIBRARY_ITEM', id);
+}
 
 // ---------------------------------------------------------------- the fields a request may carry
 
@@ -479,6 +490,7 @@ router.post('/items', asyncHandler(async (req, res) => {
       versionLabel: body.version_label ?? null, versionNote: body.version_note ?? null, duplicate: body.confirm_duplicate === true,
     });
   });
+  await replanDocs([itemId]);
   res.status(201).json({ item: (await answer(req, itemId)).item });
 }));
 
@@ -545,6 +557,7 @@ router.post('/items/bulk', asyncHandler(async (req, res) => {
     }
     return out;
   });
+  await replanDocs(savedIds.map((s) => s.id));
   const rows = await itemRows(req.currentUser, scope, savedIds.map((s) => s.id));
   const byId = new Map(rows.map((r) => [r.id, r]));
   res.json({
@@ -702,6 +715,7 @@ router.post('/items/move', asyncHandler(async (req, res) => {
     }
     return { ids: body.item_ids, change: plan.change, moved: plan.moving.length };
   });
+  await replanDocs(result.ids);
   res.json({
     moved: result.moved,
     items: await itemRows(req.currentUser, scope, [...new Set(result.ids)]),
@@ -732,6 +746,7 @@ router.post('/items/archive', asyncHandler(async (req, res) => {
     }
     return rows.length;
   });
+  await replanDocs(ids);
   res.json({ archived, items: await itemRows(req.currentUser, scope, ids) });
 }));
 
@@ -796,6 +811,7 @@ router.patch('/items/:id', asyncHandler(async (req, res) => {
       detail: { fields: [...new Set(fields.map((f) => f.split(' = ')[0]))], changes },
     });
   });
+  await replanDocs([item.id]);
   res.json(await answer(req, item.id));
 }));
 
@@ -869,6 +885,7 @@ router.post('/items/:id/versions', asyncHandler(async (req, res) => {
     // a new version answers the open reports ("Doesn't open", "Out of date"…)
     await clearReports(c, { itemId: row.id, how: 'NEW_VERSION', actorId: req.currentUser.id });
   });
+  await replanDocs([item.id]);
   res.status(201).json(await answer(req, item.id));
 }));
 
@@ -1037,6 +1054,7 @@ router.post('/items/:id/restore', asyncHandler(async (req, res) => {
     );
     if (rows[0]) await logActivity(c, { space_id: rows[0].space_id, folder_id: rows[0].folder_id, item_id: item.id, actor_id: req.currentUser.id, action: 'ITEM_RESTORED' });
   });
+  await replanDocs([item.id]);
   res.json(await answer(req, item.id));
 }));
 

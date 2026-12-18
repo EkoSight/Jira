@@ -153,6 +153,13 @@ export default function WorkspaceSettings() {
   const saveMode = async (reminderMode) => {
     try { setCfg(await api.put('/workspace/settings', { reminderMode })); toast.success(reminderMode === 'TEST' ? 'Test mode: only you receive workspace reminders' : 'Saved'); } catch (err) { toast.error(err); }
   };
+  // the Library's date reminders: their own switch, TEST until an administrator says Live
+  const saveLibraryMode = async (libraryReminderMode) => {
+    try {
+      setCfg(await api.put('/workspace/settings', { libraryReminderMode }));
+      toast.success(libraryReminderMode === 'TEST' ? 'Test mode: only you receive Library reminders' : libraryReminderMode === 'LIVE' ? 'Library reminders are live' : 'Library reminders are off');
+    } catch (err) { toast.error(err); }
+  };
   if (!data || !cfg) return <Spinner label="Loading the workspace settings" />;
   const ids = cfg.rollout.departmentIds;
   return (
@@ -222,6 +229,24 @@ export default function WorkspaceSettings() {
           </div>
         </div>
       </section>
+
+      {cfg.modules?.library && (
+        <section className="card lib-reminder-card">
+          <div className="card-head"><h2>Library reminders</h2><Badge tone={cfg.libraryReminderMode === 'LIVE' ? 'good' : 'warning'}>{cfg.libraryReminderMode === 'LIVE' ? 'Live' : cfg.libraryReminderMode === 'OFF' ? 'Off' : 'Test mode'}</Badge></div>
+          <div className="card-pad stack-sm">
+            <p className="small muted" style={{ margin: 0 }}>
+              Reminders for the Library&apos;s dates: ends and valid-until (30 and 7 days before), notice and review dates, and the key dates of patents and trademarks. They go to the document&apos;s owner and the people who follow its dates, and only while they can see it. They start in test mode with nobody to receive them, so nothing is sent until an administrator chooses. Choosing Test mode here sends them to you alone; the delivery log shows what would have gone to others. In Chat and email a document in a limited place is not named.
+            </p>
+            <div className="row wrap" style={{ gap: 8 }}>
+              {['OFF', 'TEST', 'LIVE'].map((m) => (
+                <button key={m} type="button" className={`btn btn-sm${(cfg.libraryReminderMode || 'TEST') === m ? ' btn-primary' : ''}`} aria-pressed={(cfg.libraryReminderMode || 'TEST') === m} onClick={() => saveLibraryMode(m)}>
+                  {{ OFF: 'Off', TEST: 'Test mode', LIVE: 'Live' }[m]}
+                </button>
+              ))}
+            </div>
+          </div>
+        </section>
+      )}
 
       <section className="card">
         <div className="card-head"><h2>Templates</h2><button type="button" className="btn btn-sm" onClick={() => setEditing('new')}>New template</button></div>

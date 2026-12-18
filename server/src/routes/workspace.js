@@ -27,6 +27,8 @@ import { RULES, cancelMine, effectivePref, occurrencesFor, replanMine, replanRec
 import { addPersonalReminder, cancelPersonalReminder, changePersonalReminder, myPersonalReminders } from '../services/workspace/personal.js';
 import { ENTITY_TYPES } from '../services/workspace/access.js';
 import '../services/workspace/rules.js';
+import '../services/library/reminders.js';
+import { canUseLibrary } from '../services/library/access.js';
 import { projectsWidget } from '../services/projects/workspace.js';
 import { cancelMeeting, confirmMeeting, createMeeting, myMeetings, proposeTime, recordOutcome, rescheduleMeeting } from '../services/workspace/meetings.js';
 import { canSeeRecord, recordLabel, timeZoneList, validTimeZone } from '../services/workspace/access.js';
@@ -218,7 +220,10 @@ router.get('/reminders', asyncHandler(async (req, res) => {
   ]);
   const mine = prefs.get(user.id) || {};
   const crm = settings.crm?.enabled !== false && hasPermission(user, 'crm.view');
-  const rules = Object.entries(RULES).filter(([, r]) => r.entity !== 'DEAL' && r.entity !== 'APPLICATION' ? true : crm).map(([key, r]) => {
+  // the Library's rules only for people who can use the Library while it is on
+  const library = settings.library?.enabled !== false && canUseLibrary(user);
+  const reaches = (r) => (r.library ? library : r.entity !== 'DEAL' && r.entity !== 'APPLICATION' ? true : crm);
+  const rules = Object.entries(RULES).filter(([, r]) => reaches(r)).map(([key, r]) => {
     const p = effectivePref(mine, key);
     return {
       key, group: r.group, label: r.label, description: r.description, opt_in: Boolean(r.optIn), personal: Boolean(r.personal),
@@ -241,6 +246,7 @@ router.get('/reminders', asyncHandler(async (req, res) => {
     // why email cannot reach me, when it cannot
     email_why: !ts.email.ready ? ts.email.reason : how?.undeliverable ? 'Your email address bounced; an administrator can clear the mark once it is fixed' : null,
     mode: ws.reminderMode,
+    ...(library ? { library_mode: ws.libraryReminderMode } : {}),
     timezone: user.timezone || ws.timezone, timezone_is_personal: Boolean(user.timezone), company_timezone: ws.timezone,
   });
 }));
@@ -534,6 +540,8 @@ router.put('/settings', requirePermission('settings.manage'), asyncHandler(async
   const body = z.object({
     rollout: z.object({ mode: z.enum(ROLLOUT_MODES), departmentIds: z.array(z.number().int().positive()).max(100) }).optional(),
     reminderMode: z.enum(REMINDER_MODES).optional(),
+    // the Library's date reminders: their own switch (TEST until an administrator says LIVE)
+    libraryReminderMode: z.enum(REMINDER_MODES).optional(),
     // switching a module off hides it everywhere; its data is kept
     modules: z.object({ projects: z.boolean().optional(), todos: z.boolean().optional(), library: z.boolean().optional() }).optional(),
   }).parse(req.body || {});
@@ -547,6 +555,11 @@ router.put('/settings', requirePermission('settings.manage'), asyncHandler(async
     next.reminderMode = body.reminderMode;
     // in test mode the administrator who switched it is the one person who receives anything
     if (body.reminderMode === 'TEST') next.testRecipientId = req.currentUser.id;
+  }
+  if (body.libraryReminderMode) {
+    next.libraryReminderMode = body.libraryReminderMode;
+    // the same rule: in test mode only the administrator who chose it receives anything
+    if (body.libraryReminderMode === 'TEST') next.libraryTestRecipientId = req.currentUser.id;
   }
   await updateSetting('workspace', next, req.currentUser.id);
   res.json(await settingsWithModules());

@@ -25,6 +25,11 @@
  *
  * Channels: the TaskFlow bell, and Google Chat for people who connected it.
  * Email and push are not available.
+ *
+ * The Library's date rules (group 'Library', `library: true`) have their own
+ * TEST / LIVE switch (workspace.libraryReminderMode), and a planner may give
+ * `outside` words: what Chat and email say instead of the bell's title (a
+ * document in a limited place is never named there).
  */
 import { query, withTransaction } from '../../db/pool.js';
 import { config } from '../../config.js';
@@ -107,6 +112,33 @@ export const RULES = {
     group: 'Projects', label: 'Time for a project update',
     description: 'When an active project has had no lead\'s update for 14 days, to its lead.',
     defaults: { enabled: true, at: '09:00', chat: true }, entity: 'PROJECT',
+  },
+  // the company library (services/library/reminders.js): to the document's owner and the people
+  // who follow it, while they can see it; Draft and Current documents; coverable by a manager of its space
+  LIBRARY_ENDS_30: {
+    group: 'Library', label: 'A document ends, 30 days before',
+    description: 'Ends on or Valid until, 30 days before, for a document you look after or follow.',
+    defaults: { enabled: true, at: '09:00', chat: true }, entity: 'LIBRARY_ITEM', coverable: true, library: true,
+  },
+  LIBRARY_ENDS_7: {
+    group: 'Library', label: 'A document ends, 7 days before',
+    description: 'Ends on or Valid until, 7 days before.',
+    defaults: { enabled: true, at: '09:00', chat: true }, entity: 'LIBRARY_ITEM', coverable: true, library: true,
+  },
+  LIBRARY_NOTICE: {
+    group: 'Library', label: 'Renew or give notice by, 14 days before',
+    description: 'The last day to renew an agreement or give notice (its end date minus the notice period), 14 days before.',
+    defaults: { enabled: true, at: '09:00', chat: true }, entity: 'LIBRARY_ITEM', coverable: true, library: true,
+  },
+  LIBRARY_REVIEW: {
+    group: 'Library', label: 'A policy is due for review, 7 days before',
+    description: 'The Review by date of a policy or procedure, 7 days before.',
+    defaults: { enabled: true, at: '09:00', chat: true }, entity: 'LIBRARY_ITEM', coverable: true, library: true,
+  },
+  LIBRARY_KEY_DATE: {
+    group: 'Library', label: 'Key dates of patents and trademarks',
+    description: 'Each key date (a reply, a hearing, a renewal) as many days before as was chosen for it, and a patent\'s next fee 30 days before.',
+    defaults: { enabled: true, at: '09:00', chat: true }, entity: 'LIBRARY_ITEM', coverable: true, library: true,
   },
   PERSONAL: {
     group: 'Your own', label: 'Remind me about this',
@@ -329,8 +361,22 @@ async function stillWanted(runner, o, now) {
   return { ok: false, why: !same ? (why || 'No longer needed') : same.recipientId !== o.recipient_id ? 'Now someone else\'s' : 'The date changed' };
 }
 
-/** The deal's escalation point, for cover while away (deals and applications only). */
+/**
+ * Who covers while the person is away: the deal's escalation point (deals and
+ * applications), or a manager of the library document's space (named, active;
+ * the first by name). Access is checked by the caller.
+ */
 async function coverPerson(runner, o) {
+  if (o.entity_type === 'LIBRARY_ITEM') {
+    const { rows } = await runner.query(
+      `SELECT u.* FROM library_items i
+         JOIN library_space_access a ON a.space_id = i.space_id AND a.role = 'MANAGE' AND a.ended_at IS NULL
+         JOIN users u ON u.id = a.user_id
+        WHERE i.id = $1 AND u.is_active AND u.id <> $2
+        ORDER BY u.full_name, u.id LIMIT 1`, [o.entity_id, o.recipient_id],
+    );
+    return rows[0] || null;
+  }
   if (!['DEAL', 'APPLICATION'].includes(o.entity_type)) return null;
   const { rows } = await runner.query(
     `SELECT u.* FROM opportunities op JOIN users u ON u.id = op.escalation_owner_id
@@ -432,15 +478,21 @@ export async function sendDueOccurrences(now = new Date(), { limit = 300 } = {})
       if (!rule.personal && o.rule_key !== 'MEETING_START' && inQuietHours(now, { ...ts, timezone: tz })) {
         await finish('PENDING', `Held until quiet hours end (${ts.quietStart}–${ts.quietEnd})`, { remindAt: quietEnds(now, ts, tz) }); continue;
       }
-      const test = ws.reminderMode !== 'LIVE' && !rule.personal;
-      if (ws.reminderMode === 'OFF' && !rule.personal) { await finish('SKIPPED', 'Workspace reminders are switched off'); continue; }
-      if (test && Number(ws.testRecipientId) !== recipient.id) { await finish('WOULD_SEND', 'Test mode: would have been sent'); continue; }
+      // the Library's rules follow their own switch; every other rule the workspace's
+      const mode = rule.library ? ws.libraryReminderMode : ws.reminderMode;
+      const testRecipientId = rule.library ? ws.libraryTestRecipientId : ws.testRecipientId;
+      const test = mode !== 'LIVE' && !rule.personal;
+      if (mode === 'OFF' && !rule.personal) { await finish('SKIPPED', rule.library ? 'Library reminders are switched off' : 'Workspace reminders are switched off'); continue; }
+      if (test && Number(testRecipientId) !== recipient.id) { await finish('WOULD_SEND', 'Test mode: would have been sent'); continue; }
 
       const label = await recordLabel(o.entity_type, o.entity_id);
       const words = await check.planner.words(client, o, { now, tz: tzOf(recipient, ws.timezone), label, recipient, owner: u });
       const reason = coverNote || words.why;
       const title = `${test ? 'TEST · ' : ''}${words.title}`;
       const body = [words.body, reason ? `Why you: ${reason}` : null].filter(Boolean).join('\n');
+      // what leaves TaskFlow (Chat, email): the planner's outside words when it gave them, else the bell's
+      const outTitle = words.outside ? `${test ? 'TEST · ' : ''}${words.outside.title}` : title;
+      const outBody = words.outside ? [words.outside.body, reason ? `Why you: ${reason}` : null].filter(Boolean).join('\n') : body;
       const { rows: n } = await client.query(
         `INSERT INTO notifications (user_id, type, title, body, entity_type, entity_id, occurrence_id, reason, updated_at,
                                     task_id, crm_lead_id, account_id)
@@ -453,7 +505,7 @@ export async function sendDueOccurrences(now = new Date(), { limit = 300 } = {})
         const route = await chatRoute(recipient.id, client, ts);
         if (route.ok && route.instant) {
           outboxKey = `ws-reminder:${o.id}`;
-          const text = [`${test ? '*TEST* · ' : ''}⏰ *${chatText(title)}*`, ...body.split('\n').map(chatText), chatAnchor(appUrl(label?.url || '/'), 'Open in TaskFlow')].join('\n');
+          const text = [`${test ? '*TEST* · ' : ''}⏰ *${chatText(outTitle)}*`, ...outBody.split('\n').map(chatText), chatAnchor(appUrl(label?.url || '/'), 'Open in TaskFlow')].join('\n');
           await client.query(
             `INSERT INTO chat_outbox (dedupe_key, space_name, user_id, kind, payload) VALUES ($1, $2, $3, 'WORKSPACE_REMINDER', $4)
              ON CONFLICT (dedupe_key) DO NOTHING`,
@@ -473,7 +525,7 @@ export async function sendDueOccurrences(now = new Date(), { limit = 300 } = {})
         else {
           const q = await queueReminderEmail(client, {
             userId: recipient.id, address: cp.email, kind: 'WORKSPACE', now, timezone: tz, cap: ts.email.dailyCap,
-            item: { subject: title, title: words.title, lines: body.split('\n'), url: appUrl(label?.url || '/'), button: 'Open in TaskFlow', test },
+            item: { subject: outTitle, title: words.outside ? words.outside.title : words.title, lines: outBody.split('\n'), url: appUrl(label?.url || '/'), button: 'Open in TaskFlow', test },
           });
           if (q.capped) emailNote = `Not emailed: daily email limit reached (${ts.email.dailyCap})`;
           else emailKey = q.key;

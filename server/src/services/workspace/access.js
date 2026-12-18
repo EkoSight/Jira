@@ -10,8 +10,21 @@ import { getSettings } from '../settings.js';
 import { canSee, crmScope } from '../sales/core.js';
 import { canSeeTask } from '../taskAccess.js';
 import { canSeeProject } from '../projects/index.js';
+import { canSeePlace, libraryScope } from '../library/access.js';
 
-export const ENTITY_TYPES = ['TASK', 'LEAD', 'DEAL', 'APPLICATION', 'MEETING', 'ACCOUNT', 'KEY_RESULT', 'OBJECTIVE', 'PROJECT', 'TODO'];
+export const ENTITY_TYPES = ['TASK', 'LEAD', 'DEAL', 'APPLICATION', 'MEETING', 'ACCOUNT', 'KEY_RESULT', 'OBJECTIVE', 'PROJECT', 'TODO', 'LIBRARY_ITEM'];
+
+/**
+ * A library document: the Library's one rule (services/library/access.js),
+ * asked of where the document sits now. Being its owner, a watcher or the
+ * person who set a reminder never counts on its own.
+ */
+async function libraryItemVisible(user, id) {
+  const scope = await libraryScope(user);
+  if (!scope.canUse || !scope.spaceIds.length) return false;
+  const { rows } = await query('SELECT space_id, folder_id FROM library_items WHERE id = $1', [id]);
+  return Boolean(rows[0]) && canSeePlace(scope, rows[0].space_id, rows[0].folder_id);
+}
 
 /** A task: the one rule (services/taskAccess.js), and it must exist. */
 const taskVisible = (user, id) => canSeeTask(user, id);
@@ -70,6 +83,8 @@ export async function canSeeRecord(user, type, id, settings = null) {
       const { rows } = await query('SELECT 1 FROM todos WHERE id = $1 AND owner_user_id = $2 AND archived_at IS NULL', [n, user.id]);
       return rows.length > 0;
     }
+    // the Library answers "not found" while it is off
+    case 'LIBRARY_ITEM': return s.library?.enabled !== false && libraryItemVisible(user, n);
     default: return false;
   }
 }
@@ -88,6 +103,7 @@ export async function recordLabel(type, id) {
     case 'OBJECTIVE': { const r = await one('SELECT title FROM objectives WHERE id = $1'); return r && { label: r.title, url: `/goals/${id}` }; }
     case 'PROJECT': { const r = await one('SELECT name FROM projects WHERE id = $1'); return r && { label: r.name, url: `/projects/${id}` }; }
     case 'TODO': { const r = await one('SELECT title FROM todos WHERE id = $1'); return r && { label: r.title, url: '/todos' }; }
+    case 'LIBRARY_ITEM': { const r = await one('SELECT title FROM library_items WHERE id = $1'); return r && { label: r.title, url: `/library/d/${id}` }; }
     default: return null;
   }
 }

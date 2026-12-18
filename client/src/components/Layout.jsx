@@ -96,8 +96,10 @@ const ATTENDANCE_TYPES = {
 const MARKETING_TYPES = { marketing_review: '/marketing?tab=overview', marketing: '/marketing?tab=contacts' };
 // the sales CRM's notices without a lead or organization on them
 const SALES_TYPES = { crm_approval: '/sales?tab=approvals', crm_automation: '/sales', crm_reminder: '/sales', crm_escalation: '/sales?tab=day&team=1', crm_report: '/sales?tab=reports', crm_stale_digest: '/sales?tab=leads&view=stale' };
-// the Library's notices: someone asking for a document they could not find
-const LIBRARY_TYPES = { library_ask: '/library' };
+// the Library's notices: someone asking for a document they could not find, and
+// a document sent by a colleague (that one carries the document, so the bell
+// opens it through the record check, BellItem)
+const LIBRARY_TYPES = { library_ask: '/library', library_sent: '/library' };
 const noticeRoute = (type) => ATTENDANCE_TYPES[type] || MARKETING_TYPES[type] || SALES_TYPES[type] || LIBRARY_TYPES[type] || null;
 
 // picked by route rather than position, so adding a nav item never silently
@@ -246,6 +248,8 @@ export default function Layout({ children }) {
   const LIBRARY_TITLES = [
     [/^\/library\/d\//, 'Library document'],
     [/^\/library\/setup/, 'Set up the library'],
+    [/^\/library\/dates/, 'Library dates'],
+    [/^\/library\/checkups/, 'Library check-ups'],
     [/^\/library\/s\/[^/]+\/manage/, 'Space settings'],
     [/^\/library\/s\/[^/]+\/needs-look/, 'Needs a look'],
     [/^\/library\/s\/[^/]+\/f\//, 'Library folder'],

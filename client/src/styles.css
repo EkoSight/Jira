@@ -5651,3 +5651,86 @@ details.lib-settings-card > summary .lib-subhead, .lib-settings-card > .lib-subh
   .lib-kind-fields .input { min-height: 40px; }
   .lib-date-badge .badge { white-space: normal; }
 }
+
+/* ---- the library, phase 3: the library where the work is. Key dates,
+   Follow and Remind me, Where it's used, Send to a colleague, the Documents
+   card on records, the Dates view, Check-ups, drag to move. Tokens only, so
+   both themes follow; 40px targets and no sideways scroll at 360px. */
+.lib-home-links { display: flex; flex-wrap: wrap; gap: 6px; }
+.lib-keys, .lib-used, .lib-date-list, .lib-checkup-lines, .lib-checkup-reasons, .lib-pick-list, .lib-send-people, .lib-docs-card-list {
+  list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; min-width: 0;
+}
+.lib-keys { gap: 10px; }
+.lib-key { display: flex; align-items: flex-start; flex-wrap: wrap; gap: 6px 10px; min-width: 0; font-size: 13px; }
+.lib-key > .grow { min-width: 0; overflow-wrap: anywhere; }
+.lib-key.is-done strong { color: var(--ink-muted); }
+.lib-key-note { white-space: pre-line; }
+.lib-key-tools { display: flex; flex-wrap: wrap; gap: 4px; }
+.lib-follow { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; }
+.lib-follow-switch { font-size: 13px; }
+.lib-used { gap: 6px; }
+.lib-used-row { display: flex; align-items: center; gap: 8px; min-width: 0; font-size: 13px; }
+.lib-used-link { color: var(--ink); font-weight: 600; text-decoration: none; border-radius: 3px; }
+.lib-used-link:hover { text-decoration: underline; }
+.lib-pick-group { display: flex; flex-direction: column; gap: 4px; }
+.lib-pick-list { gap: 4px; }
+.lib-pick {
+  display: flex; align-items: center; gap: 8px; width: 100%; min-width: 0; min-height: 36px; padding: 6px 10px;
+  border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--surface); color: var(--ink); text-align: left; cursor: pointer;
+}
+.lib-pick:hover { border-color: var(--border-strong); background: var(--surface-2); }
+.lib-pick > svg { flex: none; color: var(--ink-2); }
+.lib-send-chosen { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.lib-send-people { gap: 2px; max-height: 280px; overflow-y: auto; border: 1px solid var(--border); border-radius: var(--radius-sm); padding: 4px; }
+.lib-send-person { display: flex; align-items: center; gap: 8px; min-height: 36px; padding: 4px 6px; border-radius: var(--radius-sm); cursor: pointer; min-width: 0; }
+.lib-send-person.is-on { background: var(--brand-wash); }
+.lib-send-name { min-width: 0; overflow-wrap: anywhere; }
+
+/* the Documents card on a record */
+.lib-docs-card { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.lib-docs-card.card { padding: 12px 14px; }
+.lib-docs-card.is-compact { padding-top: 10px; border-top: 1px solid var(--border); }
+.lib-docs-card-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px; }
+.lib-docs-card-empty { margin: 0; }
+.lib-docs-card-list { gap: 6px; }
+.lib-docs-card-row { display: flex; align-items: center; gap: 8px; min-width: 0; }
+
+/* the Dates view */
+.lib-dates-head { display: flex; flex-direction: column; gap: 4px; }
+.lib-date-group { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.lib-date-list { border-top: 1px solid var(--border); }
+.lib-date-row { display: flex; align-items: flex-start; flex-wrap: wrap; gap: 8px 10px; padding: 10px 8px; border-bottom: 1px solid var(--border); background: var(--surface); min-width: 0; }
+.lib-date-row.is-overdue { background: var(--critical-wash); }
+.lib-date-main { flex: 1 1 240px; display: flex; flex-direction: column; gap: 2px; min-width: 0; overflow-wrap: anywhere; }
+.lib-date-actions { display: flex; flex-wrap: wrap; gap: 6px; }
+
+/* Check-ups */
+.lib-checkup-grid { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 10px; }
+.lib-checkup { display: flex; flex-direction: column; gap: 8px; min-width: 0; padding: 12px 14px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface); }
+.lib-checkup-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px; }
+.lib-checkup-name { font-weight: 650; color: var(--ink); text-decoration: none; overflow-wrap: anywhere; border-radius: 3px; }
+.lib-checkup-name:hover { text-decoration: underline; }
+.lib-checkup-lines { gap: 2px; padding-left: 16px; list-style: disc; }
+.lib-checkup-reasons { gap: 8px; }
+.lib-checkup-reason { display: flex; align-items: flex-start; gap: 8px; min-width: 0; overflow-wrap: anywhere; }
+.lib-checkup-reason .lib-row-title { white-space: normal; }
+
+/* drag to move: a folder or crumb shows where the documents would go */
+.lib-row.is-draggable { cursor: grab; }
+.lib-drop[data-drop='on'] { outline: 2px dashed var(--brand-ink); outline-offset: 2px; background: var(--brand-wash); }
+
+/* a visible focus on what phase 3 draws outside the library's own pages */
+:is(.lib-docs-card, .lib-send, .lib-dialog, .lib-reminder-card) :is(a, button, select, input, textarea, [tabindex]):focus-visible,
+.lib-pick:focus-visible, .lib-used-link:focus-visible, .lib-checkup-name:focus-visible {
+  outline: 2px solid var(--brand-ink);
+  outline-offset: 2px;
+}
+.lib-send-person:has(input:focus-visible) { outline: 2px solid var(--brand-ink); outline-offset: 1px; }
+
+@media (max-width: 640px) {
+  .lib-key-tools .btn, .lib-date-actions .btn, .lib-docs-card .btn, .lib-used-row .btn, .lib-home-links .btn { min-height: 40px; }
+  .lib-pick, .lib-send-person { min-height: 40px; }
+  .lib-date-actions { width: 100%; }
+  .lib-date-actions .btn { flex: 1 1 auto; justify-content: center; }
+  .lib-checkup-grid { grid-template-columns: minmax(0, 1fr); }
+}

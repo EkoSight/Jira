@@ -4,6 +4,8 @@ import { EmptyState, PageErrorBoundary, Spinner } from '../../components/ui.jsx'
 import { LibraryActionsProvider } from '../../components/library/LibraryActions.jsx';
 import DocumentPanel from '../../components/library/DocumentPanel.jsx';
 import { clearLibraryAccess, useLibraryAccess } from '../../lib/useLibraryAccess.js';
+import Checkups from './Checkups.jsx';
+import Dates from './Dates.jsx';
 import LibraryHome from './LibraryHome.jsx';
 import NeedsLook from './NeedsLook.jsx';
 import SetUp from './SetUp.jsx';
@@ -34,8 +36,9 @@ function PanelRoute() {
  * is on and the person can see a space or make one; behind the check-in
  * screen like every work page (Layout).
  *
- * Space settings (s/:spaceId/manage), Needs a look (s/:spaceId/needs-look)
- * and the set-up (setup) are pages of their own; each checks who may use it.
+ * Space settings (s/:spaceId/manage), Needs a look (s/:spaceId/needs-look),
+ * the set-up (setup), the Dates view (dates) and Check-ups (checkups) are
+ * pages of their own; each checks who may use it.
  */
 export default function Library() {
   const location = useLocation();
@@ -77,6 +80,8 @@ export default function Library() {
           <Route path="s/:spaceId/manage" element={<SpaceSettings />} />
           <Route path="s/:spaceId/needs-look" element={<NeedsLook />} />
           <Route path="setup" element={<SetUp />} />
+          <Route path="dates" element={<Dates />} />
+          <Route path="checkups" element={<Checkups />} />
           <Route path="*" element={<Navigate to="/library" replace />} />
         </Routes>
       </PageErrorBoundary>

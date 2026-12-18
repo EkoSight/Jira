@@ -1,6 +1,10 @@
 /**
  * "Remind me about this": a private reminder on any record I can see. It
  * reaches me only, at the time I choose, and changes nothing on the record.
+ *
+ * `initial` (a datetime-local value) is the time it offers first, else
+ * tomorrow at 09:00. `lazy` asks for my reminders here only once it is
+ * opened (a list of many rows, such as the Library's Dates view).
  */
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
@@ -10,16 +14,19 @@ import { Icon, Modal } from '../ui.jsx';
 
 const localValue = (d) => { const x = new Date(d); x.setMinutes(x.getMinutes() - x.getTimezoneOffset()); return x.toISOString().slice(0, 16); };
 const tomorrow9 = () => { const d = new Date(); d.setDate(d.getDate() + 1); d.setHours(9, 0, 0, 0); return d; };
+const nextHour = () => { const d = new Date(); d.setHours(d.getHours() + 1, 0, 0, 0); return d; };
+// an offered time that has passed (today at 09:00, in the afternoon) becomes the next whole hour
+const firstTime = (initial) => (!initial ? localValue(tomorrow9()) : new Date(initial) > new Date() ? initial : localValue(nextHour()));
 
-export default function RemindMe({ entityType, entityId, label = 'Remind me', className = 'btn btn-sm btn-ghost' }) {
+export default function RemindMe({ entityType, entityId, label = 'Remind me', className = 'btn btn-sm btn-ghost', initial = null, lazy = false, ariaLabel }) {
   const toast = useToast();
   const [open, setOpen] = useState(false);
   const [mine, setMine] = useState([]);
-  const [when, setWhen] = useState(localValue(tomorrow9()));
+  const [when, setWhen] = useState(() => firstTime(initial));
   const [note, setNote] = useState('');
   const [busy, setBusy] = useState(false);
   const load = () => api.get('/workspace/reminders/personal', { entity_type: entityType, entity_id: entityId }).then((r) => setMine(r.reminders)).catch(() => setMine([]));
-  useEffect(() => { if (entityId) load(); }, [entityType, entityId]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { if (entityId && (!lazy || open)) load(); }, [entityType, entityId, lazy && open]); // eslint-disable-line react-hooks/exhaustive-deps
   const save = async () => {
     setBusy(true);
     try {
@@ -32,7 +39,7 @@ export default function RemindMe({ entityType, entityId, label = 'Remind me', cl
   };
   return (
     <>
-      <button type="button" className={className} onClick={() => setOpen(true)}>
+      <button type="button" className={className} onClick={() => setOpen(true)} aria-label={ariaLabel} aria-haspopup="dialog">
         <Icon name="clock" size={13} /> {label}{mine.length ? ` (${mine.length})` : ''}
       </button>
       {open && (

@@ -83,8 +83,11 @@ export function useRowMenu(item, { onShare, onStar }) {
  * One document in a list: tile, title and version; kind and status; where it
  * sits; the owner's face and date; in limited places the Google lock; a star;
  * and Open ↗, Copy link, Copy for email and Share… on hover or under ⋯.
+ * `drag` ({ onDragStart, onDragEnd }): the row can be dragged onto a folder
+ * to move it (the Move dialog then opens on that place; Move… does the same
+ * without a mouse).
  */
-export default function DocRow({ item, showPlace = false, showLock = false, selectable = false, selected = false, onSelect, onStarChange, compact = false, dateAlways = false, extra = null }) {
+export default function DocRow({ item, showPlace = false, showLock = false, selectable = false, selected = false, onSelect, onStarChange, compact = false, dateAlways = false, extra = null, drag = null }) {
   const panel = usePanelLink();
   const actions = useItemActions();
   const [sharing, setSharing] = useState(false);
@@ -111,7 +114,8 @@ export default function DocRow({ item, showPlace = false, showLock = false, sele
   const menu = useRowMenu({ ...item, starred }, { onShare: () => setSharing(true), onStar: compact ? toggleStar : null });
 
   return (
-    <li className={`lib-row ${selected ? 'is-selected' : ''} ${compact ? 'is-compact' : ''} ${item.archived ? 'is-archived' : ''}`}>
+    <li className={`lib-row ${selected ? 'is-selected' : ''} ${compact ? 'is-compact' : ''} ${item.archived ? 'is-archived' : ''} ${drag ? 'is-draggable' : ''}`}
+      {...(drag ? { draggable: true, onDragStart: drag.onDragStart, onDragEnd: drag.onDragEnd, title: 'Drag onto a folder to move it' } : {})}>
       {selectable && (
         <input type="checkbox" className="lib-row-check" checked={selected} onChange={(e) => onSelect?.(e.target.checked)}
           aria-label={`Select ${item.title}`} />

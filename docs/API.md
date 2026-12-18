@@ -1362,9 +1362,9 @@ reminders or preferences. See `docs/MY_WORKSPACE.md`.
 | GET / PUT | `/workspace/origin/:kind/:id` | kind lead, deal or application — read: anyone who can see it; change "introduced by": the people working on it. Audited |
 | GET | `/workspace/handover-check?opportunity_id=&to_user_id=` | can see the deal — open tasks and meetings on it held by someone else |
 | POST | `/workspace/handover-reassign` | `task.assign` and a part in the deal — `{ opportunity_id, to_user_id, task_ids, meeting_ids }`; only the chosen ones, only on that deal |
-| GET | `/workspace/reminders` | signed in — every rule that can reach you (new and older), your choices (each rule's `email`), channels (`email`: whether email can reach you; push: false), `email_why`, your own reminders, timezone |
+| GET | `/workspace/reminders` | signed in — every rule that can reach you (new and older), your choices (each rule's `email`), channels (`email`: whether email can reach you; push: false), `email_why`, your own reminders, timezone. The Library's rules (group `Library`) are listed only while the Library is on and you can use it, with `library_mode` (OFF/TEST/LIVE) |
 | PUT | `/workspace/reminders/rules/:key` | signed in — `{ enabled, at_time?, chat?, email? }`; off cancels only your pending reminders of that rule. `email` left out keeps your earlier choice. `PERSONAL` takes only `chat` and `email` (where your own reminders arrive) |
-| GET / POST | `/workspace/reminders/personal` | signed in — your own "remind me" reminders; POST `{ entity_type, entity_id, remind_at, note? }` on a record you can see (404 "Not available" otherwise). `entity_type` `TODO` is your own to-do only; ticking or removing it cancels the reminder |
+| GET / POST | `/workspace/reminders/personal` | signed in — your own "remind me" reminders; POST `{ entity_type, entity_id, remind_at, note? }` on a record you can see (404 "Not available" otherwise). `entity_type` `TODO` is your own to-do only; ticking or removing it cancels the reminder. `LIBRARY_ITEM` is a library document you can see; for one in a limited place, Chat and email say "Your reminder about a document in …" without its title or your note (the bell shows both) |
 | PUT | `/workspace/reminders/personal/:id` | yours only (someone else's is 404) — "Change my reminder" |
 | POST | `/workspace/reminders/personal/:id/cancel` | yours only |
 | GET | `/workspace/reminders/log?days=` | signed in — your workspace reminders and what happened to each |
@@ -1373,7 +1373,7 @@ reminders or preferences. See `docs/MY_WORKSPACE.md`.
 | GET | `/workspace/templates` | `settings.manage` — templates, how many people follow or customised each, the whole catalogue |
 | PUT | `/workspace/templates/:key` | `settings.manage` — `{ name, layout, applies_departments, applies_roles }`; presentation only |
 | GET | `/workspace/templates/for/:userId` | `settings.manage` and `user.view` — which template applies to a person (never their layout) |
-| GET / PUT | `/workspace/settings` | `settings.manage` — `{ rollout: { mode: PILOT/EVERYONE/OFF, departmentIds }, reminderMode: OFF/TEST/LIVE }` |
+| GET / PUT | `/workspace/settings` | `settings.manage` — `{ rollout: { mode: PILOT/EVERYONE/OFF, departmentIds }, reminderMode: OFF/TEST/LIVE, libraryReminderMode: OFF/TEST/LIVE }`. `libraryReminderMode` is the Library's date reminders' own switch: it starts in `TEST` with nobody to receive them (`libraryTestRecipientId: null`), so nothing is sent until an administrator chooses; choosing `TEST` makes the caller the one test recipient (see "Library", phase 3) |
 
 `GET /auth/me` and the sign-in response now include `timezone` and
 `workspace_home` (whether My workspace is the person's home). `GET /tasks`
@@ -1768,6 +1768,71 @@ places and one lets people see it who cannot see the other, the narrower
 space's Needs a look gets `SAME_FILE_WIDER` ("This file is also saved in …,
 where more people can see it"), shown only to readers who can see both copies
 and always to super admins. The person saving is never told.
+
+**The library where the work is (phase 3).** Key dates, reminders for
+dates, the Dates view, links to records, Send to a colleague and Check-ups.
+Every route starts from what the caller can see: a hidden document, record,
+key date or link answers exactly like one never used,
+`404 { "error": "Not found" }`. Seen but not allowed answers 403 with
+`details.code`. The history keeps ids and codes only, never a note, an
+address or a place's name. TaskFlow keeps no files; outside links (phase 2)
+and "Who opened it" were not built.
+
+| Method | Route | Permission and notes |
+|---|---|---|
+| GET | `/library/dates?within=90&space_id=&mine=1` | Can use the Library — `{ today, within, dates[{ key, source, label, date, in_days, overdue, key_date\|null, item (document row), work_title }] }`, nearest first, at most 300. `source`: `expires_on`, `notice_on`, `review_on`, `next_fee_due` or `key`. Only documents the caller can see, not archived, in places that are not archived; Draft and Current. `within` 1 to 365 (else 400 `BAD_WITHIN`). Key dates not marked done stay 60 days after they pass (`overdue`). `mine=1`: documents the caller owns or follows. A hidden `space_id` → 404. `work_title` is what Make a task and Add to my to-dos suggest: in a limited place a general title such as "Renewal due: see Library", because everyone who can see a task reads its title |
+| GET | `/library/items/:id/work` | Can see it — `{ key_dates[], watching, links[], can{ add_dates, edit_dates, link, follow } }` |
+| POST | `/library/items/:id/dates` | The document's editors — `{ kind, due_on, remind_days? (0 to 365, default 14), note? (up to 300) }` → 201 `{ key_date, key_dates }`. Patents and trademarks only (another kind: 400 `KEY_DATES_KIND`). `kind`: `FILING`, `EXAMINATION`, `REPLY_DUE`, `HEARING`, `RENEWAL`, `FEE_DUE`, `OTHER`. A note holding a web address: 400 `HOLDS_ADDRESS`. Someone who can see it but not change it: 403 `NOT_EDITOR`. Each key date has its own reminder (`LIBRARY_KEY_DATE`), planned at once |
+| PATCH | `/library/items/:id/dates/:dateId` | The document's editors — any of `{ kind, due_on, remind_days, note, done }` → `{ key_date, key_dates }`. `done: true` marks it dealt with (its reminder stops); `false` opens it again |
+| POST | `/library/items/:id/dates/:dateId/end` | The document's editors → `{ key_dates }`. Taken off the document; the row is kept, ended |
+| PUT / DELETE | `/library/items/:id/watch` | Can see it — follow (or stop following) its date reminders, for yourself only → `{ watching }`. Following never lets anyone see anything: every reminder is checked against where the document sits before it is sent |
+| GET | `/library/items/:id/links` | Can see it — Where it's used: `{ links[{ id, entity_type, entity_id, word, label, url, added_by, added_at, can_end }] }`. Only records the caller can see, each by its own module's rule; the others are left out, never counted |
+| POST | `/library/items/:id/links` | Can see it and the record — `{ entity_type, entity_id }` → 201 `{ links }` (200 when it was linked already). `entity_type`: `ACCOUNT`, `LEAD`, `DEAL`, `APPLICATION`, `PROJECT`, `OBJECTIVE`, `KEY_RESULT`, `TASK`, `MEETING`. A record the caller cannot see → 404 |
+| POST | `/library/items/:id/links/:linkId/end` | The person who linked it, or the document's editors (else 403 `NOT_EDITOR`) → `{ links }`. Ended, never removed |
+| GET | `/library/records/search?q=&type=` | Can use the Library — `{ results[{ type, id, label, word }] }`: records the caller can see whose name matches, for the link picker. An unknown `type` → 400 `BAD_TYPE` |
+| GET | `/library/records/:type/:id/documents` | Can see the record — the Documents card: `{ record{ type, id, label }, documents[document row + { link_id, linked_at, can_end }] }`, only the documents the caller can see. A record they cannot see, or a kind that cannot be linked → 404 |
+| POST | `/library/records/:type/:id/documents` | Can see both — `{ item_id }` → 201 `{ documents }` (the same link, made from the record's side) |
+| POST | `/library/records/:type/:id/documents/:linkId/end` | The person who linked it, or the document's editors → `{ documents }` |
+| GET | `/library/items/:id/send/people?q=` | Can see it — Send to a colleague: `{ people[{ id, full_name, avatar_color, department }] }`, at most 50: the people who can see the document now (its place's people and the super admins), never the caller |
+| POST | `/library/items/:id/send` | Can see it — `{ user_ids[1..20], note? (up to 300, no web address) }` → `{ sent, message }`. One bell notice to each (type `library_sent`, with the document as its record, so the bell checks again when it is read): "Ana Example sent you a document: …". Never relayed to Google Chat, never emailed, nothing shared at Google or Canva. Anyone picked who cannot see it → 400 `CANNOT_SEE` (naming nobody); yourself → 400 `SELF`; more than 30 sends in an hour → 429 `TOO_MANY`. The history keeps who (`ITEM_SENT { people[{ user_id }] }`), never the note |
+| GET | `/library/checkups` | Can use the Library — `{ spaces[{ space{ id, name }, needs_look, flags, reasons, by_code{}, dates_soon, no_link }], reasons[{ code, text, tone, item, space }], totals{ needs_look, dates_soon, no_link } }` across the spaces the caller manages (not archived), most to look at first; anyone else gets empty lists |
+
+New history actions: `KEY_DATE_ADDED` (`{ key_date_id, kind, due_on, remind_days }`), `KEY_DATE_CHANGED` (`{ key_date_id, changes, note_changed? }`), `KEY_DATE_DONE`, `KEY_DATE_REOPENED`, `KEY_DATE_ENDED`, `RECORD_LINKED` / `RECORD_UNLINKED` (`{ link_id, entity_type, entity_id }`) and `ITEM_SENT`.
+
+**Reminders for dates.** Five rules in a `Library` group of the reminder
+engine (`services/library/reminders.js`), built like the application
+deadlines: `LIBRARY_ENDS_30` and `LIBRARY_ENDS_7` (Ends on / Valid until; the
+30-day one is left out once fewer than 7 days remain), `LIBRARY_NOTICE`
+("Renew or give notice by", 14 days before), `LIBRARY_REVIEW` (7 days before)
+and `LIBRARY_KEY_DATE` (each key date, as many days before as chosen; a
+patent's Next fee due, 30 days before). At 09:00 company time unless the
+person chose another time; quiet hours as for every rule. They go to the
+document's owner and the people who follow its dates, each only while
+`canSeeRecord(user, 'LIBRARY_ITEM', id)` says they can see it, asked when
+planned and again just before each send; while the owner is away a manager
+of the space covers. Archived documents, and documents in an archived space
+or folder, have none. The bell shows the title. Chat and email, for a
+document in a limited place, say "A document you look after in Sample
+Agreements ends in 30 days" and "Open it in TaskFlow to see which document."
+(no title, no key date note); bell notices about a library document are never
+relayed to Chat by the alert relay. The rules follow `libraryReminderMode`
+(above), which starts in TEST with nobody to receive them.
+
+Example (`POST /library/items/3/dates`, a patent's reply date):
+
+```json
+{ "key_date": { "id": 1, "kind": "REPLY_DUE", "label": "Reply due", "due_on": "2027-01-27", "in_days": 40, "remind_days": 7,
+    "note": "Sample examiner reply", "done": false, "done_at": null, "done_by": null, "created_by": { "id": 4, "full_name": "Ravi Example" } },
+  "key_dates": [ { "id": 1, "kind": "REPLY_DUE", "…": "…" } ] }
+```
+
+Example (`GET /library/dates`, one row):
+
+```json
+{ "today": "2026-12-18", "within": 90, "dates": [ { "key": "expires_on:1", "source": "expires_on", "label": "Ends on", "date": "2027-01-27",
+    "in_days": 40, "overdue": false, "key_date": null, "item": { "id": 1, "title": "Sample Example brand MOU", "limited": false, "…": "…" },
+    "work_title": "Renewal due: Sample Example brand MOU" } ] }
+```
 
 **Outside the API.** `GET /manifest.webmanifest` adds a Library shortcut
 (`/library`). The nightly worker removes Recent rows older than 90 days.

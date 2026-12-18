@@ -11,6 +11,8 @@ import { clearLibraryAccess } from '../../lib/libraryAccessCache.js';
 import { kindLabel } from '../../../../shared/libraryKinds.js';
 import { daysWords, detailRows } from '../../lib/libraryDates.js';
 import { DateBadge } from './KindFields.jsx';
+import DocumentWork from './DocumentWork.jsx';
+import SendDialog from './SendDialog.jsx';
 import { historyRows } from '../../lib/libraryManage.js';
 import { featureToast } from '../../lib/libraryCare.js';
 import { Badge, Icon, Modal, Spinner, Who } from '../ui.jsx';
@@ -191,6 +193,7 @@ export default function DocumentPanel({ id, onClose }) {
   const [sharing, setSharing] = useState(false);
   const [archiving, setArchiving] = useState(false);
   const [reporting, setReporting] = useState(false);
+  const [sending, setSending] = useState(false);
   const load = useLoad((signal) => api.library.item(id, { signal }), [id]);
   const data = load.data;
   const { refresh } = useRefData() || {};
@@ -338,6 +341,9 @@ export default function DocumentPanel({ id, onClose }) {
             <button type="button" className="btn btn-sm" onClick={() => setSharing(true)} disabled={!link} aria-haspopup="dialog">
               <Icon name="share" size={14} /> Share…
             </button>
+            <button type="button" className="btn btn-sm" onClick={() => setSending(true)} aria-haspopup="dialog">
+              <Icon name="send" size={14} /> Send to a colleague
+            </button>
             <StarButton item={doc} className="btn btn-sm" onChange={() => lib.changed()} />
             {editorMenu.some(Boolean) && <MenuButton label="Change this document" items={editorMenu} className="btn btn-sm btn-icon" />}
             <button type="button" className="btn btn-ghost btn-sm lib-report-btn" onClick={() => setReporting(true)} aria-haspopup="dialog">
@@ -353,6 +359,9 @@ export default function DocumentPanel({ id, onClose }) {
 
           <Details item={doc} />
 
+          {/* phase 3: key dates, follow and Remind me, Where it's used */}
+          <DocumentWork doc={doc} />
+
           <section className="lib-section" aria-labelledby="lib-versions-head">
             <h3 id="lib-versions-head" className="lib-subhead">Versions</h3>
             <Versions versions={data.versions} actions={actions} item={doc} onRestore={can.withdraw ? restoreVersion : null} />
@@ -367,6 +376,7 @@ export default function DocumentPanel({ id, onClose }) {
 
       {sharing && doc && <ShareMenu item={doc} count={data?.people_summary?.count ?? null} onClose={() => setSharing(false)} />}
       {reporting && doc && <ReportDialog item={doc} onClose={() => setReporting(false)} />}
+      {sending && doc && <SendDialog item={doc} onClose={() => setSending(false)} onDone={() => setSending(false)} />}
       {archiving && doc && (
         <ArchiveDialog items={[doc]} onClose={() => setArchiving(false)} onDone={() => { setArchiving(false); lib.changed(); }} />
       )}

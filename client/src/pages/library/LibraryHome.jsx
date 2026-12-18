@@ -119,6 +119,8 @@ export default function LibraryHome() {
   });
 
   const noSpaces = home.status === 'ready' && !spaces.length;
+  // (phase 3) Check-ups are for the people who manage a space
+  const managesSpace = spaces.some((s) => s.my_role === 'MANAGE' && !s.archived);
 
   return (
     <div className="lib-page lib-home">
@@ -157,6 +159,11 @@ export default function LibraryHome() {
 
           {data && spaces.length > 0 && (
             <>
+              {/* (phase 3) every date that matters, and the managers' check-ups */}
+              <nav className="lib-home-links" aria-label="Library views">
+                <Link to="/library/dates" className="btn btn-sm"><Icon name="calendar" size={14} /> Dates</Link>
+                {managesSpace && <Link to="/library/checkups" className="btn btn-sm"><Icon name="check" size={14} /> Check-ups</Link>}
+              </nav>
               {/* on a phone, Coming up sits above the switch, whichever list is shown */}
               <ComingUp items={comingUp} where="phone" onStarChange={lib.changed} />
               <div className="seg lib-home-switch" role="tablist" aria-label="Show">

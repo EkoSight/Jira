@@ -34,6 +34,9 @@ export async function workspaceSettings(settings = null) {
     },
     reminderMode: REMINDER_MODES.includes(w.reminderMode) ? w.reminderMode : 'TEST',
     testRecipientId: w.testRecipientId ?? null,
+    // the Library's date reminders have a switch of their own (TEST until an administrator says LIVE)
+    libraryReminderMode: REMINDER_MODES.includes(w.libraryReminderMode) ? w.libraryReminderMode : 'TEST',
+    libraryTestRecipientId: w.libraryTestRecipientId ?? null,
     timezone: s.organisation?.timezone || 'Asia/Kolkata',
     modules: { crm: s.crm?.enabled !== false, okr: s.okr?.enabled !== false, marketing: s.marketing?.enabled !== false, projects: s.projects?.enabled !== false, todos: s.todos?.enabled !== false },
   };

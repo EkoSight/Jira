@@ -6,7 +6,8 @@ import { useLoad } from '../../lib/useLoad.js';
 import {
   HIDDEN_PLACE, SHARING_FILTERS, audienceWords, isLimitedPlace, isNotFound, isSwitchedOff, listQuery, rowIsLimited, roleWords,
 } from '../../lib/library.js';
-import { MAX_FOLDER_DEPTH, emptyListWords, folderTotals } from '../../lib/libraryManage.js';
+import { MAX_FOLDER_DEPTH, emptyListWords, folderTotals, placeKey } from '../../lib/libraryManage.js';
+import { DRAG_TYPE, dragData, dragIds, dropMoves, readDrag } from '../../lib/libraryWork.js';
 import { clearLibraryAccess } from '../../lib/libraryAccessCache.js';
 import { EXPECTED_SHARING_LABELS } from '../../../../shared/libraryStarter.js';
 import { KINDS, KIND_GROUPS } from '../../../../shared/libraryKinds.js';
@@ -59,6 +60,9 @@ export default function SpacePage() {
   const [filters, setFilters] = useState(NO_FILTERS);
   const [archived, setArchived] = useState(false);
   const [selected, setSelected] = useState(() => new Set());
+  // (phase 3) drag to move: what is being dragged, and the place it is over
+  const dragging = useRef([]);
+  const [dropKey, setDropKey] = useState(null);
   const [more, setMore] = useState({ items: [], cursor: null, loading: false });
 
   const spaceLoad = useLoad((signal) => api.library.space(spaceId, { signal }), [spaceId]);
@@ -179,6 +183,37 @@ export default function SpacePage() {
     return next;
   });
   const allOn = items.length > 0 && items.every((i) => selected.has(i.id));
+  // drag a document (and the others selected with it) onto a folder or a crumb:
+  // the Move dialog opens on that place, with the same preview and confirmations
+  const dragStart = (item) => (e) => {
+    const ids = dragIds(item, items, selected);
+    if (!ids.length) { e.preventDefault(); return; }
+    dragging.current = ids;
+    e.dataTransfer.effectAllowed = 'move';
+    e.dataTransfer.setData(DRAG_TYPE, dragData(ids));
+  };
+  const dragEnd = () => { dragging.current = []; setDropKey(null); };
+  const dropOn = (place) => {
+    const key = placeKey(place);
+    return {
+      onDragOver: (e) => {
+        if (!dragging.current.length || !e.dataTransfer.types.includes(DRAG_TYPE)) return;
+        e.preventDefault();
+        e.dataTransfer.dropEffect = 'move';
+        if (dropKey !== key) setDropKey(key);
+      },
+      onDragLeave: () => setDropKey((k) => (k === key ? null : k)),
+      onDrop: (e) => {
+        const ids = readDrag(e.dataTransfer.getData(DRAG_TYPE));
+        e.preventDefault();
+        setDropKey(null);
+        dragging.current = [];
+        const moving = items.filter((i) => ids.includes(i.id) && i.can?.move);
+        if (dropMoves(moving, place)) lib.onMove(moving, { space_id: space.id, initialTarget: key });
+      },
+      'data-drop': dropKey === key ? 'on' : undefined,
+    };
+  };
   const archivable = chosen.filter((i) => i.can?.archive);
   const movable = chosen.filter((i) => i.can?.move);
   const here = folder ? folder.name : space.name;
@@ -194,13 +229,13 @@ export default function SpacePage() {
       <nav className="lib-crumbs small" aria-label="Breadcrumb">
         <Link to="/library" className="crumb-link">Library</Link>
         <span aria-hidden="true"> › </span>
-        {folder ? <Link to={`/library/s/${space.id}`} className="crumb-link">{space.name}</Link> : <span aria-current="page">{space.name}</span>}
+        {folder ? <Link to={`/library/s/${space.id}`} className="crumb-link lib-drop" {...dropOn({ space_id: space.id })}>{space.name}</Link> : <span aria-current="page">{space.name}</span>}
         {chain.map((f, i) => (
           <span key={f.id}>
             <span aria-hidden="true"> › </span>
             {i === chain.length - 1
               ? <span aria-current="page">{f.name}</span>
-              : <Link to={`/library/s/${space.id}/f/${f.id}`} className="crumb-link">{f.name}</Link>}
+              : <Link to={`/library/s/${space.id}/f/${f.id}`} className="crumb-link lib-drop" {...dropOn({ space_id: space.id, folder_id: f.id })}>{f.name}</Link>}
           </span>
         ))}
       </nav>
@@ -253,7 +288,8 @@ export default function SpacePage() {
           <ul>
             {children.map((f) => (
               <li key={f.id}>
-                <Link to={`/library/s/${space.id}/f/${f.id}`} className={`lib-folder ${f.archived ? 'is-archived' : ''}`}>
+                <Link to={`/library/s/${space.id}/f/${f.id}`} className={`lib-folder lib-drop ${f.archived ? 'is-archived' : ''}`}
+                  {...(f.archived ? {} : dropOn({ space_id: space.id, folder_id: f.id }))}>
                   <Icon name="folder" size={16} />
                   <span className="grow lib-folder-text">
                     <span className="lib-folder-name" title={f.name}>{f.name}</span>
@@ -349,7 +385,8 @@ export default function SpacePage() {
           <ul className="lib-rows" aria-label={`Documents in ${here}`}>
             {items.map((item) => (
               <DocRow key={item.id} item={item} selectable selected={selected.has(item.id)} onSelect={(on) => toggle(item.id, on)}
-                showLock={rowIsLimited(item, limited)} showPlace={!folder && Boolean(item.folder)} />
+                showLock={rowIsLimited(item, limited)} showPlace={!folder && Boolean(item.folder)}
+                drag={item.can?.move ? { onDragStart: dragStart(item), onDragEnd: dragEnd } : null} />
             ))}
           </ul>
         )}

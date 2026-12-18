@@ -35,6 +35,13 @@ How it works on the inside is in `docs/LIBRARY_PLAN.md`. The routes are in
 - [Did you send it? Record it](#did-you-send-it-record-it)
 - [Ask for it](#ask-for-it)
 - [Needs a look and history (for managers)](#needs-a-look-and-history-for-managers)
+- [Reminders for dates](#reminders-for-dates)
+- [Key dates for patents and trademarks](#key-dates-for-patents-and-trademarks)
+- [The Dates view](#the-dates-view)
+- [Where it's used](#where-its-used)
+- [Send to a colleague](#send-to-a-colleague)
+- [Check-ups (for managers)](#check-ups-for-managers)
+- [Drag to move](#drag-to-move)
 - [What the Library does not do](#what-the-library-does-not-do)
 
 ## Spaces, folders and documents
@@ -466,6 +473,97 @@ managers. It never keeps an address: a version is recorded by its type and
 site ("Google Slides (docs.google.com)"). Places are named when you read the
 history, and a place you cannot see reads "a place you can't see".
 
+## Reminders for dates
+
+A document's dates remind the people who look after it, in the TaskFlow bell
+and, for people who connected it, in Google Chat (and by email for people who
+chose email for that reminder under My reminders, in Settings → Account):
+
+- **Ends on** or **Valid until**: 30 days and 7 days before;
+- **Renew or give notice by**: 14 days before;
+- **Review by**: 7 days before;
+- a patent's **Next fee due**: 30 days before;
+- each **key date** of a patent or trademark: as many days before as chosen.
+
+They go to the document's **owner**, and to anyone who pressed **Follow its
+dates** on the document. Each person hears only while they can see the
+document: TaskFlow checks just before it sends, so someone who lost access,
+or a follower moved out of a more private folder, gets nothing. While the
+owner is on leave, a manager of the space hears instead. Drafts count; an
+archived document, or one in an archived space or folder, has no reminders.
+
+**Titles stay out of Chat and email for limited places.** The bell shows the
+title. For a document in a limited place (a space not open to everyone, or a
+more private folder), Chat and email say only "A document you look after in
+Sample Agreements ends in 30 days. Open it in TaskFlow to see which
+document." A key date's note stays out too.
+
+**Remind me** on a document is a reminder for you alone, at the time you
+choose, like Remind me on a task.
+
+The Library's reminders have their own switch (Settings → Workspace →
+**Library reminders**). They start in **Test mode** with nobody to receive
+them, so nothing is sent until an administrator chooses. Test mode sends them
+to that administrator alone; **Live** sends them to everyone; each person can
+turn a rule off, or change its time, under My reminders.
+
+## Key dates for patents and trademarks
+
+A patent or trademark can carry **key dates**: a filing, an examination, a
+reply due, a hearing, a renewal, a fee due or another date. Each has its own
+reminder (14 days before unless you choose), and an optional note (no web
+addresses). The document's owner, the person who added it and the space's
+managers add, change and remove them, and press **Done** once a date is dealt
+with, which stops its reminder. Anyone who can see the document sees them.
+
+## The Dates view
+
+**Library → Dates** (`/library/dates`) lists every date that matters on the
+documents you can see, nearest first: in the next 30, 90 or 180 days or the
+next year, for every space or one, or only the documents you look after or
+follow. Key dates not marked done stay for 60 days after they pass.
+
+Each date has:
+
+- **Make a task**: a new task with the date as its deadline, linked to the
+  document. In a limited place its title is general, such as "Renewal due:
+  see Library", because everyone who can see a task reads its title;
+- **Add to my to-dos**: a to-do on the day its reminder would come, with the
+  same general title in a limited place;
+- **Remind me**: your own reminder, starting at 09:00 that day.
+
+## Where it's used
+
+A document can be linked to the records it is used on: a task, an
+organization, a lead, a deal or application, a project, a goal or key result,
+or a meeting. **Link to a record** on the document, or **Link a document** on
+the record's **Documents** card. A link shows only to people who can see
+both the document and the record; nobody else sees it, or that it exists.
+The person who linked it, the document's owner, the person who added it and
+the space's managers can unlink it.
+
+## Send to a colleague
+
+**Send to a colleague** on a document puts a notice in their TaskFlow bell:
+"Ana Example sent you a document: …", with your note. Only people who can see
+the document are listed, and the bell checks again when it is opened. It is
+never sent by Chat or email, and it shares nothing at Google or Canva. You can
+send 30 an hour.
+
+## Check-ups (for managers)
+
+**Library → Check-ups** gathers, for every space you manage, what Needs a
+look holds (reports, alerts and the worked-out reasons) and how many dates
+come in the next 30 days, the most to look at first. Each space's own Needs a
+look page is where things are dealt with.
+
+## Drag to move
+
+On a computer, drag a document (or several selected ones) onto a folder, or
+onto a crumb above, to move it there. The Move window opens on that place,
+with the same preview of who gains or loses sight of it and the same
+confirmations as **Move…**, which does the same without a mouse.
+
 ## What the Library does not do
 
 - It keeps **links**, never files. Each document points to where the file
@@ -474,7 +572,8 @@ history, and a place you cannot see reads "a place you can't see".
   `docs/LIBRARY_LATER.md`).
 - It never changes sharing at Google or Canva, and never fetches or opens a
   pasted address.
-- It sends no email, WhatsApp or Chat message.
+- It sends no WhatsApp message, and no Chat or email message except its date
+  reminders, which never name a document in a limited place.
 - It never deletes for good: archive, withdraw and restore only.
 - It has no list of people per document. To limit one document, put it in a
   more private place.

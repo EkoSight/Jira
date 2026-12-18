@@ -751,5 +751,23 @@ export const api = {
     addClaim: (id, data) => request('POST', `/library/items/${id}/claims`, data),
     // Ask for it: an in-app notice to the people who manage the Library (429 after 5 in an hour)
     ask: (words) => request('POST', '/library/ask', { words }),
+    // phase 3: the library where the work is (docs/API.md, "Company library, phase 3")
+    dates: (params, options) => request('GET', `/library/dates${qs(params)}`, undefined, options),
+    work: (id, options) => request('GET', `/library/items/${id}/work`, undefined, options),
+    addKeyDate: (id, data) => request('POST', `/library/items/${id}/dates`, data),
+    updateKeyDate: (id, dateId, data) => request('PATCH', `/library/items/${id}/dates/${dateId}`, data),
+    endKeyDate: (id, dateId) => request('POST', `/library/items/${id}/dates/${dateId}/end`, {}),
+    follow: (id) => request('PUT', `/library/items/${id}/watch`, {}),
+    unfollow: (id) => request('DELETE', `/library/items/${id}/watch`),
+    links: (id, options) => request('GET', `/library/items/${id}/links`, undefined, options),
+    addLink: (id, data) => request('POST', `/library/items/${id}/links`, data),
+    endLink: (id, linkId) => request('POST', `/library/items/${id}/links/${linkId}/end`, {}),
+    searchRecords: (params, options) => request('GET', `/library/records/search${qs(params)}`, undefined, options),
+    recordDocuments: (type, id, options) => request('GET', `/library/records/${type}/${id}/documents`, undefined, options),
+    linkFromRecord: (type, id, itemId) => request('POST', `/library/records/${type}/${id}/documents`, { item_id: itemId }),
+    unlinkFromRecord: (type, id, linkId) => request('POST', `/library/records/${type}/${id}/documents/${linkId}/end`, {}),
+    sendPeople: (id, params, options) => request('GET', `/library/items/${id}/send/people${qs(params)}`, undefined, options),
+    sendTo: (id, data) => request('POST', `/library/items/${id}/send`, data),
+    checkups: (options) => request('GET', '/library/checkups', undefined, options),
   },
 };
