@@ -622,6 +622,7 @@ router.put('/settings', settingsOnly, asyncHandler(async (req, res) => {
       chatSync: z.object({
         enabled: z.boolean().optional(), keepMonths: z.number().int().min(1).max(120).nullable().optional(),
         allowPersonal: z.boolean().optional(), waitingHours: z.number().min(1).max(720).optional(), extensionAllowed: z.boolean().optional(),
+        extensionAllChats: z.boolean().optional(), extensionCreateLeads: z.boolean().optional(),
         staffPolicy: z.object({ en: z.string().max(20000).optional(), hi: z.string().max(20000).optional() }).optional(),
       }).optional(),
     }).optional(),

@@ -29,6 +29,11 @@
         skipped: {}, // NO_TIME, NO_DIRECTION, UNKNOWN_ID, ...
         not_identified: {}, // NO_NUMBER_SHOWN, AMBIGUOUS_NAME, ...
         selector_failures: 0,
+        // 2.0, all chats: which mode runs, what the WA-JS adapter says, and counts of chats (never which ones)
+        mode: 'DOM',
+        wa_js: null, // { state, reason, version, quiet }
+        all: null, // { chats_seen, chats_synced, not_leads, leads_created, messages_synced, refused, pending, retries, last_sync_at }
+        catch_up: null, // { total, done, records, finished }
         updated_at: null,
       };
     }
@@ -49,6 +54,36 @@
         d.retries = engine.retries || 0;
         d.last_sync_at = engine.lastSyncAt || d.last_sync_at;
       }
+      this.later();
+    }
+
+    /** Which mode runs ('ALL' or 'DOM'), and the adapter's last word. */
+    onMode(mode, adapter, fresh) {
+      const d = this.data;
+      const wa = adapter ? { state: adapter.state, reason: adapter.reason || null, version: adapter.version || null, quiet: !fresh } : null;
+      if (d.mode === mode && JSON.stringify(d.wa_js) === JSON.stringify(wa)) return;
+      d.mode = mode;
+      d.wa_js = wa;
+      this.later();
+    }
+
+    /** A new state of the all-chats engine. */
+    onAll(state, engine) {
+      const d = this.data;
+      d.state = state?.name || 'IDLE';
+      d.reason = state?.reason || null;
+      d.retrying_in_ms = d.state === 'RETRYING' ? (state.in_ms ?? null) : null;
+      if (engine) {
+        d.all = engine.snapshot();
+        d.pending = d.all.pending;
+        d.retries = d.all.retries;
+        d.last_sync_at = d.all.last_sync_at || d.last_sync_at;
+      }
+      this.later();
+    }
+
+    onCatchUp(p) {
+      this.data.catch_up = { total: p.total, done: p.done, records: p.records, finished: p.finished === true };
       this.later();
     }
 

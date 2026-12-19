@@ -11,6 +11,74 @@ this on, is in [docs/WHATSAPP_CHAT_SYNC.md](../../docs/WHATSAPP_CHAT_SYNC.md).
 > chat, nothing about people who aren't leads leaves the browser). WhatsApp can
 > still restrict a number that uses it. Try it on one company number first.
 
+## 2.0: "Read all chats" (TeleCRM-style, off unless an administrator switches it on)
+
+By default the extension copies only the chat that is open (below). With
+**Read all chats** on (Sales CRM settings, under "Allow the WhatsApp Web
+extension"), it reads WhatsApp Web's own in-page data the way TeleCRM's
+extension does, so a lead's new messages are copied **without opening the
+chat**, and older messages can be loaded for up to 30 days.
+
+> **Higher risk.** This reads WhatsApp Web's internal code, which WhatsApp's
+> terms forbid. The chance of a number being restricted is higher than in the
+> read-only mode, and it can stop working whenever WhatsApp updates WhatsApp
+> Web. It reads every chat inside the browser, though only leads' chats leave it.
+
+Four layers, each replaceable:
+
+1. **WA-JS** (`vendor/wa-js.js`, [@wppconnect/wa-js](https://github.com/wppconnect-team/wa-js)
+   4.8.6, Apache-2.0, pinned, see `vendor/README.md`). It is the only code that
+   touches WhatsApp's modules. The background worker puts it into WhatsApp Web's
+   page (with `wa-config.js` before it and `wa-adapter.js` after it) **only while
+   TaskFlow says the switch is on**, from the next page load; signing out or
+   switching off takes it out again. `wa-config.js` switches off WA-JS's Google
+   Analytics, its device name and its live-location checks.
+2. **The adapter** (`wa-adapter.js`, in the page). It uses only WA-JS's read
+   side, all listed in its `NEEDS` table: wait until ready, `chat.new_message`,
+   `chat.list`, `chat.getMessages`, `contact.get` and `contact.getPnLidEntry`
+   (a "lid" chat's phone number). It never calls anything that sends, opens a
+   chat, marks as read, deletes, archives or blocks. It turns each message into
+   TaskFlow's own record (number, id, side, exact time, kind, text or caption,
+   file name, deleted, edited, new) and skips groups, broadcasts, status updates,
+   channels, system notices, reactions and lid chats with no phone number. It
+   hands records to the extension over `window.postMessage`, on a random channel
+   the extension names afresh on every page load; the extension checks every
+   record strictly.
+3. **The existing TaskFlow path** (`allchats.js`). Per chat: `/check` first (lead
+   matching, visibility, do-not-sync, own number, a grant for that one number),
+   then `/messages` with `web:<number>:<id>` ids, the same ids the open-chat mode
+   makes, so the two never double up. `settled`-only confirmation, the shared
+   confirmed-ids cache, jittered retries per chat, one chat at a time, under 500
+   messages a minute. A chat that is not a lead's is asked about once per 30
+   minutes and never sent; a do-not-sync number or one's own number is not asked
+   about again until the page reloads. `live` only for a new message under 5
+   minutes old.
+4. **Falling back.** While all-chats mode runs, the open-chat reading is idle.
+   When the adapter says WA-JS is incompatible (a needed function is missing, or
+   it is not ready within a minute), or goes quiet for 2 minutes (it reports
+   every 30 s), the extension goes back to reading the open chat at once; the
+   badge adds "reading one chat at a time" and the health section shows why.
+   When WA-JS works again, all-chats mode comes back.
+
+**New leads (a second switch, "Create leads from new WhatsApp enquiries").** A
+chat becomes a new unclassified lead, owned by the salesperson, only when all
+hold: the switch is on; the person may add leads; the number is not on a
+do-not-sync list and is not their own; the phone does not have the number saved
+in its contacts; the contact wrote at least once; and no lead or customer
+contact anywhere in TaskFlow has the number. Only then does the extension send
+the chat's name with `/check`. The lead is audited (`WA_EXTENSION_LEAD_CREATED`).
+
+**Older messages.** On the extension's page, "Load older messages" with From and
+To (at most 30 days back). It goes through the chats with activity in that
+range, one at a time, a page of 50 at a time with pauses, never opening one;
+messages with leads are copied as not live, so no CRM clock moves. After a page
+reload it also catches up from when it last ran (at most 7 days back).
+
+**What it can't do.** It works only while WhatsApp Web is open in Chrome on a
+computer, signed in. It doesn't fetch media. A WhatsApp Web update can break
+WA-JS until a new WA-JS version is vendored (it then falls back to the open
+chat). Messages edited or deleted after they were copied are not updated.
+
 ## How it knows which chat is open (1.1.0, WhatsApp Web since December 2026)
 
 WhatsApp Web's message ids no longer contain the chat's number (`3EB0…`
@@ -131,8 +199,8 @@ and when it cannot tell it says so instead of guessing.
 - **It reads.** It reads only the messages already rendered in the chat the
   person opened, using a MutationObserver.
 - **It never acts.** It never sends, types, clicks, scrolls or opens a chat in
-  WhatsApp. It doesn't load or call WhatsApp's own code, and makes no requests
-  to WhatsApp.
+  WhatsApp, and makes no requests to WhatsApp. Unless "Read all chats" is on
+  (2.0, above), it doesn't load or call WhatsApp's own code either.
 - **It asks first.** It asks TaskFlow about the chat's number (`/check`)
   before it sends anything. For anyone who isn't a lead, nothing more leaves
   the browser.
@@ -157,7 +225,11 @@ and when it cannot tell it says so instead of guessing.
 
 | File | What it is |
 | --- | --- |
-| `manifest.json` | Permissions: `storage`, `https://web.whatsapp.com/*` and, in the zip TaskFlow hands out, that TaskFlow server's origin. |
+| `manifest.json` | Permissions: `storage`, `scripting` (to put WA-JS into the page only when "Read all chats" is on), `https://web.whatsapp.com/*` and, in the zip TaskFlow hands out, that TaskFlow server's origin. |
+| `vendor/wa-js.js`, `vendor/LICENSE`, `vendor/THIRD-PARTY.txt`, `vendor/README.md` | WA-JS 4.8.6, unchanged, with its licences and how to update it (2.0). |
+| `wa-config.js` | WA-JS's settings, in the page before it: no analytics, no device name (2.0). |
+| `wa-adapter.js` | In the page: WA-JS's messages → TaskFlow's records; history; the readiness check (2.0). |
+| `allchats.js` | Syncing every chat from the adapter's records, per chat, through `/check` and `/messages`. No DOM or Chrome APIs (2.0). |
 | `rows.js` | Reads one message row strictly; identifies the open chat from old ids. No DOM. |
 | `names.js` | Which number the open chat is, from the page; the remembered names. No DOM. |
 | `health.js` | The health report (counts only) for the extension's page. |
@@ -165,9 +237,9 @@ and when it cannot tell it says so instead of guessing.
 | `cache.js` | The ids the server confirmed, per chat. |
 | `selectors.js` | Every place the extension touches WhatsApp Web's page, with a version number. Also reads the number the page shows (header or contact info) and each message's side. |
 | `diagnose.js` | The diagnose report: what can be told about the open chat, with no text, names or whole numbers. |
-| `content.js` | Watches the page, tells one chat from the next, rescans every 12 s, shows the badge (with Pause). |
-| `background.js` | The only part that talks to TaskFlow; cancels a left chat's requests. |
-| `options.html`, `options.js` | Pairing with a one-time code; sign out; pause; how syncing is going; diagnose mode. |
+| `content.js` | Watches the page, tells one chat from the next, rescans every 12 s, shows the badge (with Pause); runs all-chats mode while the adapter is ready, and falls back. |
+| `background.js` | The only part that talks to TaskFlow; cancels a left chat's requests; registers the WA-JS scripts while "Read all chats" is on. |
+| `options.html`, `options.js` | Pairing with a one-time code; sign out; pause; how syncing is going; load older messages; diagnose mode. |
 | `defaults.js` | TaskFlow's address, filled in when TaskFlow builds the zip. |
 
 ## Installing
@@ -184,11 +256,17 @@ To update, download the new zip, replace the folder's contents and press the
 reload icon on `chrome://extensions`. The server can refuse old versions with
 `WA_EXTENSION_MIN_VERSION`. Versions before 1.1.0 copy nothing from today's
 WhatsApp Web, so `WA_EXTENSION_MIN_VERSION=1.1.0` is a sensible setting; it
-signs out older ones with "needs an update".
+signs out older ones with "needs an update". 2.0 asks Chrome for one more
+permission (`scripting`); after switching on "Read all chats", reload WhatsApp
+Web once.
 
 ## Tests
 
 - `npm test`: in Node.
+  - 2.0: the adapter against a stand-in WA-JS (kinds, captions, lids, skipped
+    groups and notices, readiness and incompatibility, history range and paging,
+    no send/open/read calls), record checks, and the all-chats engine (a grant
+    per chat, not-a-lead answers kept, new-lead hints, retries, pacing, pause);
   - the row reader (old and bare ids), the cache and the sync engine;
   - remembered names and the chat's identity;
   - jittered retries, back online, a lost answer, a reload;

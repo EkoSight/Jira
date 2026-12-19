@@ -20,6 +20,14 @@
  * are recovered without duplicates; a reload sends nothing twice; a page it
  * cannot read stops it; pausing the number signs it out. No request reaches
  * WhatsApp.
+ *
+ * 2.0, "Read all chats": a stand-in for WA-JS (window.WPP, made up here) is
+ * put in the page, and the real vendored WA-JS loads too (it finds no
+ * WhatsApp to hook, and must phone nowhere). Checks: a lead's new message in
+ * a chat that is not open is copied; a stranger's is not, and is asked about
+ * once; a new enquiry from an unsaved number becomes a lead; older messages
+ * load for the chosen days only; a reload catches up; and when WA-JS stops
+ * being usable, it goes back to reading the open chat.
  */
 import http from 'node:http';
 import assert from 'node:assert/strict';
@@ -124,6 +132,51 @@ const ctx = await chromium.launchPersistentContext(profile, {
   channel: 'chromium', headless: true, args: [`--disable-extensions-except=${extDir}`, `--load-extension=${extDir}`], locale: 'en-GB',
 });
 const whatsappRequests = [];
+const elsewhere = []; // any request that is neither WhatsApp Web, TaskFlow nor the extension
+ctx.on('request', (r) => { const u = r.url(); if (!/^(https:\/\/web\.whatsapp\.com\/|http:\/\/localhost:4555\/|chrome-extension:|data:|blob:)/.test(u)) elsewhere.push(u); });
+// a stand-in for WA-JS: window.WPP cannot be replaced, so the real WA-JS (which also loads) leaves it be
+await ctx.addInitScript(() => {
+  const wid = (s) => ({ _serialized: s, user: s.split('@')[0], server: s.split('@')[1] });
+  const listeners = [];
+  const store = { chats: {}, contacts: {}, lids: {}, broken: false };
+  let n = Math.floor(Math.random() * 1e9) * 1000; // ids unique across reloads, as WhatsApp's are
+  const make = ({ chat, fromMe = false, body, t = Date.now() / 1000, isNewMsg = true, type = 'chat' }) => {
+    n += 1;
+    const key = { fromMe, remote: wid(chat), id: `3EB0WA${String(n).padStart(16, '0')}` };
+    key._serialized = `${fromMe}_${chat}_${key.id}`;
+    return { id: key, type, body, t, isNewMsg, isGroupMsg: false };
+  };
+  const fake = {
+    version: '4.8.6-standin',
+    isReady: true,
+    loader: { isReady: true, onReady: (fn) => fn() },
+    on: (ev, fn) => { if (ev === 'chat.new_message') listeners.push(fn); },
+    chat: {
+      list: async () => Object.entries(store.chats).map(([id, msgs]) => ({ id: wid(id), t: Math.max(0, ...msgs.map((m) => m.t)) })),
+      getMessages: async (id, opts) => {
+        const all = [...(store.chats[id] || [])].sort((a, b) => a.t - b.t);
+        let end = all.length;
+        if (opts.id) end = all.findIndex((m) => m.id._serialized === opts.id);
+        return all.slice(Math.max(0, end - opts.count), end);
+      },
+    },
+    contact: {
+      get: async (id) => store.contacts[id],
+      getPnLidEntry: async (id) => (store.lids[id] ? { phoneNumber: wid(`${store.lids[id]}@c.us`) } : {}),
+    },
+  };
+  Object.defineProperty(window, 'WPP', { get: () => (store.broken ? { ...fake, chat: { list: fake.chat.list } } : fake), set: () => {}, configurable: false });
+  window.fakeWA = {
+    contact: (chat, c) => { store.contacts[chat] = c; },
+    // a message WhatsApp received or sent while no chat is open
+    receive: (m) => { const x = make(m); (store.chats[m.chat] ||= []).push(x); listeners.forEach((fn) => fn(x)); return x.id.id; },
+    // a message from before, only in the store
+    old: (m) => { const x = make({ ...m, isNewMsg: false }); (store.chats[m.chat] ||= []).push(x); return x.id.id; },
+    break: () => { store.broken = true; },
+  };
+  // messages WhatsApp Web has when it opens (set before a reload)
+  try { for (const m of JSON.parse(localStorage.getItem('fakeWASeed') || '[]')) window.fakeWA.old(m); } catch { /* none */ }
+});
 await ctx.route('https://web.whatsapp.com/**', (route) => {
   whatsappRequests.push(route.request().url());
   return route.fulfill({ status: 200, contentType: 'text/html', body: fixture });
@@ -318,6 +371,122 @@ try {
     await opt.close();
   });
 
+  // ---------------------------------------------------------------- 2.0: all chats
+
+  const NEW = '919800037001';
+  const modeOf = () => page.evaluate(() => document.querySelector('[data-taskflow-badge]')?.dataset.mode);
+  const rowsFor = (n) => rows().then((r) => r.filter((x) => x.other_number === n));
+
+  await step('2.0: with "Read all chats" on, WA-JS is put in the page and the badge says all chats', async () => {
+    assert.equal(await modeOf(), 'DOM');
+    await call('PUT', '/sales/settings', { token: tok.admin, body: { whatsapp: { chatSync: { extensionAllChats: true, extensionCreateLeads: true } } } });
+    const opt = await ctx.newPage();
+    await opt.goto(`chrome-extension://${extId}/options.html`); // asks TaskFlow again, which registers the page scripts
+    await opt.waitForSelector('#history-section:not([hidden])');
+    await opt.close();
+    await page.reload();
+    await waitFor(badge);
+    await waitFor(async () => (await modeOf()) === 'ALL', 20000);
+    assert.equal(await page.evaluate(() => window.WPPConfig?.disableGoogleAnalytics), true, 'WA-JS was told not to report to Google');
+  });
+
+  await step('2.0: a lead\'s new messages in a chat that is not open are copied, both sides, live', async () => {
+    await page.evaluate((c) => window.fakeWA.contact(`${c}@c.us`, { isMyContact: true, name: 'Asha Sample' }), LEAD);
+    const before = (await rowsFor(LEAD)).length;
+    const id = await page.evaluate((c) => window.fakeWA.receive({ chat: `${c}@c.us`, body: 'all chats: not opened' }), LEAD);
+    await page.evaluate((c) => window.fakeWA.receive({ chat: `${c}@c.us`, fromMe: true, body: 'all chats: my answer from the phone' }), LEAD);
+    await waitFor(async () => (await rowsFor(LEAD)).length === before + 2);
+    const r = (await rowsFor(LEAD)).slice(-2);
+    assert.deepEqual(r.map((x) => [x.body, x.direction, x.live]), [['all chats: not opened', 'INBOUND', true], ['all chats: my answer from the phone', 'OUTBOUND', true]]);
+    assert.equal(r[0].provider_message_id, `web:${LEAD}:${id}`);
+  });
+
+  await step('2.0: a stranger (saved on the phone) is never sent, and asked about once', async () => {
+    await page.evaluate((c) => window.fakeWA.contact(`${c}@c.us`, { isMyContact: true, name: 'Cousin' }), STRANGER);
+    const checks = proxyState.check;
+    await page.evaluate((c) => window.fakeWA.receive({ chat: `${c}@c.us`, body: 'all chats: private one' }), STRANGER);
+    await waitFor(async () => proxyState.check === checks + 1);
+    await page.evaluate((c) => window.fakeWA.receive({ chat: `${c}@c.us`, body: 'all chats: private two' }), STRANGER);
+    await pause(2500);
+    assert.equal(proxyState.check, checks + 1);
+    assert.ok(!(await bodies()).some((b) => /private/.test(b || '')));
+    assert.equal((await query('SELECT count(*)::int AS n FROM crm_leads WHERE phone_normalized = $1', [STRANGER])).rows[0].n, 0);
+  });
+
+  await step('2.0: a new enquiry from a number not saved on the phone becomes Mona\'s lead, with its chat', async () => {
+    await page.evaluate((c) => window.fakeWA.contact(`${c}@c.us`, { isMyContact: false, pushname: 'New Farmer' }), NEW);
+    await page.evaluate((c) => window.fakeWA.receive({ chat: `${c}@c.us`, body: 'all chats: price of the kit?' }), NEW);
+    await waitFor(async () => (await rowsFor(NEW)).length === 1);
+    const l = (await query('SELECT * FROM crm_leads WHERE phone_normalized = $1', [NEW])).rows;
+    assert.equal(l.length, 1);
+    assert.equal(l[0].owner_user_id, ids.mona);
+    assert.equal(l[0].contact_name, 'New Farmer');
+    assert.equal(l[0].source_system, 'whatsapp-web');
+  });
+
+  await step('2.0: older messages load for the chosen days only, as not live; not a stranger\'s', async () => {
+    const day = 86400000;
+    await page.evaluate(({ lead, stranger, day: d }) => {
+      window.fakeWA.old({ chat: `${lead}@c.us`, body: 'history: 3 days ago', t: (Date.now() - 3 * d) / 1000 });
+      window.fakeWA.old({ chat: `${lead}@c.us`, body: 'history: 10 days ago', t: (Date.now() - 10 * d) / 1000, fromMe: true });
+      window.fakeWA.old({ chat: `${stranger}@c.us`, body: 'history: private', t: (Date.now() - 3 * d) / 1000 });
+    }, { lead: LEAD, stranger: STRANGER, day });
+    const opt = await ctx.newPage();
+    await opt.goto(`chrome-extension://${extId}/options.html`);
+    await opt.waitForSelector('#history-section:not([hidden])');
+    const iso = (ms) => new Date(ms).toISOString().slice(0, 10);
+    await opt.fill('#from', iso(Date.now() - 5 * day));
+    await opt.fill('#to', iso(Date.now() - day));
+    await opt.click('#history-form button[type="submit"]');
+    await opt.waitForFunction(() => /^Done/.test(document.getElementById('history-progress').textContent), null, { timeout: 30000 });
+    await waitFor(async () => (await bodies()).includes('history: 3 days ago'));
+    await pause(1500);
+    const b = await bodies();
+    assert.ok(!b.includes('history: 10 days ago'), 'outside the chosen days');
+    assert.ok(!b.includes('history: private'));
+    assert.equal((await rows()).find((x) => x.body === 'history: 3 days ago').live, false);
+    await opt.close();
+  });
+
+  await step('2.0: after a reload it catches up on what came while the page was closed', async () => {
+    // what WhatsApp Web loads when it opens: a message from 30 minutes ago that the extension never saw
+    await page.evaluate((c) => localStorage.setItem('fakeWASeed', JSON.stringify([{ chat: `${c}@c.us`, body: 'catch-up: while closed', t: (Date.now() - 30 * 60000) / 1000 }])), LEAD);
+    const opt = await ctx.newPage();
+    await opt.goto(`chrome-extension://${extId}/options.html`);
+    await opt.evaluate(() => chrome.storage.local.set({ all_seen_until: Date.now() - 3600000 }));
+    await opt.close();
+    await page.reload();
+    await waitFor(badge);
+    await page.evaluate(() => localStorage.removeItem('fakeWASeed'));
+    await waitFor(async () => (await modeOf()) === 'ALL', 20000);
+    await waitFor(async () => (await bodies()).includes('catch-up: while closed'), 30000);
+    const b = await bodies();
+    assert.equal(b.filter((x) => x === 'all chats: not opened').length, 1, 'nothing twice');
+  });
+
+  await step('2.0: the open-chat reading is idle meanwhile, so nothing comes twice', async () => {
+    await define('lead', chats.lead.title, chats.lead.rows);
+    await open('lead');
+    const sends = proxyState.messages;
+    await pause(2500);
+    assert.equal(proxyState.messages, sends);
+    assert.equal(await modeOf(), 'ALL');
+  });
+
+  await step('2.0: when WA-JS stops being usable, it goes back to reading the open chat', async () => {
+    await page.evaluate(() => window.fakeWA.break()); // getMessages and the contact lookups disappear
+    await waitFor(async () => (await modeOf()) === 'DOM', 45000); // the adapter's next heartbeat
+    await addRow('lead', msg('fallback: read off the open chat', { at: new Date() }));
+    await waitFor(async () => (await bodies()).includes('fallback: read off the open chat'));
+    const opt = await ctx.newPage();
+    await opt.goto(`chrome-extension://${extId}/options.html`);
+    await opt.waitForFunction(() => /WA-JS: incompatible/.test(document.getElementById('health').textContent), null, { timeout: 15000 });
+    const text = await opt.textContent('#health');
+    assert.match(text, /Mode: the open chat only/);
+    assert.ok(!/Asha|Farmer|98000|919800/.test(text), text);
+    await opt.close();
+  });
+
   await step('a page it cannot read stops it (needs update)', async () => {
     await open('lead');
     await waitFor(async () => (await badgeState()).startsWith('SYNCED'));
@@ -352,6 +521,7 @@ try {
   });
 
   assert.ok(whatsappRequests.every((u) => u === 'https://web.whatsapp.com/'), `the extension made no request to WhatsApp: ${whatsappRequests.join(', ')}`);
+  assert.deepEqual(elsewhere, [], 'nothing (WA-JS included) phoned anywhere else');
   console.log(`\n${results.length} checks passed`);
 } finally {
   await ctx.close();

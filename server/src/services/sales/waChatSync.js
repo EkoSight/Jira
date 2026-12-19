@@ -69,6 +69,9 @@ export function chatSyncSettings(settings = {}) {
     waitingHours: Number(c.waitingHours) > 0 ? Number(c.waitingHours) : 24,
     // Part D: the read-only WhatsApp Web extension, off until an administrator allows it
     extensionAllowed: c.extensionAllowed === true,
+    // 2.0: read every chat through WA-JS (TeleCRM-style), and make leads of new enquiries; both need the extension allowed
+    extensionAllChats: c.extensionAllowed === true && c.extensionAllChats === true,
+    extensionCreateLeads: c.extensionAllowed === true && c.extensionAllChats === true && c.extensionCreateLeads === true,
   };
 }
 

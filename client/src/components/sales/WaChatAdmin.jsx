@@ -27,6 +27,7 @@ function ChatSyncSettings({ meta, onSaved, goTo, data, reload }) {
   const [f, setF] = useState(() => ({
     enabled: s.enabled, keepMonths: s.keepMonths ?? '', allowPersonal: s.allowPersonal, waitingHours: s.waitingHours ?? 24,
     extensionAllowed: s.extensionAllowed === true,
+    extensionAllChats: s.extensionAllChats === true, extensionCreateLeads: s.extensionCreateLeads === true,
     en: s.staffPolicy.en, hi: s.staffPolicy.hi,
   }));
   const [busy, setBusy] = useState(false);
@@ -48,6 +49,8 @@ function ChatSyncSettings({ meta, onSaved, goTo, data, reload }) {
           chatSync: {
             enabled: f.enabled === true, keepMonths: f.keepMonths === '' ? null : keep, allowPersonal: f.allowPersonal === true,
             waitingHours: Number(f.waitingHours), staffPolicy: { en: f.en, hi: f.hi }, extensionAllowed: f.extensionAllowed === true,
+            extensionAllChats: f.extensionAllowed === true && f.extensionAllChats === true,
+            extensionCreateLeads: f.extensionAllowed === true && f.extensionAllChats === true && f.extensionCreateLeads === true,
           },
         },
       });
@@ -141,6 +144,40 @@ function ChatSyncSettings({ meta, onSaved, goTo, data, reload }) {
           time, nothing from people who are not leads), but WhatsApp could still restrict a number that uses it. Use it on company numbers, and try it on
           one first. Switching this off signs every extension out at once.
         </div>
+      )}
+      {f.extensionAllowed && (
+        <label className="row small" style={{ gap: 6, alignItems: 'flex-start', marginLeft: 22 }}>
+          <input type="checkbox" checked={f.extensionAllChats} onChange={(e) => set('extensionAllChats', e.target.checked)} />
+          <span>
+            Read all chats, TeleCRM-style (extension 2.0)
+            <span className="field-hint" style={{ display: 'block' }}>
+              The extension reads WhatsApp Web’s own in-page data (through the open-source WA-JS library), so new messages in every chat with a
+              lead are copied without opening the chat, and older messages can be loaded for up to 30 days. It still never sends, opens or marks
+              anything as read, and chats with people who are not leads never leave the browser. If WhatsApp Web changes and WA-JS stops working,
+              the extension goes back to copying the open chat only.
+            </span>
+          </span>
+        </label>
+      )}
+      {f.extensionAllowed && f.extensionAllChats && (
+        <div className="mkt-callout is-warning small" style={{ marginLeft: 22 }}>
+          This reads WhatsApp Web’s internal code, which WhatsApp’s terms forbid: the chance of a number being restricted is higher than for
+          the read-only mode, and it can stop working whenever WhatsApp updates WhatsApp Web. It reads every chat inside the browser, though only
+          leads’ chats are sent. Try it on one company number first.
+        </div>
+      )}
+      {f.extensionAllowed && f.extensionAllChats && (
+        <label className="row small" style={{ gap: 6, alignItems: 'flex-start', marginLeft: 22 }}>
+          <input type="checkbox" checked={f.extensionCreateLeads} onChange={(e) => set('extensionCreateLeads', e.target.checked)} />
+          <span>
+            Create leads from new WhatsApp enquiries
+            <span className="field-hint" style={{ display: 'block' }}>
+              When someone not saved in the phone’s contacts writes to the number, and no lead or customer anywhere in TaskFlow has their number,
+              a new unclassified lead is made, owned by the salesperson, and the chat is copied onto it. Saved contacts, do-not-sync numbers and
+              the salesperson’s own number never become leads. Needs the permission to add leads.
+            </span>
+          </span>
+        </label>
       )}
 
       <div className="stack-xs">

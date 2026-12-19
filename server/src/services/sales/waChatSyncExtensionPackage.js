@@ -13,13 +13,13 @@ import { makeZip } from '../../lib/zip.js';
 const here = path.dirname(fileURLToPath(import.meta.url));
 export const extensionDir = () => process.env.WA_EXTENSION_DIR || path.resolve(here, '../../../../apps/whatsapp-extension');
 
-const SHIPPED = /^(manifest\.json|[a-z]+\.js|[a-z]+\.html|[a-z]+\.css|icons\/[a-z0-9-]+\.png)$/;
+const SHIPPED = /^(manifest\.json|[a-z]+(-[a-z]+)*\.js|[a-z]+\.html|[a-z]+\.css|icons\/[a-z0-9-]+\.png|vendor\/(wa-js\.js|LICENSE|THIRD-PARTY\.txt|README\.md))$/;
 
 function listFiles(dir, base = '') {
   const out = [];
   for (const e of fs.readdirSync(path.join(dir, base), { withFileTypes: true })) {
     const rel = base ? `${base}/${e.name}` : e.name;
-    if (e.isDirectory()) { if (e.name === 'icons') out.push(...listFiles(dir, rel)); } else if (SHIPPED.test(rel)) out.push(rel);
+    if (e.isDirectory()) { if (e.name === 'icons' || e.name === 'vendor') out.push(...listFiles(dir, rel)); } else if (SHIPPED.test(rel)) out.push(rel);
   }
   return out.sort();
 }

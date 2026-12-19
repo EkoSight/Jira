@@ -30,11 +30,12 @@ import { hasPermission } from '../../lib/permissions.js';
 import { loadUser } from '../../middleware/auth.js';
 import { recordAuditEvent } from '../audit.js';
 import { localDate, normalizePhone, salesSettings } from './core.js';
+import { createLead } from './leads.js';
 import {
   MESSAGE_KINDS, bumpCount, chatDnsFor, chatSyncSettings, chatTimeZone, endExtSessions, getStaffNumber, last4, matchChatParty, numberStores, storeChat,
 } from './waChatSync.js';
 
-export const EXTENSION_VERSION = '1.1.0';
+export const EXTENSION_VERSION = '2.0.0';
 /** The oldest extension version the server still accepts; raise it to switch a broken version off. */
 export const MIN_EXTENSION_VERSION = process.env.WA_EXTENSION_MIN_VERSION || '1.0.0';
 
@@ -239,6 +240,9 @@ export function extensionConfig(ctx) {
     batch_max: BATCH_MAX,
     grant_minutes: GRANT_MINUTES,
     number: { id: ctx.number.id, label: ctx.number.label, last4: last4(ctx.number.number_normalized) },
+    // 2.0: read every chat through WA-JS, and make leads of new enquiries (both off until an administrator allows them)
+    all_chats: chatSyncSettings(ctx.settings).extensionAllChats,
+    create_leads: chatSyncSettings(ctx.settings).extensionAllChats && chatSyncSettings(ctx.settings).extensionCreateLeads && hasPermission(ctx.user, 'crm.create'),
     user: { name: ctx.user.full_name },
     expires_at: ctx.session.expires_at,
   };
@@ -279,11 +283,52 @@ const chatNumber = (raw) => {
   return normalizePhone(digits);
 };
 
+/** Whether any lead or customer contact has this number, whoever may see it (to never make a second lead for it). */
+async function anyPartyHas(number) {
+  const { rows } = await query(
+    `SELECT 1 FROM crm_leads WHERE (phone_normalized = $1 OR whatsapp_normalized = $1) AND merged_into_id IS NULL
+      UNION ALL
+     SELECT 1 FROM account_contacts WHERE (phone_normalized = $1 OR whatsapp_normalized = $1) AND merged_into_id IS NULL
+      LIMIT 1`, [number],
+  );
+  return rows.length > 0;
+}
+
 /**
- * Whether the open chat may be copied. Answers only yes or no, with a short
- * reason: never who the lead is. A no is counted, nothing else is kept.
+ * A new enquiry seen by the extension (2.0, all-chats mode) becomes a lead of
+ * the number's holder, only when every one of these holds: the administrator
+ * allows it, the person may add leads, the number is saved in no contact list
+ * on the phone, the contact wrote at least once, and no lead or contact
+ * anywhere has the number. Do-not-sync and own number were checked before.
  */
-export async function checkChat(ctx, rawNumber) {
+async function newLeadFrom(ctx, number, hints) {
+  const c = chatSyncSettings(ctx.settings);
+  if (!c.extensionAllChats || !c.extensionCreateLeads) return null;
+  if (!hasPermission(ctx.user, 'crm.create')) return null;
+  if (hints.saved !== false || hints.firstInbound !== true) return null;
+  if (await anyPartyHas(number)) return null;
+  const name = String(hints.name || '').replace(/[\u0000-\u001f]/g, ' ').trim().slice(0, 120);
+  const { lead, created } = await createLead(
+    { contact_name: name || `WhatsApp ${number}`, phone: number, category: 'UNCLASSIFIED', enquiry: 'WhatsApp Web', owner_user_id: ctx.user.id },
+    { actor: ctx.user, channel: 'WHATSAPP', sourceSystem: 'whatsapp-web', idempotencyKey: `wa-web:${number}`, origin: 'INTEGRATION', assign: false },
+  );
+  if (created !== false) {
+    await recordAuditEvent(null, {
+      action: 'WA_EXTENSION_LEAD_CREATED', entityType: 'LEAD', entityId: lead.id, actorId: ctx.user.id,
+      summary: `Lead made from a new WhatsApp chat on ${ctx.number.label || `number ending ${last4(ctx.number.number_normalized)}`}`,
+      detail: { staff_number_id: ctx.number.id, session_id: ctx.session.id },
+    });
+  }
+  return lead;
+}
+
+/**
+ * Whether a chat may be copied. Answers only yes or no, with a short
+ * reason: never who the lead is. A no is counted, nothing else is kept.
+ * `hints` ({ saved, name, firstInbound }) come from 2.0's all-chats mode and
+ * are used only to decide whether to make a lead of a new enquiry.
+ */
+export async function checkChat(ctx, rawNumber, hints = {}) {
   const number = chatNumber(rawNumber);
   if (!number) throw badRequest('The chat number is not a phone number');
   const tz = chatTimeZone(ctx.settings);
@@ -293,6 +338,8 @@ export async function checkChat(ctx, rawNumber) {
   if (dns.company || dns.persons.has(ctx.user.id)) return { store: false, reason: 'DO_NOT_SYNC' };
   const match = await matchChatParty(null, number, ctx.user);
   if (!match) {
+    const lead = await newLeadFrom(ctx, number, hints || {});
+    if (lead) return { store: true, reason: 'NEW_LEAD', grant: signGrant(ctx.session.id, number), grant_minutes: GRANT_MINUTES };
     await bumpCount(null, { day, numberId: ctx.number.id, kind: 'NOT_MATCHED' });
     return { store: false, reason: 'NOT_A_LEAD' };
   }
