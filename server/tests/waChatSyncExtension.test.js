@@ -16,6 +16,7 @@
  */
 import test, { before, after } from 'node:test';
 import assert from 'node:assert/strict';
+import crypto from 'node:crypto';
 import zlib from 'node:zlib';
 import { config } from '../src/config.js';
 import { createApp } from '../src/app.js';
@@ -513,10 +514,94 @@ test('10: versions, the rate limit, sign-ins for people, and the .zip', async (t
   assert.equal(zip.headers.get('content-type'), 'application/zip');
   const files = readZip(zip.buf);
   const names = Object.keys(files);
-  for (const f of ['manifest.json', 'background.js', 'content.js', 'rows.js', 'sync.js', 'cache.js', 'selectors.js', 'options.html', 'options.js', 'defaults.js', 'icons/icon-128.png']) assert.ok(names.includes(f), f);
+  for (const f of ['manifest.json', 'background.js', 'content.js', 'rows.js', 'sync.js', 'cache.js', 'selectors.js', 'options.html', 'options.js', 'defaults.js', 'icons/icon-128.png',
+    'allchats.js', 'wa-config.js', 'wa-adapter.js', 'vendor/wa-js.js', 'vendor/LICENSE', 'vendor/THIRD-PARTY.txt', 'vendor/README.md']) assert.ok(names.includes(f), f);
+  // WA-JS exactly as vendored (4.8.6)
+  assert.equal(crypto.createHash('sha256').update(files['vendor/wa-js.js']).digest('hex'), '7083613c1b5da452b13952ab9a3ca2479a737e447f3348d5e801326f890c42db');
   assert.ok(!names.some((n) => n.startsWith('tests/') || n === 'package.json' || n === 'README.md'), 'no tests or notes in it');
   const manifest = JSON.parse(files['manifest.json'].toString('utf8'));
   assert.deepEqual(manifest.host_permissions, ['https://web.whatsapp.com/*', `${new URL(baseUrl).origin}/*`]);
-  assert.deepEqual(manifest.permissions, ['storage'], 'nothing more than storage');
+  assert.deepEqual(manifest.permissions, ['storage', 'scripting'], 'storage, and scripting for putting WA-JS in the page only when "Read all chats" is on');
+  assert.ok(!manifest.content_scripts.some((c) => c.js.some((f) => /wa-js|wa-adapter|wa-config/.test(f))), 'WA-JS is not in the page unless switched on');
   assert.match(files['defaults.js'].toString('utf8'), new RegExp(`DEFAULT_API_BASE = "${baseUrl}/api/taskflow"`));
+});
+
+// ---------------------------------------------------------------- 11
+
+test('11 (2.0): "Read all chats" and new leads from new enquiries, each only when switched on, and never for saved or known numbers', async (t) => {
+  if (skip(t)) return;
+  resetExtensionRate();
+  tokens.ext = await pairNew('mona');
+  const NEW1 = '919800027001';
+  const NEW2 = '919800027002';
+  const RAVIS = '919800027003';
+  const enquiry = { saved: false, name: 'New Farmer', firstInbound: true };
+  const check = async (number, hints = {}) => ok(await (call('POST', '/wa-extension/check', { ext: tokens.ext, body: { number, ...hints } })));
+  const leadsWith = (n) => count('SELECT count(*)::int AS n FROM crm_leads WHERE phone_normalized = $1', [n]);
+
+  // both off: config says so, and nothing becomes a lead
+  let cfg = ok(await call('GET', '/wa-extension/config', { ext: tokens.ext }));
+  assert.equal(cfg.all_chats, false);
+  assert.equal(cfg.create_leads, false);
+  assert.equal((await check(NEW1, enquiry)).reason, 'NOT_A_LEAD');
+  assert.equal(await leadsWith(NEW1), 0);
+
+  // "Read all chats" alone: still no lead
+  ok(await call('PUT', '/sales/settings', { token: tokens.admin, body: { whatsapp: { chatSync: { extensionAllChats: true } } } }));
+  cfg = ok(await call('GET', '/wa-extension/config', { ext: tokens.ext }));
+  assert.equal(cfg.all_chats, true);
+  assert.equal(cfg.create_leads, false);
+  assert.equal((await check(NEW1, enquiry)).reason, 'NOT_A_LEAD');
+  assert.equal(await leadsWith(NEW1), 0);
+
+  // and new leads: an unsaved number that wrote becomes Mona's lead, once
+  ok(await call('PUT', '/sales/settings', { token: tokens.admin, body: { whatsapp: { chatSync: { extensionCreateLeads: true } } } }));
+  const s = ok(await call('GET', '/sales/wa-chat/settings', { token: tokens.admin })).settings;
+  assert.equal(s.extensionAllChats, true);
+  assert.equal(s.extensionCreateLeads, true);
+  assert.equal(ok(await call('GET', '/wa-extension/config', { ext: tokens.ext })).create_leads, true);
+  for (const hints of [{}, { ...enquiry, saved: true }, { ...enquiry, firstInbound: false }, { saved: false }]) {
+    assert.equal((await check(NEW1, hints)).reason, 'NOT_A_LEAD', JSON.stringify(hints));
+  }
+  assert.equal(await leadsWith(NEW1), 0, 'saved contacts, chats where only Mona wrote, and missing hints never become leads');
+  const made = await check(NEW1, enquiry);
+  assert.equal(made.store, true);
+  assert.equal(made.reason, 'NEW_LEAD');
+  assert.ok(made.grant);
+  const { rows: [nl] } = await query('SELECT * FROM crm_leads WHERE phone_normalized = $1', [NEW1]);
+  assert.equal(nl.owner_user_id, ids.mona);
+  assert.equal(nl.contact_name, 'New Farmer');
+  assert.equal(nl.category, 'UNCLASSIFIED');
+  assert.equal(nl.source_system, 'whatsapp-web');
+  assert.equal(nl.idempotency_key, `wa-web:${NEW1}`);
+  assert.equal(await count(`SELECT count(*)::int AS n FROM crm_audit_events WHERE action = 'WA_EXTENSION_LEAD_CREATED' AND entity_id = $1`, [nl.id]), 1);
+  assert.equal((await check(NEW1, enquiry)).reason, 'LEAD', 'the second time it is simply a lead');
+  assert.equal(await leadsWith(NEW1), 1);
+  // its chat is stored on it, with web: ids
+  const it = { providerId: `web:${NEW1}:3EB0NEWLEAD00001`, chatNumber: NEW1, direction: 'INBOUND', kind: 'TEXT', body: 'Price of the kit?', sentAt: new Date(Date.now() - 60000).toISOString() };
+  const r = ok(await send(tokens.ext, NEW1, made.grant, [it]));
+  assert.deepEqual(r.settled, [it.providerId]);
+  assert.equal((await rowsFor(nl.id)).length, 1);
+
+  // no name: a placeholder
+  assert.equal((await check(NEW2, { saved: false, firstInbound: true })).reason, 'NEW_LEAD');
+  assert.equal((await query('SELECT contact_name FROM crm_leads WHERE phone_normalized = $1', [NEW2])).rows[0].contact_name, `WhatsApp ${NEW2}`);
+
+  // a number someone else's lead has: never a second lead, whatever Mona can see
+  await lead({ contact_name: 'Ravi Lead', phone: RAVIS, owner_user_id: ids.ravi });
+  await check(RAVIS, enquiry);
+  assert.equal(await leadsWith(RAVIS), 1);
+
+  // do-not-sync and her own number come first
+  ok(await call('POST', '/sales/my-whatsapp/do-not-sync', { token: tokens.mona, body: { number: '919800027004' } }), 201);
+  assert.equal((await check('919800027004', enquiry)).reason, 'DO_NOT_SYNC');
+  assert.equal((await check('919800091011', enquiry)).reason, 'OWN_NUMBER'); // her number since test 9
+  assert.equal(await leadsWith('919800027004'), 0);
+
+  // switching the extension off switches both off
+  ok(await call('PUT', '/sales/settings', { token: tokens.admin, body: { whatsapp: { chatSync: { extensionAllowed: false } } } }));
+  const off = ok(await call('GET', '/sales/wa-chat/settings', { token: tokens.admin })).settings;
+  assert.equal(off.extensionAllChats, false);
+  assert.equal(off.extensionCreateLeads, false);
+  ok(await call('PUT', '/sales/settings', { token: tokens.admin, body: { whatsapp: { chatSync: { extensionAllowed: true, extensionAllChats: false, extensionCreateLeads: false } } } }));
 });

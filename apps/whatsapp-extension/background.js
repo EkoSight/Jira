@@ -3,10 +3,42 @@
  * TaskFlow (the manifest lets it reach the TaskFlow server named there and
  * nothing else), keeps the sign-in, and cancels the requests of a chat the
  * person has left.
+ *
+ * 2.0: it also puts WA-JS and the adapter (wa-config.js, vendor/wa-js.js,
+ * wa-adapter.js) into WhatsApp Web's page, from the next page load, only
+ * while TaskFlow says "Read all chats" is switched on, and takes them out
+ * again when it is off or the extension is signed out.
  */
 import { DEFAULT_API_BASE, EXTENSION_VERSION } from './defaults.js';
 
 const TIMEOUT_MS = 20000;
+const MAIN_SCRIPTS = { id: 'tfwa-main', matches: ['https://web.whatsapp.com/*'], js: ['wa-config.js', 'vendor/wa-js.js', 'wa-adapter.js'], runAt: 'document_start', world: 'MAIN', allFrames: false, persistAcrossSessions: true };
+
+/** WA-JS in WhatsApp Web's page from the next load, or not. Answers whether it is registered now. */
+async function mainScripts(on) {
+  if (!chrome.scripting?.getRegisteredContentScripts) return false;
+  try {
+    const have = (await chrome.scripting.getRegisteredContentScripts({ ids: [MAIN_SCRIPTS.id] })).length > 0;
+    if (on && !have) await chrome.scripting.registerContentScripts([MAIN_SCRIPTS]);
+    if (!on && have) await chrome.scripting.unregisterContentScripts({ ids: [MAIN_SCRIPTS.id] });
+    return on;
+  } catch (err) {
+    console.warn('TaskFlow for WhatsApp Web: could not change the page scripts', err);
+    return false;
+  }
+}
+
+/** TaskFlow's settings for this sign-in (/config), kept for the page and the extension's page. */
+async function refreshConfig() {
+  const s = await session();
+  if (!s?.token) { await mainScripts(false); await chrome.storage.local.remove('config'); return null; }
+  const res = await call('/config', { method: 'GET' });
+  if (!res.ok) return (await chrome.storage.local.get('config')).config || null;
+  const config = { all_chats: res.body?.all_chats === true, create_leads: res.body?.create_leads === true, grant_minutes: res.body?.grant_minutes || 30, at: new Date().toISOString() };
+  await chrome.storage.local.set({ config });
+  config.scripts = await mainScripts(config.all_chats);
+  return config;
+}
 
 // per WhatsApp Web tab: the current chat generation, and the requests in flight with theirs
 const tabGen = new Map();
@@ -19,7 +51,8 @@ async function session() {
 /** Signing out also forgets the remembered contact names (names.js) of every paired number. */
 async function dropSession() {
   const all = await chrome.storage.local.get(null);
-  await chrome.storage.local.remove(['session', ...Object.keys(all).filter((k) => k.startsWith('names:'))]);
+  await chrome.storage.local.remove(['session', 'config', ...Object.keys(all).filter((k) => k.startsWith('names:'))]);
+  await mainScripts(false);
 }
 
 async function call(path, { method = 'POST', body, token, signal } = {}) {
@@ -79,6 +112,21 @@ async function forChat(tabId, gen, path, body) {
   }
 }
 
+/** A request of a tab's all-chats mode: cancelled only when the page reloads. */
+async function forTab(tabId, path, body) {
+  const controller = new AbortController();
+  const entry = { gen: Infinity, controller };
+  if (!inflight.has(tabId)) inflight.set(tabId, new Set());
+  inflight.get(tabId).add(entry);
+  try {
+    const res = await call(path, { body, signal: controller.signal });
+    if (controller.signal.aborted) return { ok: false, status: 0, stale: true, body: { code: 'STALE' } };
+    return res;
+  } finally {
+    inflight.get(tabId)?.delete(entry);
+  }
+}
+
 const BADGE = {
   SYNCED: ['✓', '#3ebd93'], SYNCING: ['…', '#3ebd93'], PAUSED: ['II', '#f0b429'], RETRYING: ['!', '#f0b429'],
   NEEDS_UPDATE: ['!', '#ef4e4e'], NOT_IDENTIFIED: ['?', '#ef4e4e'], SIGNED_OUT: ['off', '#9aa5b1'], DIAGNOSE: ['D', '#2a78d6'], ERROR: ['!', '#ef4e4e'], SWITCHED_OFF: ['off', '#9aa5b1'],
@@ -103,6 +151,7 @@ async function pair({ apiBase, code, label }) {
     session: { apiBase: base, token: res.body.token, number: res.body.number, user: res.body.user, expires_at: res.body.expires_at },
     paused: false,
   });
+  await refreshConfig();
   return { ok: true, status: res.status, body: { number: res.body.number, user: res.body.user, expires_at: res.body.expires_at } };
 }
 
@@ -118,11 +167,23 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
         // the page was (re)loaded: its generations start again from 0, and nothing of the old page is still wanted
         for (const r of inflight.get(tabId) || []) r.controller.abort();
         tabGen.delete(tabId);
-        return { ok: true };
+        return { ok: true, config: await refreshConfig() };
       }
       case 'chat-changed': chatChanged(tabId, Number(msg.gen) || 0); return { ok: true };
       case 'check': return forChat(tabId, Number(msg.gen) || 0, '/check', { number: String(msg.number || '') });
       case 'send': return forChat(tabId, Number(msg.gen) || 0, '/messages', { number: String(msg.number || ''), grant: String(msg.grant || ''), items: msg.items || [] });
+      // 2.0, all chats: no chat generations (there is no chat to leave); a page reload still cancels them (tab-start)
+      case 'check-any': {
+        const body = { number: String(msg.number || '') };
+        if (msg.hints && typeof msg.hints === 'object') {
+          if (typeof msg.hints.saved === 'boolean') body.saved = msg.hints.saved;
+          if (typeof msg.hints.firstInbound === 'boolean') body.firstInbound = msg.hints.firstInbound;
+          if (typeof msg.hints.name === 'string') body.name = msg.hints.name.slice(0, 200);
+        }
+        return forTab(tabId, '/check', body);
+      }
+      case 'send-any': return forTab(tabId, '/messages', { number: String(msg.number || ''), grant: String(msg.grant || ''), items: msg.items || [] });
+      case 'refresh-config': return { ok: true, config: await refreshConfig() };
       case 'state': setBadge(tabId, msg.state); return { ok: true };
       case 'pair': return pair(msg);
       case 'config': return call('/config', { method: 'GET' });

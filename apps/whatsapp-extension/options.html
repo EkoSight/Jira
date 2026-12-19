@@ -8,7 +8,8 @@
 <body>
   <main>
     <h1>TaskFlow for WhatsApp Web</h1>
-    <p class="muted">Copies your one-to-one chats with TaskFlow leads and customers onto the lead, while the chat is open in WhatsApp Web. It never sends, clicks or scrolls, and chats with anyone else never leave this browser. For a contact saved on your phone, open its contact info once (click the name at the top of the chat) so the extension can see its number.</p>
+    <p class="muted">Copies your one-to-one chats with TaskFlow leads and customers onto the lead. It never sends, clicks or scrolls, and chats with anyone else never leave this browser.</p>
+    <p class="muted" id="mode-line"></p>
 
     <section id="signed-in" hidden>
       <h2>Signed in</h2>
@@ -39,6 +40,20 @@
       <h2>How syncing is going</h2>
       <p class="muted">Counts only: no message text, names or numbers.</p>
       <ul id="health" class="muted"></ul>
+    </section>
+
+    <section id="history-section" hidden>
+      <h2>Load older messages</h2>
+      <p class="muted">Copies older messages of your chats with leads, at most 30 days back. Keep WhatsApp Web open while it runs; it goes one chat at a time and never opens a chat.</p>
+      <form id="history-form">
+        <label for="from">From</label>
+        <input id="from" type="date" required>
+        <label for="to">To</label>
+        <input id="to" type="date" required>
+        <button type="submit">Load older messages</button>
+        <button type="button" id="history-stop">Stop</button>
+      </form>
+      <p class="muted" id="history-progress" role="status" aria-live="polite"></p>
     </section>
 
     <section id="diagnose-section">

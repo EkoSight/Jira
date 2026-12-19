@@ -146,6 +146,16 @@ chat belongs to a lead.
 > Versions before 1.1.0 copy nothing. Set `WA_EXTENSION_MIN_VERSION=1.1.0` to
 > sign them out. Diagnose mode (on the extension's page) shows what it can
 > read, and sends nothing.
+>
+> **2.0 (December 2026): "Read all chats", off by default.** With this second
+> switch the extension reads WhatsApp Web's in-page data through the
+> open-source WA-JS library, as TeleCRM's extension does: a lead's new messages
+> are copied without opening the chat, older messages can be loaded for up to
+> 30 days, and (a third switch) a new enquiry from a number not saved on the
+> phone can become a lead. The same `/check` and `/messages` rules apply; only
+> leads' chats leave the browser. It is against WhatsApp's terms and riskier
+> than the read-only mode, and if WhatsApp Web changes it falls back to the
+> open chat. Details: `apps/whatsapp-extension/README.md`.
 
 This is the same approach as TeleCRM's WhatsApp CRM extension, built to keep
 the risk as low as possible. The code and its own notes are in
@@ -167,6 +177,12 @@ one first.
 4. To refuse an old version of the extension, set `WA_EXTENSION_MIN_VERSION`
    on the server (for example `1.1.0`, the first version that reads today's
    WhatsApp Web).
+5. 2.0 only: under the extension switch, tick **Read all chats, TeleCRM-style**
+   (and, if wanted, **Create leads from new WhatsApp enquiries**), then save.
+   Salespeople open the extension's page once (or wait up to 10 minutes) and
+   reload WhatsApp Web. Unticking it takes WA-JS out of the page from the next
+   load, and the extension stops using it within 10 minutes. Use version 2.0.0 or later
+   (`WA_EXTENSION_MIN_VERSION=2.0.0` signs older ones out).
 
 **For a salesperson:** in My WhatsApp, the **WhatsApp Web extension** card
 (shown once your number is on):

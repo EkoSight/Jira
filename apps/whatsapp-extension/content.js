@@ -9,6 +9,15 @@
  * server already confirmed). It shows a small badge with what it is doing and
  * a Pause button, and keeps a health report (health.js) for the extension's
  * page. All requests to TaskFlow go through the background worker.
+ *
+ * 2.0, all chats: when an administrator switched on "Read all chats", the
+ * background worker puts WA-JS and wa-adapter.js into WhatsApp Web's page.
+ * While the adapter says it is ready (and keeps saying so at least every two
+ * minutes), its records go to allchats.js and the open-chat sync above is
+ * idle, so nothing is sent twice. When the adapter is incompatible or goes
+ * quiet, the open-chat sync takes over again at once. After a reload it
+ * catches up from when it last ran (at most 7 days back), and it loads older
+ * messages (at most 30 days) when asked on the extension's page.
  */
 (function main() {
   const T = globalThis.TFWA;
@@ -42,6 +51,14 @@
     NOT_ONE_TO_ONE: 'groups and channels are not copied',
   };
   const RECONCILE_MS = 12000;
+  const QUIET_MS = 120000; // the adapter's heartbeat is every 30 s
+  const CATCHUP_MAX_MS = 7 * 86400000;
+  const ALL_LABELS = {
+    SYNCED: 'syncing all chats',
+    SYNCING: 'syncing all chats…',
+    RETRYING: 'could not reach TaskFlow, will retry (all chats)',
+    PAUSED: 'paused',
+  };
 
   // ---------------------------------------------------------------- the badge (in a shadow root, so neither page styles the other)
 
@@ -76,9 +93,12 @@
 
   function show(state) {
     const name = state?.name || 'IDLE';
-    const text = REASONS[state?.reason] || LABELS[name] || name;
+    const allMode = mode === 'ALL';
+    let text = (allMode && ALL_LABELS[name]) || REASONS[state?.reason] || LABELS[name] || name;
+    if (!allMode && config?.all_chats && signedIn && !['DIAGNOSE', 'SIGNED_OUT', 'PAUSED'].includes(name)) text += ' · reading one chat at a time';
     label.textContent = `TaskFlow: ${text}`;
     host.setAttribute('data-state', name);
+    host.setAttribute('data-mode', mode);
     host.setAttribute('data-reason', state?.reason || '');
     box.className = name === 'DIAGNOSE' ? 'b diag' : `b ${name === 'SYNCED' || name === 'SYNCING' ? 'on' : ['RETRYING', 'CHECKING', 'NOT_A_LEAD', 'PAUSED'].includes(name) ? 'warn' : ['NEEDS_UPDATE', 'ERROR', 'NOT_IDENTIFIED', 'SIGNED_OUT', 'SWITCHED_OFF'].includes(name) ? 'stop' : ''}`;
     button.textContent = paused ? 'Resume' : 'Pause';
@@ -100,6 +120,8 @@
     set: (key, value) => chrome.storage.local.set({ [key]: value }),
   };
 
+  let mode = 'DOM'; // 'ALL' while all-chats mode runs
+  let config = null; // TaskFlow's settings for this sign-in: { all_chats, create_leads, grant_minutes }
   let paused = false;
   let diagnosing = false;
   let lastReport = '';
@@ -107,11 +129,12 @@
   let broken = false;
   const health = new T.Health(store, { version: chrome.runtime.getManifest?.().version || null });
   const book = new T.NameBook(store);
+  const cache = new T.SyncedCache(store);
   let sync = null;
   sync = new T.ChatSync({
     transport,
-    cache: new T.SyncedCache(store),
-    onState: (state) => { show(state); health.onState(state, sync); },
+    cache,
+    onState: (state) => { if (mode !== 'DOM') return; show(state); health.onState(state, sync); },
     onSkip: (reason) => health.onSkip(reason),
     order: T.dateOrder(navigator.language),
   });
@@ -160,6 +183,7 @@
     }
     if (!signedIn) { if (sync.state.name !== 'SIGNED_OUT') sync.closeChat('SIGNED_OUT'); return; }
     if (paused) { if (sync.state.name !== 'PAUSED') sync.pause(); return; }
+    if (mode === 'ALL') return null; // all-chats mode: the open chat is read through WA-JS too
     const check = T.selfCheck(document);
     if (check.state === 'BROKEN') {
       broken = true;
@@ -208,7 +232,7 @@
 
   // the open chat's rows again, all of them as not live: anything missed or not yet confirmed is sent
   function reconcile() {
-    if (diagnosing || broken) return;
+    if (diagnosing || broken || mode === 'ALL') return;
     const descs = look();
     if (descs && sync.chat && sync.grant && ['SYNCED', 'SYNCING', 'RETRYING'].includes(sync.state.name)) {
       sync.addRows(descs, { live: false });
@@ -222,9 +246,8 @@
   button.addEventListener('click', async () => {
     paused = !paused;
     await chrome.storage.local.set({ paused });
-    if (paused) sync.pause();
-    else { forget(); sync.paused = false; look(); }
-    show(sync.state);
+    if (paused) { sync.pause(); all?.pause(); } else { forget(); sync.paused = false; all?.resume(); look(); }
+    show(mode === 'ALL' && all ? all.state : sync.state);
   });
 
   async function refreshSignIn() {
@@ -233,7 +256,104 @@
     signedIn = Boolean(status?.signedIn);
     await book.use(signedIn ? status?.number?.id : null);
     if (signedIn !== was) forget();
+    updateMode();
     look();
+  }
+
+  // ---------------------------------------------------------------- 2.0: all chats, through WA-JS and the adapter
+
+  const channel = Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) => b.toString(16).padStart(2, '0')).join('');
+  const toAdapter = (t, data = {}) => window.postMessage({ __tfwa: channel, dir: 'down', t, ...data }, window.location.origin);
+  const sayHello = () => window.postMessage({ __tfwaHello: channel }, window.location.origin);
+  let adapter = null; // { state, reason, version }
+  let adapterSeenAt = 0;
+  let all = null;
+  const ADAPTER_STATES = ['starting', 'ready', 'incompatible'];
+  const code = (x) => String(x || '').replace(/[^A-Z_]/g, '').slice(0, 40) || null;
+
+  function makeAll() {
+    all = new T.AllChats({
+      transport: {
+        check: (number, hints) => ask({ type: 'check-any', number, hints }),
+        send: (payload) => ask({ type: 'send-any', ...payload }),
+      },
+      cache,
+      onState: (state) => { if (mode === 'ALL') { show(state); health.onAll(state, all); } },
+      onSkip: (reason) => health.onSkip(reason),
+      createLeads: config?.create_leads === true,
+      grantMinutes: config?.grant_minutes || 30,
+    });
+    if (paused) all.pause();
+  }
+
+  async function catchUp() {
+    const { all_seen_until: last } = await chrome.storage.local.get('all_seen_until');
+    const t = Date.now();
+    if (!last || t - last < 60000) return;
+    toAdapter('history', { job: 'catchup', source: 'catchup', from: Math.max(last - 5 * 60000, t - CATCHUP_MAX_MS), to: t });
+  }
+
+  function updateMode() {
+    const fresh = Date.now() - adapterSeenAt < QUIET_MS;
+    const want = signedIn && !diagnosing && config?.all_chats === true && adapter?.state === 'ready' && fresh;
+    health.onMode(want ? 'ALL' : 'DOM', adapter, fresh);
+    if (want && mode !== 'ALL') {
+      mode = 'ALL';
+      forget();
+      sync.closeChat('IDLE');
+      if (!all || all.stopped) makeAll();
+      else if (!paused) all.resume();
+      show(all.state);
+      catchUp();
+    } else if (!want && mode === 'ALL') {
+      mode = 'DOM';
+      all?.pause();
+      forget();
+      sync.paused = paused;
+      sync.closeChat(paused ? 'PAUSED' : 'IDLE');
+      look();
+    }
+  }
+
+  function onAdapter(d) {
+    adapterSeenAt = Date.now();
+    if (d.t === 'status') {
+      const st = d.status || {};
+      if (!ADAPTER_STATES.includes(st.state)) return;
+      adapter = { state: st.state, reason: code(st.reason), version: typeof st.version === 'string' ? st.version.slice(0, 20) : null };
+      updateMode();
+      return;
+    }
+    if (mode !== 'ALL' || !all) return;
+    if (d.t === 'records') {
+      if (!Array.isArray(d.records) || d.records.length > 500) return;
+      all.addRecords(d.records, d.chats && typeof d.chats === 'object' ? d.chats : {}, { live: d.source === 'live' });
+      return;
+    }
+    if (d.t === 'progress') {
+      const n = (x) => (Number.isFinite(x) && x >= 0 ? Math.floor(x) : 0);
+      const p = { job: String(d.job || '').slice(0, 40), total: n(d.total), done: n(d.done), records: n(d.records), finished: d.finished === true, stopped: d.stopped === true, error: code(d.error), at: new Date().toISOString() };
+      if (p.job === 'catchup') health.onCatchUp(p);
+      else chrome.storage.local.set({ history_progress: p });
+    }
+  }
+
+  window.addEventListener('message', (e) => {
+    if (e.source !== window || e.origin !== window.location.origin) return;
+    const d = e.data;
+    if (!d || typeof d !== 'object' || d.__tfwa !== channel || d.dir !== 'up' || typeof d.t !== 'string') return;
+    onAdapter(d);
+  });
+
+  function startHistory(req) {
+    const from = Number(req?.from);
+    const to = Number(req?.to);
+    const job = String(req?.job || '').replace(/[^A-Za-z0-9-]/g, '').slice(0, 40) || 'history';
+    if (mode !== 'ALL') {
+      chrome.storage.local.set({ history_progress: { job, finished: true, error: 'NOT_ALL_CHATS', at: new Date().toISOString() } });
+      return;
+    }
+    toAdapter('history', { job, source: 'history', from, to });
   }
 
   copyButton.addEventListener('click', async () => {
@@ -247,14 +367,23 @@
       diagnosing = changes.diagnose.newValue === true;
       lastReport = '';
       if (!diagnosing) { forget(); sync.paused = paused; sync.closeChat(paused ? 'PAUSED' : 'IDLE'); }
+      updateMode();
       look();
     }
     if (changes.session) refreshSignIn();
-    if (changes.paused) { paused = changes.paused.newValue === true; if (!paused) { forget(); sync.paused = false; } look(); }
+    if (changes.config) { config = changes.config.newValue || null; updateMode(); }
+    if (changes.history_request?.newValue) startHistory(changes.history_request.newValue);
+    if (changes.history_stop?.newValue) toAdapter('stop');
+    if (changes.paused) {
+      paused = changes.paused.newValue === true;
+      if (paused) all?.pause(); else { forget(); sync.paused = false; if (mode === 'ALL') all?.resume(); }
+      look();
+    }
   });
 
   (async () => {
-    await ask({ type: 'tab-start' }); // before any request of this page
+    const started = await ask({ type: 'tab-start' }); // before any request of this page
+    config = started?.config || (await chrome.storage.local.get('config')).config || null;
     const saved = await chrome.storage.local.get(['paused', 'diagnose']);
     paused = saved.paused === true;
     diagnosing = saved.diagnose === true;
@@ -262,9 +391,17 @@
     await refreshSignIn();
     setInterval(() => { if (!broken || diagnosing) look(); }, 5000);
     setInterval(reconcile, RECONCILE_MS);
+    sayHello();
+    setInterval(() => {
+      if (!adapter) sayHello(); // the adapter may have loaded after this script
+      updateMode(); // falls back to the open chat if the adapter went quiet
+      if (mode === 'ALL') chrome.storage.local.set({ all_seen_until: Date.now() });
+    }, 15000);
+    setInterval(() => ask({ type: 'refresh-config' }), 10 * 60000); // the switch may change
   })();
 
-  window.addEventListener('online', () => sync.retryNow());
-  window.addEventListener('focus', () => { sync.retryNow(); reconcile(); });
-  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') { sync.retryNow(); reconcile(); } });
+  const retry = () => { sync.retryNow(); all?.retryNow(); };
+  window.addEventListener('online', retry);
+  window.addEventListener('focus', () => { retry(); reconcile(); });
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') { retry(); reconcile(); } });
 }());

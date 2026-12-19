@@ -29,8 +29,12 @@ router.use(asyncHandler(async (req, res, next) => {
 router.get('/config', asyncHandler(async (req, res) => res.json(extensionConfig(req.extCtx))));
 
 router.post('/check', asyncHandler(async (req, res) => {
-  const { number } = z.object({ number: z.string().min(6).max(20) }).parse(req.body || {});
-  res.json(await checkChat(req.extCtx, number));
+  const data = z.object({
+    number: z.string().min(6).max(20),
+    // 2.0 all-chats mode only: whether the phone has the number saved, the chat's name, and whether the contact wrote
+    saved: z.boolean().optional(), name: z.string().max(200).nullable().optional(), firstInbound: z.boolean().optional(),
+  }).parse(req.body || {});
+  res.json(await checkChat(req.extCtx, data.number, { saved: data.saved, name: data.name, firstInbound: data.firstInbound }));
 }));
 
 const item = z.object({
