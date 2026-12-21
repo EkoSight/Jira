@@ -364,6 +364,33 @@ test('D: one organization with several contacts and deals; conversion keeps the 
   const { rows: survivor } = await query('SELECT contact_name, email FROM crm_leads WHERE id = $1', [lead.id]);
   assert.equal(survivor[0].contact_name, 'Priya Nair', 'good data is not overwritten');
 
+  // the strict rule: the same phone number and name cannot be added twice
+  const pairFirst = ok(await call('POST', '/sales/leads', { token: tokens.manager, body: { category: 'RETAILER', organization_name: 'Pair Rule Agro', contact_name: 'Ramesh Pair', phone: '9811122233', owner_user_id: ids.rupendra } }), 201).lead;
+  const pairAgain = await call('POST', '/sales/leads', { token: tokens.manager, body: { category: 'RETAILER', contact_name: '  ramesh pair ', phone: '+91 98111-22233', owner_user_id: ids.rupendra } });
+  assert.equal(pairAgain.status, 409, 'same phone and name is refused');
+  assert.match(pairAgain.body.error, new RegExp(pairFirst.ref));
+  const byWa = await call('POST', '/sales/leads', { token: tokens.manager, body: { category: 'RETAILER', organization_name: 'PAIR RULE AGRO', phone: '9000000001', whatsapp_phone: '09811122233', owner_user_id: ids.rupendra } });
+  assert.equal(byWa.status, 409, 'the WhatsApp number counts as the phone');
+  const pairProbe = ok(await call('POST', '/sales/leads/duplicates', { token: tokens.manager, body: { contact_name: 'Ramesh Pair', phone: '98111 22233' } }));
+  assert.ok(pairProbe.leads.some((l) => l.id === pairFirst.id && l.blocking && l.reasons.includes('Same contact name')));
+  const otherName = ok(await call('POST', '/sales/leads', { token: tokens.manager, body: { category: 'RETAILER', contact_name: 'Suresh Pair', phone: '9811122233', owner_user_id: ids.rupendra } }), 201).lead;
+  assert.ok(otherName.id, 'a shared number with a different name is still allowed');
+  const otherPhone = ok(await call('POST', '/sales/leads', { token: tokens.manager, body: { category: 'RETAILER', contact_name: 'Ramesh Pair', phone: '9811122299', owner_user_id: ids.rupendra } }), 201).lead;
+  assert.ok(otherPhone.id, 'the same name on another number is still allowed');
+  const nameOnly = ok(await call('POST', '/sales/leads/duplicates', { token: tokens.manager, body: { contact_name: 'ramesh pair' } }));
+  assert.ok(nameOnly.leads.some((l) => l.id === pairFirst.id && !l.blocking), 'a name alone is shown as a possible duplicate');
+
+  // ...and an edit cannot make one either
+  const editTo = await call('PATCH', `/sales/leads/${otherName.id}`, { token: tokens.manager, body: { contact_name: 'RAMESH PAIR' } });
+  assert.equal(editTo.status, 409, 'renaming onto another lead with the same number is refused');
+  assert.match(editTo.body.error, new RegExp(pairFirst.ref));
+  const editPhone = await call('PATCH', `/sales/leads/${otherPhone.id}`, { token: tokens.manager, body: { phone: '+91 98111 22233' } });
+  assert.equal(editPhone.status, 409, 'changing the number onto another lead with the same name is refused');
+  ok(await call('PATCH', `/sales/leads/${otherPhone.id}`, { token: tokens.manager, body: { priority: 'HIGH' } }));
+  ok(await call('PATCH', `/sales/leads/${pairFirst.id}`, { token: tokens.manager, body: { phone: '98111 22233', contact_name: 'Ramesh Pair' } }));
+  const editProbe = ok(await call('POST', '/sales/leads/duplicates', { token: tokens.manager, body: { id: otherName.id, contact_name: 'Ramesh Pair', phone: '9811122233' } }));
+  assert.ok(editProbe.leads.some((l) => l.id === pairFirst.id && l.blocking));
+
   // archive and restore keep the record
   const extra = ok(await call('POST', '/sales/leads', { token: tokens.rupendra, body: { category: 'B2B_CORPORATE', organization_name: 'Archive Me', contact_name: 'A', owner_user_id: ids.rupendra } }), 201).lead;
   ok(await call('POST', `/sales/leads/${extra.id}/archive`, { token: tokens.rupendra, body: { reason: 'Test' } }));

@@ -460,9 +460,9 @@ test('8: matching: contact only, lead only, both; after conversion; the WhatsApp
   const byWa = await matchChatParty(null, '919800011033', mona);
   assert.equal(byWa.leadId, ids.chitra);
   assert.equal(byWa.matchedVia, 'LEAD_WHATSAPP');
-  // two leads share a number: the main number first, then open, then newest
+  // two leads share a number (different names: the same number and name cannot be added twice): the main number first, then open, then newest
   const older = (await lead({ contact_name: 'Esha Sample', phone: '9800011005', owner_user_id: ids.mona })).id;
-  const newer = (await lead({ contact_name: 'Esha Sample', phone: '9800011005', owner_user_id: ids.mona })).id;
+  const newer = (await lead({ contact_name: 'Esha Sample (shop)', phone: '9800011005', owner_user_id: ids.mona })).id;
   const waOnly = (await lead({ contact_name: 'Esha Other', phone: '9800011099', whatsapp_phone: '9800011005', owner_user_id: ids.mona })).id;
   assert.equal((await matchChatParty(null, '919800011005', mona)).leadId, newer);
   await query(`UPDATE crm_leads SET status = 'DISQUALIFIED' WHERE id = $1`, [newer]);

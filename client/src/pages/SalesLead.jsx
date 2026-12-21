@@ -97,8 +97,21 @@ function EditLead({ lead, meta, onClose, onSaved }) {
   const [form, setForm] = useState(() => Object.fromEntries([...EDITABLE.map(([k]) => [k, lead[k] || '']), ['priority', lead.priority],
     ['budget_amount', lead.budget_amount ?? ''], ['fit', lead.fit || ''], ['need_clarity', lead.need_clarity || ''], ['timeline', lead.timeline || ''],
     ['budget_confirmed', lead.budget_confirmed ?? ''], ['decision_maker_engaged', lead.decision_maker_engaged ?? '']]));
+  // the same phone number and name as another lead cannot be saved (the server refuses it too)
+  const [blocker, setBlocker] = useState(null);
+  const IDENTITY = ['phone', 'whatsapp_phone', 'contact_name', 'organization_name'];
+  const identityChanged = IDENTITY.some((k) => String(form[k] ?? '') !== String(lead[k] ?? ''));
+  useEffect(() => {
+    if (!identityChanged) { setBlocker(null); return undefined; }
+    const probe = { id: lead.id, ...Object.fromEntries(IDENTITY.map((k) => [k, form[k] || null])) };
+    const timer = setTimeout(() => api.sales.post('/leads/duplicates', probe)
+      .then((r) => setBlocker((r.leads || []).find((h) => h.blocking) || null)).catch(() => {}), 450);
+    return () => clearTimeout(timer);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [form.phone, form.whatsapp_phone, form.contact_name, form.organization_name, identityChanged, lead.id]);
   const save = async () => {
     if (saving) return undefined;
+    if (blocker) return toast.error(blocker.hidden ? 'A lead with this phone number and name already exists' : `${blocker.ref} already has this phone number and name: open that lead instead`);
     if (pinProblem(loc.pincode)) return toast.error(pinProblem(loc.pincode));
     const body = { ...locationChanges(loc, lead) };
     for (const [k, v] of Object.entries(form)) {
@@ -119,9 +132,16 @@ function EditLead({ lead, meta, onClose, onSaved }) {
       <option value="">Not known</option><option value="true">Yes</option><option value="false">No</option></select></Field>
   );
   return (
-    <Modal title={`Edit ${lead.ref}`} size="lg" onClose={onClose} footer={<><button type="button" className="btn" onClick={onClose}>Cancel</button><button type="button" className="btn btn-primary" disabled={saving} onClick={save}>{saving ? 'Saving…' : 'Save'}</button></>}>
+    <Modal title={`Edit ${lead.ref}`} size="lg" onClose={onClose} footer={<><button type="button" className="btn" onClick={onClose}>Cancel</button><button type="button" className="btn btn-primary" disabled={saving || Boolean(blocker)} title={blocker ? 'Another lead already has this phone number and name' : undefined} onClick={save}>{saving ? 'Saving…' : 'Save'}</button></>}>
       <div className="stack">
         <div className="grid-2">{EDITABLE.map(([k, label]) => <Field key={k} label={label}><input className="input" value={form[k]} onChange={(e) => setForm({ ...form, [k]: e.target.value })} /></Field>)}</div>
+        {blocker && (
+          <div className="mkt-callout is-critical small" role="alert">
+            <strong>Another lead already has this phone number and name</strong> —{' '}
+            {blocker.hidden ? 'a lead you cannot open; ask a manager' : <Link to={`/sales/leads/${blocker.id}`}>{blocker.ref} {blocker.organization_name || blocker.contact_name}</Link>}.
+            {' '}Change the number or the name to save, or merge the two leads.
+          </div>
+        )}
         <LocationFields value={loc} onChange={setLoc} legacyState />
         {fields.length > 0 && <><h3 className="small">Their answers</h3><LeadFieldInputs fields={fields} values={custom} onChange={setCustom} /></>}
         <h3 className="small">Qualification (feeds the score)</h3>

@@ -640,7 +640,7 @@ async function applyRow(job, row, actor) {
     delete input.campaign_name;
     delete input.whatsapp_optin;
     const { lead } = await createLead(input, {
-      actor, channel: 'IMPORT', sourceSystem: data.source_system || null, idempotencyKey: `import:${job.id}:${row.row_no}`, importJobId: job.id, origin: 'USER',
+      actor, channel: 'IMPORT', sourceSystem: data.source_system || null, idempotencyKey: `import:${job.id}:${row.row_no}`, importJobId: job.id, origin: 'USER', blockPhoneNameDuplicate: true,
       quiet: job.options?.run_automation === false,
     });
     await withTransaction((client) => applyHistory(client, lead.id, data, job, row.row_no));
