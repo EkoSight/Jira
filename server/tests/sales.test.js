@@ -380,6 +380,17 @@ test('D: one organization with several contacts and deals; conversion keeps the 
   const nameOnly = ok(await call('POST', '/sales/leads/duplicates', { token: tokens.manager, body: { contact_name: 'ramesh pair' } }));
   assert.ok(nameOnly.leads.some((l) => l.id === pairFirst.id && !l.blocking), 'a name alone is shown as a possible duplicate');
 
+  // ...and an edit cannot make one either
+  const editTo = await call('PATCH', `/sales/leads/${otherName.id}`, { token: tokens.manager, body: { contact_name: 'RAMESH PAIR' } });
+  assert.equal(editTo.status, 409, 'renaming onto another lead with the same number is refused');
+  assert.match(editTo.body.error, new RegExp(pairFirst.ref));
+  const editPhone = await call('PATCH', `/sales/leads/${otherPhone.id}`, { token: tokens.manager, body: { phone: '+91 98111 22233' } });
+  assert.equal(editPhone.status, 409, 'changing the number onto another lead with the same name is refused');
+  ok(await call('PATCH', `/sales/leads/${otherPhone.id}`, { token: tokens.manager, body: { priority: 'HIGH' } }));
+  ok(await call('PATCH', `/sales/leads/${pairFirst.id}`, { token: tokens.manager, body: { phone: '98111 22233', contact_name: 'Ramesh Pair' } }));
+  const editProbe = ok(await call('POST', '/sales/leads/duplicates', { token: tokens.manager, body: { id: otherName.id, contact_name: 'Ramesh Pair', phone: '9811122233' } }));
+  assert.ok(editProbe.leads.some((l) => l.id === pairFirst.id && l.blocking));
+
   // archive and restore keep the record
   const extra = ok(await call('POST', '/sales/leads', { token: tokens.rupendra, body: { category: 'B2B_CORPORATE', organization_name: 'Archive Me', contact_name: 'A', owner_user_id: ids.rupendra } }), 201).lead;
   ok(await call('POST', `/sales/leads/${extra.id}/archive`, { token: tokens.rupendra, body: { reason: 'Test' } }));

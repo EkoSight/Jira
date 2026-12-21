@@ -592,7 +592,7 @@ const EDITABLE = ['organization_name', 'contact_name', 'designation', 'email', '
  * is a recorded reassignment; status changes keep their rules (disqualifying
  * needs a reason; "converted" only happens through conversion).
  */
-export async function updateLead(id, data, { actor, client: outer = null, origin = 'USER', depth = 0 }) {
+export async function updateLead(id, data, { actor, client: outer = null, origin = 'USER', depth = 0, blockPhoneNameDuplicate = false }) {
   const run = async (client) => {
     const { rows } = await client.query('SELECT * FROM crm_leads WHERE id = $1 FOR UPDATE', [id]);
     const lead = rows[0];
@@ -611,6 +611,13 @@ export async function updateLead(id, data, { actor, client: outer = null, origin
       if (key === 'whatsapp_phone' && value && !normalizePhone(value)) throw badRequest('The WhatsApp number is not a phone number');
       sets.push(`${key} = ${push(key === 'custom_fields' ? { ...(lead.custom_fields || {}), ...(value || {}) } : value)}`);
       changed[key] = value;
+    }
+    // the strict rule: an edit cannot make this lead share a phone number and name with another
+    const IDENTITY = ['phone', 'whatsapp_phone', 'contact_name', 'organization_name'];
+    if (blockPhoneNameDuplicate && IDENTITY.some((k) => changed[k] !== undefined)) {
+      const after = Object.fromEntries(IDENTITY.map((k) => [k, changed[k] !== undefined ? changed[k] : lead[k]]));
+      const existing = await findPhoneNameDuplicate({ ...after, excludeId: id }, client);
+      if (existing) throw conflict(phoneNameDuplicateMessage(existing), { duplicate: existing });
     }
     if (changed.email !== undefined) sets.push(`email_normalized = ${push(normalizeEmail(changed.email))}`);
     if (changed.phone !== undefined) sets.push(`phone_normalized = ${push(normalizePhone(changed.phone))}`);

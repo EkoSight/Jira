@@ -280,7 +280,7 @@ router.patch('/leads/:id', asyncHandler(async (req, res) => {
     throw forbidden('Only people who route leads can reclassify a lead in the review queues');
   }
   if (data.score_override !== undefined && !hasPermission(req.currentUser, 'crm.assign')) throw forbidden('Overriding a score needs the assign permission');
-  res.json({ lead: await updateLead(lead.id, data, { actor: req.currentUser }) });
+  res.json({ lead: await updateLead(lead.id, data, { actor: req.currentUser, blockPhoneNameDuplicate: true }) });
 }));
 
 router.post('/leads/:id/archive', asyncHandler(async (req, res) => {
