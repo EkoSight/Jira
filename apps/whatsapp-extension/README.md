@@ -60,13 +60,23 @@ Four layers, each replaceable:
    badge adds "reading one chat at a time" and the health section shows why.
    When WA-JS works again, all-chats mode comes back.
 
-**New leads (a second switch, "Create leads from new WhatsApp enquiries").** A
-chat becomes a new unclassified lead, owned by the salesperson, only when all
-hold: the switch is on; the person may add leads; the number is not on a
-do-not-sync list and is not their own; the phone does not have the number saved
-in its contacts; the contact wrote at least once; and no lead or customer
-contact anywhere in TaskFlow has the number. Only then does the extension send
-the chat's name with `/check`. The lead is audited (`WA_EXTENSION_LEAD_CREATED`).
+**New leads (a second switch, "Create a lead for every WhatsApp chat", 2.2).**
+Any one-to-one chat becomes a new unclassified lead, owned by the salesperson,
+when: the switch is on; the person may add leads; the number is not on a
+do-not-sync list and is not their own; and no lead or customer contact anywhere
+in TaskFlow has the number. Saved contacts count, and so do chats where only
+the salesperson wrote (2.0 and 2.1 skipped both). Chats read by "Load older
+messages" and the catch-up become leads the same way. The lead is named with
+the phone's saved name, else the WhatsApp profile name, else `WhatsApp
+<number>`, and is audited (`WA_EXTENSION_LEAD_CREATED`). The open-chat mode
+never makes leads. To keep a personal chat out, put the number on the
+do-not-sync list in My WhatsApp.
+
+**Several leads with one number.** A chat is stored on one lead: the one that
+already holds it, else the lead with the number as its main phone, then open,
+then newest. "Fetch WhatsApp chat" pressed on another of them moves that
+salesperson's chat to the lead it was pressed on (audited `WA_CHAT_MOVED`), and
+new messages follow it there.
 
 **Older messages.** On the extension's page, "Load older messages" with From and
 To (at most 30 days back). It goes through the chats with activity in that
@@ -88,7 +98,7 @@ The lead page shows one line:
 | Result | Meaning |
 | --- | --- |
 | Copied N new messages | Done. |
-| All were here already | The chat was found; nothing new. |
+| Nothing new | The chat was found; all of it was in TaskFlow already, and is shown on this lead. |
 | No chat with this number | WhatsApp Web has no one-to-one chat with the lead's numbers. |
 | No chat found by number | Some chats hide their number; open the chat once on WhatsApp Web and try again. |
 | Not counted as yours | TaskFlow's check said it is not your lead (number or visibility). |

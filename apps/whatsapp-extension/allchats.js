@@ -57,7 +57,7 @@
   }
 
   function checkChatInfo(c) {
-    if (!c || typeof c !== 'object' || !isBool(c.saved)) return { saved: true, name: null }; // unsure: treated as saved, so never a new lead
+    if (!c || typeof c !== 'object' || !isBool(c.saved)) return { saved: true, name: null }; // unsure: treated as saved, with no name
     return { saved: c.saved, name: typeof c.name === 'string' && c.name.length <= 200 ? c.name : null, inbound: c.inbound === true };
   }
 
@@ -230,7 +230,8 @@
     }
 
     async askGrant(l) {
-      const hints = this.createLeads && !l.saved && l.inbound ? { saved: false, name: l.name, firstInbound: true } : {};
+      // 2.2: any chat may become a lead when allowed (saved or not, whoever wrote); hints only then
+      const hints = this.createLeads ? { saved: l.saved === true, name: l.name, firstInbound: l.inbound === true } : {};
       const res = await this.transport.check(l.number, hints);
       if (this.stopped) return false;
       if (!res.ok) { this.failed(l, res, 'check'); return false; }

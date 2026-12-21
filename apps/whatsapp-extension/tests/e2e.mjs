@@ -379,7 +379,7 @@ try {
 
   await step('2.0: with "Read all chats" on, WA-JS is put in the page and the badge says all chats', async () => {
     assert.equal(await modeOf(), 'DOM');
-    await call('PUT', '/sales/settings', { token: tok.admin, body: { whatsapp: { chatSync: { extensionAllChats: true, extensionCreateLeads: true } } } });
+    await call('PUT', '/sales/settings', { token: tok.admin, body: { whatsapp: { chatSync: { extensionAllChats: true } } } });
     const opt = await ctx.newPage();
     await opt.goto(`chrome-extension://${extId}/options.html`); // asks TaskFlow again, which registers the page scripts
     await opt.waitForSelector('#history-section:not([hidden])');
@@ -413,15 +413,36 @@ try {
     assert.equal((await query('SELECT count(*)::int AS n FROM crm_leads WHERE phone_normalized = $1', [STRANGER])).rows[0].n, 0);
   });
 
-  await step('2.0: a new enquiry from a number not saved on the phone becomes Mona\'s lead, with its chat', async () => {
+  await step('2.2: with "create a lead for every chat" on: an unsaved enquiry, a saved contact and a chat only Mona wrote in each become her lead', async () => {
+    const SAVED_N = '919800037002';
+    const OUT_N = '919800037003';
+    const createLeads = async (on) => {
+      await call('PUT', '/sales/settings', { token: tok.admin, body: { whatsapp: { chatSync: { extensionCreateLeads: on } } } });
+      const opt = await ctx.newPage();
+      await opt.goto(`chrome-extension://${extId}/options.html`); // asks TaskFlow again; the open tab takes it at once
+      await opt.waitForSelector('#history-section:not([hidden])');
+      await opt.close();
+      await pause(500);
+    };
+    await createLeads(true);
     await page.evaluate((c) => window.fakeWA.contact(`${c}@c.us`, { isMyContact: false, pushname: 'New Farmer' }), NEW);
     await page.evaluate((c) => window.fakeWA.receive({ chat: `${c}@c.us`, body: 'all chats: price of the kit?' }), NEW);
-    await waitFor(async () => (await rowsFor(NEW)).length === 1);
-    const l = (await query('SELECT * FROM crm_leads WHERE phone_normalized = $1', [NEW])).rows;
-    assert.equal(l.length, 1);
-    assert.equal(l[0].owner_user_id, ids.mona);
-    assert.equal(l[0].contact_name, 'New Farmer');
-    assert.equal(l[0].source_system, 'whatsapp-web');
+    await page.evaluate((c) => window.fakeWA.contact(`${c}@c.us`, { isMyContact: true, name: 'Dealer Saved' }), SAVED_N);
+    await page.evaluate((c) => window.fakeWA.receive({ chat: `${c}@c.us`, body: 'all chats: a saved contact writes' }), SAVED_N);
+    await page.evaluate((c) => window.fakeWA.contact(`${c}@c.us`, { isMyContact: false }), OUT_N);
+    await page.evaluate((c) => window.fakeWA.receive({ chat: `${c}@c.us`, fromMe: true, body: 'all chats: Mona writes first' }), OUT_N);
+    await waitFor(async () => (await rowsFor(NEW)).length === 1 && (await rowsFor(SAVED_N)).length === 1 && (await rowsFor(OUT_N)).length === 1);
+    const leadOf = async (n) => (await query('SELECT * FROM crm_leads WHERE phone_normalized = $1', [n])).rows;
+    for (const [n, name] of [[NEW, 'New Farmer'], [SAVED_N, 'Dealer Saved'], [OUT_N, `WhatsApp ${OUT_N}`]]) {
+      const l = await leadOf(n);
+      assert.equal(l.length, 1, n);
+      assert.equal(l[0].owner_user_id, ids.mona);
+      assert.equal(l[0].contact_name, name);
+      assert.equal(l[0].source_system, 'whatsapp-web');
+    }
+    assert.equal((await rowsFor(OUT_N))[0].direction, 'OUTBOUND');
+    // off again for the steps after, which need chats that are not leads
+    await createLeads(false);
   });
 
   await step('2.0: older messages load for the chosen days only, as not live; not a stranger\'s', async () => {
@@ -493,6 +514,18 @@ try {
     assert.equal(f.result.reason, 'COPIED', JSON.stringify(f));
     assert.equal(f.result.copied, 2);
     assert.deepEqual((await rowsFor(LATE)).map((x) => [x.body, x.live]), [['fetch: two days ago', false], ['fetch: today, before the lead', false]]);
+
+    // a second lead with the same number (another name): pressed there, the chat moves to it
+    const shop = (await call('POST', '/sales/leads', { token: tok.mona, body: { category: 'RETAILER', contact_name: 'Late Lead Shop', phone: '9800038800', whatsapp_phone: '9800038888', owner_user_id: ids.mona } })).json.lead;
+    const leadIdsOf = async () => (await query('SELECT DISTINCT lead_id FROM crm_wa_chat_messages WHERE other_number = $1 AND removed_at IS NULL', [LATE])).rows.map((x) => x.lead_id);
+    assert.deepEqual(await leadIdsOf(), [late.id]);
+    assert.equal((await call('POST', `/sales/leads/${shop.id}/wa-chats/fetch`, { token: tok.mona })).json.queued, true);
+    await waitFor(async () => (await call('GET', `/sales/leads/${shop.id}/wa-chats`, { token: tok.mona })).json.fetch?.state === 'DONE', 60000);
+    const f2 = (await call('GET', `/sales/leads/${shop.id}/wa-chats`, { token: tok.mona })).json;
+    assert.equal(f2.fetch.result.reason, 'ALREADY', JSON.stringify(f2.fetch));
+    assert.deepEqual(await leadIdsOf(), [shop.id]);
+    assert.equal(f2.messages.length, 2, 'shown on the lead it was pressed on');
+    assert.equal((await call('GET', `/sales/leads/${late.id}/wa-chats`, { token: tok.mona })).json.messages.length, 0);
 
     // a lead whose number has no chat in WhatsApp Web
     const none = (await call('POST', '/sales/leads', { token: tok.mona, body: { category: 'RETAILER', contact_name: 'Nobody Sample', phone: '9800037777', owner_user_id: ids.mona } })).json.lead;

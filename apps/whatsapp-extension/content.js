@@ -442,7 +442,12 @@
       look();
     }
     if (changes.session) refreshSignIn();
-    if (changes.config) { config = changes.config.newValue || null; updateMode(); }
+    if (changes.config) {
+      config = changes.config.newValue || null;
+      // the switches apply at once, without reloading WhatsApp Web
+      if (all) { all.createLeads = config?.create_leads === true; all.grantMinutes = config?.grant_minutes || 30; }
+      updateMode();
+    }
     if (changes.history_request?.newValue) startHistory(changes.history_request.newValue);
     if (changes.history_stop?.newValue) toAdapter('stop');
     if (changes.paused) {

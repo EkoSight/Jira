@@ -70,7 +70,7 @@ function renderMode(config) {
   const allChats = config?.all_chats === true;
   $('history-section').hidden = !allChats;
   $('mode-line').textContent = allChats
-    ? `Read all chats is on: new messages in every chat with a lead are copied without opening the chat${config.create_leads ? ', and a new enquiry from a number not saved on your phone becomes a lead' : ''}. Reload WhatsApp Web once after it was switched on. If WhatsApp Web changes and this stops working, it goes back to copying the open chat.`
+    ? `Read all chats is on: new messages in every chat with a lead are copied without opening the chat${config.create_leads ? ', and any chat whose number is not in TaskFlow yet becomes your lead (saved contacts too)' : ''}. Reload WhatsApp Web once after it was switched on. If WhatsApp Web changes and this stops working, it goes back to copying the open chat.`
     : 'It copies the chat you have open. For a contact saved on your phone, open its contact info once (click the name at the top of the chat) so the extension can see its number.';
 }
 

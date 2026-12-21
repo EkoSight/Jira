@@ -83,4 +83,17 @@ export function fetchStatus(userId, leadId, now = Date.now()) {
   return { id: last.id, state: last.state, result: last.result, at: new Date(last.at).toISOString(), done_at: last.doneAt ? new Date(last.doneAt).toISOString() : null };
 }
 
+/**
+ * The lead whose "Fetch WhatsApp chat" this sign-in is reading for this
+ * number now (the chat is stored there), or null.
+ */
+export function pinnedLead(ctx, number, now = Date.now()) {
+  sweep(now);
+  let pick = null;
+  for (const f of fetches.values()) {
+    if (f.state === 'TAKEN' && f.userId === ctx.user.id && f.sessionId === ctx.session.id && f.numbers.includes(number) && (!pick || f.takenAt > pick.takenAt)) pick = f;
+  }
+  return pick ? pick.leadId : null;
+}
+
 export const resetFetches = () => { fetches.clear(); };

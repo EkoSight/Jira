@@ -147,6 +147,13 @@ chat belongs to a lead.
 > sign them out. Diagnose mode (on the extension's page) shows what it can
 > read, and sends nothing.
 >
+> **2.2 (December 2026): every chat can become a lead.** With "Create a lead
+> for every WhatsApp chat" on, no chat is treated as personal: saved contacts
+> and chats the salesperson started become leads too, including chats read by
+> "Load older messages" (which stays on the extension's own page). When several
+> leads share a number, a chat stays on the lead that holds it; "Fetch WhatsApp
+> chat" on another of them moves it there.
+
 > **2.1 (December 2026): "Fetch WhatsApp chat".** With "Read all chats" on, a
 > lead page has a button that asks the salesperson's own extension to copy that
 > lead's chat from the last 30 days now, and shows the result (copied, not found,
@@ -159,8 +166,9 @@ chat belongs to a lead.
 > switch the extension reads WhatsApp Web's in-page data through the
 > open-source WA-JS library, as TeleCRM's extension does: a lead's new messages
 > are copied without opening the chat, older messages can be loaded for up to
-> 30 days, and (a third switch) a new enquiry from a number not saved on the
-> phone can become a lead. The same `/check` and `/messages` rules apply; only
+> 30 days, and (a third switch) any chat whose number TaskFlow does not have
+> becomes a lead (2.2: saved contacts and chats where only the salesperson
+> wrote too; do-not-sync and own numbers never). The same `/check` and `/messages` rules apply; only
 > leads' chats leave the browser. It is against WhatsApp's terms and riskier
 > than the read-only mode, and if WhatsApp Web changes it falls back to the
 > open chat. Details: `apps/whatsapp-extension/README.md`.

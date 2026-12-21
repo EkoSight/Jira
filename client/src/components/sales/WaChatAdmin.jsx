@@ -170,11 +170,13 @@ function ChatSyncSettings({ meta, onSaved, goTo, data, reload }) {
         <label className="row small" style={{ gap: 6, alignItems: 'flex-start', marginLeft: 22 }}>
           <input type="checkbox" checked={f.extensionCreateLeads} onChange={(e) => set('extensionCreateLeads', e.target.checked)} />
           <span>
-            Create leads from new WhatsApp enquiries
+            Create a lead for every WhatsApp chat
             <span className="field-hint" style={{ display: 'block' }}>
-              When someone not saved in the phone’s contacts writes to the number, and no lead or customer anywhere in TaskFlow has their number,
-              a new unclassified lead is made, owned by the salesperson, and the chat is copied onto it. Saved contacts, do-not-sync numbers and
-              the salesperson’s own number never become leads. Needs the permission to add leads.
+              Any one-to-one chat on the number, saved in the phone’s contacts or not and whoever wrote first, whose number no lead or customer
+              anywhere in TaskFlow has, becomes a new unclassified lead owned by the salesperson, and the chat is copied onto it. That includes
+              chats read by “Load older messages” on the extension’s page, so turning both on can add many leads at once. Do-not-sync numbers and
+              the salesperson’s own number never become leads; to keep a personal chat out, add it to the do-not-sync list in My WhatsApp.
+              Needs the permission to add leads.
             </span>
           </span>
         </label>

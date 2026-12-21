@@ -374,7 +374,7 @@ test('engine (2.1): forget clears a not-a-lead answer, never do-not-sync; the ou
   assert.deepEqual([e.outcome(B).reason, e.outcome(B).settled, e.outcome(B).done], ['NOT_A_LEAD', 0, true]);
 });
 
-test('engine: hints for a new lead only when allowed, unsaved, and the contact wrote', async () => {
+test('engine (2.2): hints for a lead go with every chat when allowed (saved or not, whoever wrote), and never when not', async () => {
   const { e, log, run } = allChats({ leads: [], createLeads: true, answers: { [A]: { ok: true, status: 200, body: { store: true, reason: 'NEW_LEAD', grant: 'g', grant_minutes: 30 } } } });
   await e.addRecords([rec(A, 1)], { [A]: { saved: false, name: 'New Farmer' } });
   await e.addRecords([rec(B, 2)], { [B]: { saved: true, name: 'Cousin' } });
@@ -382,15 +382,20 @@ test('engine: hints for a new lead only when allowed, unsaved, and the contact w
   await run();
   const checks = Object.fromEntries(log.filter((x) => x[0] === 'check').map((x) => [x[1], x[2]]));
   assert.deepEqual(checks[A], { saved: false, name: 'New Farmer', firstInbound: true });
-  assert.deepEqual(checks[B], {});
-  assert.deepEqual(checks[C], {});
+  assert.deepEqual(checks[B], { saved: true, name: 'Cousin', firstInbound: true }, 'a saved contact too');
+  assert.deepEqual(checks[C], { saved: false, name: 'Someone', firstInbound: false }, 'a chat only we wrote in too');
   assert.equal(e.stats.leads_created, 1);
   assert.equal(log.filter((x) => x[0] === 'send').length, 1);
-  // a chat with no { saved } at all is treated as saved: never a lead
+  // a chat with no readable info: still asked about, as saved, with no name
   const second = allChats({ leads: [], createLeads: true });
   await second.e.addRecords([rec(A, 9)], {});
   await second.run();
-  assert.deepEqual(second.log.find((x) => x[0] === 'check')[2], {});
+  assert.deepEqual(second.log.find((x) => x[0] === 'check')[2], { saved: true, name: null, firstInbound: true });
+  // not allowed: no hints at all
+  const off = allChats({ leads: [], createLeads: false });
+  await off.e.addRecords([rec(B, 10)], { [B]: { saved: false, name: 'x' } });
+  await off.run();
+  assert.deepEqual(off.log.find((x) => x[0] === 'check')[2], {});
 });
 
 test('engine: failures wait with backoff per chat and keep everything queued; retryNow goes at once', async () => {

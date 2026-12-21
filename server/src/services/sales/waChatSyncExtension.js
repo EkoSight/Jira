@@ -32,10 +32,11 @@ import { recordAuditEvent } from '../audit.js';
 import { localDate, normalizePhone, salesSettings } from './core.js';
 import { createLead } from './leads.js';
 import {
-  MESSAGE_KINDS, bumpCount, chatDnsFor, chatSyncSettings, chatTimeZone, endExtSessions, getStaffNumber, last4, matchChatParty, numberStores, storeChat,
+  MESSAGE_KINDS, bumpCount, chatDnsFor, chatSyncSettings, chatTimeZone, endExtSessions, getStaffNumber, last4, matchChatParty, numberStores, rebuildLeadViews, storeChat,
 } from './waChatSync.js';
+import { pinnedLead } from './waChatSyncFetch.js';
 
-export const EXTENSION_VERSION = '2.1.0';
+export const EXTENSION_VERSION = '2.2.0';
 /** The oldest extension version the server still accepts; raise it to switch a broken version off. */
 export const MIN_EXTENSION_VERSION = process.env.WA_EXTENSION_MIN_VERSION || '1.0.0';
 
@@ -295,17 +296,17 @@ async function anyPartyHas(number) {
 }
 
 /**
- * A new enquiry seen by the extension (2.0, all-chats mode) becomes a lead of
- * the number's holder, only when every one of these holds: the administrator
- * allows it, the person may add leads, the number is saved in no contact list
- * on the phone, the contact wrote at least once, and no lead or contact
+ * Any one-to-one chat seen by the extension in all-chats mode (2.2: saved on
+ * the phone or not, whoever wrote first) becomes a lead of the number's holder
+ * when: the administrator allows it, the person may add leads, the hints came
+ * from all-chats mode (the open-chat mode sends none), and no lead or contact
  * anywhere has the number. Do-not-sync and own number were checked before.
  */
 async function newLeadFrom(ctx, number, hints) {
   const c = chatSyncSettings(ctx.settings);
   if (!c.extensionAllChats || !c.extensionCreateLeads) return null;
   if (!hasPermission(ctx.user, 'crm.create')) return null;
-  if (hints.saved !== false || hints.firstInbound !== true) return null;
+  if (typeof hints.saved !== 'boolean') return null; // only from all-chats mode
   if (await anyPartyHas(number)) return null;
   const name = String(hints.name || '').replace(/[\u0000-\u001f]/g, ' ').trim().slice(0, 120);
   const { lead, created } = await createLead(
@@ -315,8 +316,8 @@ async function newLeadFrom(ctx, number, hints) {
   if (created !== false) {
     await recordAuditEvent(null, {
       action: 'WA_EXTENSION_LEAD_CREATED', entityType: 'LEAD', entityId: lead.id, actorId: ctx.user.id,
-      summary: `Lead made from a new WhatsApp chat on ${ctx.number.label || `number ending ${last4(ctx.number.number_normalized)}`}`,
-      detail: { staff_number_id: ctx.number.id, session_id: ctx.session.id },
+      summary: `Lead made from a WhatsApp chat on ${ctx.number.label || `number ending ${last4(ctx.number.number_normalized)}`}`,
+      detail: { staff_number_id: ctx.number.id, session_id: ctx.session.id, saved: hints.saved === true, contact_wrote: hints.firstInbound === true },
     });
   }
   return lead;
@@ -326,7 +327,7 @@ async function newLeadFrom(ctx, number, hints) {
  * Whether a chat may be copied. Answers only yes or no, with a short
  * reason: never who the lead is. A no is counted, nothing else is kept.
  * `hints` ({ saved, name, firstInbound }) come from 2.0's all-chats mode and
- * are used only to decide whether to make a lead of a new enquiry.
+ * are used only to decide whether to make a lead of the chat, and its name.
  */
 export async function checkChat(ctx, rawNumber, hints = {}) {
   const number = chatNumber(rawNumber);
@@ -336,7 +337,7 @@ export async function checkChat(ctx, rawNumber, hints = {}) {
   if (number === ctx.number.number_normalized) return { store: false, reason: 'OWN_NUMBER' };
   const dns = await chatDnsFor(null, number);
   if (dns.company || dns.persons.has(ctx.user.id)) return { store: false, reason: 'DO_NOT_SYNC' };
-  const match = await matchChatParty(null, number, ctx.user);
+  const match = await matchChatParty(null, number, ctx.user, { preferLeadId: pinnedLead(ctx, number), staffNumberId: ctx.number.id });
   if (!match) {
     const lead = await newLeadFrom(ctx, number, hints || {});
     if (lead) return { store: true, reason: 'NEW_LEAD', grant: signGrant(ctx.session.id, number), grant_minutes: GRANT_MINUTES };
@@ -347,6 +348,52 @@ export async function checkChat(ctx, rawNumber, hints = {}) {
 }
 
 // ---------------------------------------------------------------- messages
+
+/**
+ * Several leads share a number and "Fetch WhatsApp chat" was pressed on one:
+ * the messages of one staff number's chat with it that sit on other leads move
+ * to that lead, and both leads' summaries and day entries are made again.
+ * `match` is matchChatParty's answer for the pressed lead.
+ */
+export async function moveChatTo(client, { staffNumber, number, match, actor, settings, sessionId = null }) {
+  if (!match?.leadId) return 0;
+  const { rows } = await client.query(
+    `UPDATE crm_wa_chat_messages m SET lead_id = $3, contact_id = $4, account_id = $5, opportunity_id = $6
+       FROM (SELECT id, lead_id AS old_lead FROM crm_wa_chat_messages
+              WHERE staff_number_id = $1 AND other_number = $2 AND lead_id IS NOT NULL AND lead_id <> $3 FOR UPDATE) x
+      WHERE m.id = x.id RETURNING x.old_lead`,
+    [staffNumber.id, number, match.leadId, match.contactId, match.accountId, match.opportunityId],
+  );
+  if (!rows.length) return 0;
+  const from = [...new Set(rows.map((r) => r.old_lead))];
+  await rebuildLeadViews(client, chatTimeZone(settings), [...from, match.leadId]);
+  await recordAuditEvent(client, {
+    action: 'WA_CHAT_MOVED', entityType: 'LEAD', entityId: match.leadId, actorId: actor.id,
+    summary: `WhatsApp chat on number ${last4(staffNumber.number_normalized)} moved to this lead ("Fetch WhatsApp chat")`,
+    detail: { from_lead_ids: from, messages: rows.length, staff_number_id: staffNumber.id, session_id: sessionId },
+  });
+  return rows.length;
+}
+
+/**
+ * "Fetch WhatsApp chat" pressed on a lead: the person's own chats with its
+ * numbers, on the staff numbers their extension is signed in on, move there now
+ * (what is already in TaskFlow is not sent again, so this cannot wait).
+ */
+export async function moveChatsToLead(user, leadId, numbers, staffNumberIds) {
+  const settings = await salesSettings();
+  let moved = 0;
+  for (const numberId of [...new Set(staffNumberIds)]) {
+    const staffNumber = await getStaffNumber(null, numberId);
+    if (!staffNumber) continue;
+    for (const number of numbers) {
+      const match = await matchChatParty(null, number, user, { preferLeadId: leadId });
+      if (match?.leadId !== leadId) continue;
+      moved += await withTransaction((client) => moveChatTo(client, { staffNumber, number, match, actor: user, settings }));
+    }
+  }
+  return moved;
+}
 
 // per sign-in, the messages taken in the last minute (in memory: one server process)
 const recent = new Map();
@@ -418,10 +465,13 @@ export async function ingest(ctx, { number: rawNumber, grant, items }) {
   if (dns.company || dns.persons.has(ctx.user.id)) {
     return { counts: { messages: items.length, new: 0, already: 0, blocked: accepted.length }, settled: [...seen], rejected, stop: 'DO_NOT_SYNC' };
   }
-  const match = await matchChatParty(null, number, ctx.user);
+  const pinned = pinnedLead(ctx, number);
+  const match = await matchChatParty(null, number, ctx.user, { preferLeadId: pinned, staffNumberId: ctx.number.id });
   if (!match) throw refusal('NOT_A_LEAD', 'This chat is no longer with a lead or customer you can see. Nothing was saved.', 409);
 
   const result = await withTransaction(async (client) => {
+    // "Fetch WhatsApp chat" pressed on this lead: this staff number's chat with the number moves here first
+    if (pinned && match.leadId === pinned) await moveChatTo(client, { staffNumber: ctx.number, number, match, actor: ctx.user, settings: ctx.settings, sessionId: ctx.session.id });
     const r = accepted.length
       ? await storeChat(client, { number: ctx.number, settings: ctx.settings, otherNumber: number, match, route: 'EXTENSION', items: accepted, viewer: ctx.user })
       : { counts: { added: 0, already: 0, removed_before: 0, blocked: 0, too_old: 0 } };

@@ -145,7 +145,7 @@ test('fetchWords: one line for "Fetch WhatsApp chat", from waiting to each resul
   const done = (result) => fetchWords({ state: 'DONE', result });
   assert.equal(done({ reason: 'COPIED', messages: 14, copied: 14 }).text, 'Copied 14 new messages.');
   assert.match(done({ reason: 'COPIED', messages: 5, copied: 1 }).text, /^Copied 1 new message \(4 were here already\)/);
-  assert.match(done({ reason: 'ALREADY', messages: 3 }).text, /all were here already/);
+  assert.match(done({ reason: 'ALREADY', messages: 3 }).text, /shown on this lead/);
   assert.match(done({ reason: 'ALREADY', messages: 0 }).text, /no messages from the last 30 days/);
   for (const reason of ['NOT_FOUND', 'NO_NUMBER', 'NOT_A_LEAD', 'DO_NOT_SYNC', 'OWN_NUMBER', 'NOT_ALL_CHATS', 'BUSY', 'FAILED']) {
     const w = done({ reason });

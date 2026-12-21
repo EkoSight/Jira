@@ -261,7 +261,7 @@ async function storeParty(number, settings, { party, route, items }) {
     else await countDays(number, items, tz, 'NOT_MATCHED');
     return;
   }
-  const match = viewer ? await matchChatParty(null, otherNumber, viewer) : null;
+  const match = viewer ? await matchChatParty(null, otherNumber, viewer, { staffNumberId: number.id }) : null;
   if (!match) { await countDays(number, items, tz, 'NOT_MATCHED'); return; }
   const dns = await chatDnsFor(null, otherNumber);
   if (dns.company || (viewer && dns.persons.has(viewer.id))) { await countDays(number, items, tz, 'DO_NOT_SYNC'); return; }
@@ -342,7 +342,7 @@ async function applyChange(number, settings, { m, party }) {
     const holders = await chatHolders(null, number.id);
     const viewer = await viewerFor(number, holders, localDate(changedAt, tz));
     const { otherNumber } = await resolveParty(party);
-    const match = otherNumber && viewer ? await matchChatParty(null, otherNumber, viewer) : null;
+    const match = otherNumber && viewer ? await matchChatParty(null, otherNumber, viewer, { staffNumberId: number.id }) : null;
     const dns = otherNumber ? await chatDnsFor(null, otherNumber) : null;
     if (!match || dns.company || (viewer && dns.persons.has(viewer.id))) {
       await bumpCount(null, { day: localDate(changedAt, tz), numberId: number.id, kind: 'NOT_MATCHED' });

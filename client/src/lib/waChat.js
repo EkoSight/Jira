@@ -190,7 +190,7 @@ export function fetchWords(fetch, { sessions = null, now = Date.now() } = {}) {
   const n = (x, one, many = `${one}s`) => `${x} ${x === 1 ? one : many}`;
   const words = {
     COPIED: [`Copied ${n(r.copied, 'new message')}${r.messages > r.copied ? ` (${r.messages - r.copied} were here already)` : ''}.`, 'good'],
-    ALREADY: [r.messages ? `Found ${n(r.messages, 'message')} from the last 30 days; all were here already.` : 'Found the chat, but it has no messages from the last 30 days.', 'good'],
+    ALREADY: [r.messages ? `Nothing new: ${n(r.messages, 'message')} from the last 30 days, all in TaskFlow already and shown on this lead.` : 'Found the chat, but it has no messages from the last 30 days.', 'good'],
     NOT_FOUND: ['WhatsApp Web has no chat with this number.', 'warning'],
     NO_NUMBER: ['No chat found by number. WhatsApp Web hides the phone number of some chats: open the chat once on WhatsApp Web, then try again.', 'warning'],
     NOT_A_LEAD: ['TaskFlow did not count this chat as yours to copy: check the lead\'s number and that you can see this lead.', 'warning'],

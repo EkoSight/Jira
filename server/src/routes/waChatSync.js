@@ -22,7 +22,7 @@ import {
 } from '../services/sales/waChatSync.js';
 import { importChatFile } from '../services/sales/waChatSyncImport.js';
 import { linkChat, notALead, requestHistory, undoNotALead } from '../services/sales/waChatSyncWebhook.js';
-import { createPairingCode, endExtensionSession, listExtensionSessions } from '../services/sales/waChatSyncExtension.js';
+import { createPairingCode, endExtensionSession, listExtensionSessions, moveChatsToLead } from '../services/sales/waChatSyncExtension.js';
 import { extensionPackage } from '../services/sales/waChatSyncExtensionPackage.js';
 import { queueFetch } from '../services/sales/waChatSyncFetch.js';
 import { config } from '../config.js';
@@ -302,10 +302,12 @@ router.post('/leads/:id/wa-chats/fetch', requirePermission('crm.activity.log'), 
   const numbers = [lead.whatsapp_normalized, lead.phone_normalized].filter((n) => /^\d{8,15}$/.test(String(n || '')));
   if (!numbers.length) throw conflict('This lead has no phone number to look for', { code: 'NO_NUMBER' });
   const { rows: sessions } = await query(
-    `SELECT browser_label, last_used_at FROM crm_wa_ext_sessions WHERE user_id = $1 AND ended_at IS NULL AND expires_at > now() ORDER BY last_used_at DESC`,
+    `SELECT browser_label, last_used_at, staff_number_id FROM crm_wa_ext_sessions WHERE user_id = $1 AND ended_at IS NULL AND expires_at > now() ORDER BY last_used_at DESC`,
     [req.currentUser.id],
   );
   if (!sessions.length) throw conflict('Your WhatsApp Web extension is not signed in. Pair it in My WhatsApp.', { code: 'NO_EXTENSION' });
+  // several leads with the number: what is already in TaskFlow moves to this one now
+  await moveChatsToLead(req.currentUser, lead.id, numbers, sessions.map((s) => s.staff_number_id));
   const f = queueFetch(req.currentUser.id, lead.id, numbers);
   res.status(202).json({ queued: true, id: f.id, sessions: sessions.map((s) => ({ label: s.browser_label, last_used_at: s.last_used_at })) });
 }));
