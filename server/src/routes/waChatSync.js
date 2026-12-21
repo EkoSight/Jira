@@ -24,6 +24,7 @@ import { importChatFile } from '../services/sales/waChatSyncImport.js';
 import { linkChat, notALead, requestHistory, undoNotALead } from '../services/sales/waChatSyncWebhook.js';
 import { createPairingCode, endExtensionSession, listExtensionSessions } from '../services/sales/waChatSyncExtension.js';
 import { extensionPackage } from '../services/sales/waChatSyncExtensionPackage.js';
+import { queueFetch } from '../services/sales/waChatSyncFetch.js';
 import { config } from '../config.js';
 import { canWorkLead, visibleLead } from './sales.js';
 
@@ -287,6 +288,26 @@ router.post('/leads/:id/wa-chats/opened', requirePermission('crm.activity.log'),
   await chatSyncOn();
   const lead = await visibleLead(req, id(req.params.id));
   res.status(201).json(await noteLeadEntry(req.currentUser, lead.id, 'WHATSAPP_OPENED'));
+}));
+
+/**
+ * "Fetch WhatsApp chat" (extension 2.1): asks the person's own WhatsApp Web
+ * extension, reading all chats, to fetch this lead's chat now.
+ */
+router.post('/leads/:id/wa-chats/fetch', requirePermission('crm.activity.log'), asyncHandler(async (req, res) => {
+  const c = chatSyncSettings(await salesSettings());
+  if (!c.enabled) throw conflict('WhatsApp chat sync is switched off', { code: 'CHAT_SYNC_OFF' });
+  if (!c.extensionAllChats) throw conflict('"Read all chats" is not switched on for the WhatsApp Web extension', { code: 'ALL_CHATS_OFF' });
+  const lead = await visibleLead(req, id(req.params.id));
+  const numbers = [lead.whatsapp_normalized, lead.phone_normalized].filter((n) => /^\d{8,15}$/.test(String(n || '')));
+  if (!numbers.length) throw conflict('This lead has no phone number to look for', { code: 'NO_NUMBER' });
+  const { rows: sessions } = await query(
+    `SELECT browser_label, last_used_at FROM crm_wa_ext_sessions WHERE user_id = $1 AND ended_at IS NULL AND expires_at > now() ORDER BY last_used_at DESC`,
+    [req.currentUser.id],
+  );
+  if (!sessions.length) throw conflict('Your WhatsApp Web extension is not signed in. Pair it in My WhatsApp.', { code: 'NO_EXTENSION' });
+  const f = queueFetch(req.currentUser.id, lead.id, numbers);
+  res.status(202).json({ queued: true, id: f.id, sessions: sessions.map((s) => ({ label: s.browser_label, last_used_at: s.last_used_at })) });
 }));
 
 /** The salesperson sent the privacy notice (the existing share button): recorded with its time. */

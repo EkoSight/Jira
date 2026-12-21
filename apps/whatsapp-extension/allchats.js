@@ -58,7 +58,7 @@
 
   function checkChatInfo(c) {
     if (!c || typeof c !== 'object' || !isBool(c.saved)) return { saved: true, name: null }; // unsure: treated as saved, so never a new lead
-    return { saved: c.saved, name: typeof c.name === 'string' && c.name.length <= 200 ? c.name : null };
+    return { saved: c.saved, name: typeof c.name === 'string' && c.name.length <= 200 ? c.name : null, inbound: c.inbound === true };
   }
 
   /** A checked record → the item /messages takes. */
@@ -91,6 +91,8 @@
       this.lastSyncAt = null;
       this.stats = { chats_seen: 0, chats_synced: 0, not_leads: 0, leads_created: 0, messages_synced: 0, refused: 0 };
       this.seen = new Set();
+      this.outcomes = new Map(); // number → { copied, settled, reason } for a "Fetch WhatsApp chat" being watched
+      this.current = null; // the number being sent now
       this.state = { name: 'SYNCED' };
     }
 
@@ -132,7 +134,7 @@
         const info = checkChatInfo(chats?.[r.number]);
         l.saved = info.saved;
         l.name = info.name;
-        if (!r.fromMe) l.inbound = true;
+        if (!r.fromMe || info.inbound) l.inbound = true; // `inbound`: the contact wrote somewhere in this chat (history hands chats over whole)
         if (l.queue.has(item.providerId)) continue;
         if (await this.cache.has(r.number, item.providerId)) continue;
         if (this.stopped) return;
@@ -158,6 +160,27 @@
     pause() { this.paused = true; if (this.timer) this.clearTimer(this.timer); this.timer = null; this.setState('PAUSED'); }
 
     resume() { this.paused = false; this.schedule(0); }
+
+    /** "Fetch WhatsApp chat": forget what TaskFlow said about a number (never a do-not-sync or own-number answer), and watch it. */
+    forget(number) {
+      const a = this.answers.get(number);
+      if (a && !SESSION_NO.includes(a.reason)) this.answers.delete(number);
+      this.outcomes.set(number, { copied: 0, settled: 0, reason: a && SESSION_NO.includes(a.reason) ? a.reason : null });
+    }
+
+    /** How a watched number went: done once nothing of it is queued or being sent. */
+    outcome(number) {
+      const o = this.outcomes.get(number);
+      if (!o) return null;
+      const l = this.lanes.get(number);
+      const done = this.stopped !== null || ((!l || !l.queue.size) && this.current !== number);
+      return { ...o, done, waiting: l?.queue.size || 0 };
+    }
+
+    note(number, patch) {
+      const o = this.outcomes.get(number);
+      if (o) Object.assign(o, patch(o));
+    }
 
     /** Messages that left in the last minute; how long to wait before `n` more may. */
     roomFor(n) {
@@ -190,10 +213,12 @@
       const wait = this.roomFor(items.length);
       if (wait) { this.schedule(wait); return; }
       this.busy = true;
+      this.current = l.number;
       try {
         await this.sendLane(l, items);
       } finally {
         this.busy = false;
+        this.current = null;
       }
       if (!this.stopped && !this.paused) this.schedule(0);
     }
@@ -214,6 +239,7 @@
         this.answers.set(l.number, { reason, until: SESSION_NO.includes(reason) ? Infinity : this.now() + NOT_A_LEAD_MS });
         this.lanes.delete(l.number);
         this.stats.not_leads += 1;
+        this.note(l.number, () => ({ reason }));
         return false;
       }
       if (res.body.reason === 'NEW_LEAD' && !l.created) { l.created = true; this.stats.leads_created += 1; }
@@ -246,6 +272,7 @@
       }
       await this.cache.confirm(l.number, settled);
       for (const id of settled) l.queue.delete(id);
+      this.note(l.number, (o) => ({ settled: o.settled + settled.length, copied: o.copied + (Number(res.body?.counts?.new) || 0) }));
       if (settled.length) {
         this.stats.messages_synced += settled.length;
         if (!l.synced) { l.synced = true; this.stats.chats_synced += 1; }
@@ -257,6 +284,7 @@
       if (res.body?.stop === 'DO_NOT_SYNC') {
         this.answers.set(l.number, { reason: 'DO_NOT_SYNC', until: Infinity });
         this.lanes.delete(l.number);
+        this.note(l.number, () => ({ reason: 'DO_NOT_SYNC' }));
       }
     }
 
@@ -266,6 +294,7 @@
       if (res.status === 426 || code === 'EXTENSION_OUTDATED') { this.stopAll('NEEDS_UPDATE', { reason: 'OUTDATED' }); return; }
       if (code === 'CHAT_SYNC_OFF' || code === 'EXTENSION_OFF') { this.stopAll('SWITCHED_OFF', { reason: code }); return; }
       if (code === 'NOT_A_LEAD') {
+        this.note(l.number, () => ({ reason: 'NOT_A_LEAD' }));
         this.answers.set(l.number, { reason: 'NOT_A_LEAD', until: this.now() + NOT_A_LEAD_MS });
         this.lanes.delete(l.number);
         this.stats.not_leads += 1;
@@ -276,6 +305,7 @@
         // the server refused these messages: they are dropped, never retried in a loop
         for (const id of [...l.queue.keys()].slice(0, BATCH)) l.queue.delete(id);
         this.stats.refused += 1;
+        this.note(l.number, () => ({ reason: 'FAILED' }));
         this.onSkip(code === 'CHAT_MISMATCH' ? 'CHAT_MISMATCH' : 'REFUSED');
         return;
       }

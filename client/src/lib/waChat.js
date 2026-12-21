@@ -149,6 +149,8 @@ export const waChat = {
   import: (leadId, text, params) => api.sales.send(`/leads/${leadId}/wa-chats/import`, text, 'text/plain; charset=utf-8', params),
   erase: (leadId, body) => api.sales.post(`/leads/${leadId}/wa-chats/erase`, body),
   opened: (leadId) => api.sales.post(`/leads/${leadId}/wa-chats/opened`),
+  // extension 2.1: ask one's own WhatsApp Web extension to fetch this lead's chat now
+  fetchChat: (leadId) => api.sales.post(`/leads/${leadId}/wa-chats/fetch`),
   noticeSent: (leadId) => api.sales.post(`/leads/${leadId}/privacy-notice-sent`),
   accountChats: (accountId) => api.sales.get(`/accounts/${accountId}/wa-chats`),
   eraseContact: (contactId, body) => api.sales.post(`/contacts/${contactId}/wa-chats/erase`, body),
@@ -172,3 +174,31 @@ export const waChat = {
   extensionSessions: () => api.sales.get('/wa-chat/extension-sessions'),
   endExtensionSession: (id) => api.sales.post(`/wa-chat/extension-sessions/${id}/end`),
 };
+
+/**
+ * "Fetch WhatsApp chat" (extension 2.1): one line for the lead page, from
+ * the lead's `fetch` status and, right after pressing, the sign-ins that will
+ * take it. `{ text, tone, busy }`; null when there is nothing to say.
+ */
+export function fetchWords(fetch, { sessions = null, now = Date.now() } = {}) {
+  if (!fetch) return null;
+  const where = sessions?.[0]?.label ? ` on ${sessions[0].label}` : '';
+  if (fetch.state === 'WAITING') return { text: `Waiting for WhatsApp Web${where} to fetch the chat (keep it open on the computer)…`, tone: 'neutral', busy: true };
+  if (fetch.state === 'TAKEN') return { text: 'WhatsApp Web is reading the chat…', tone: 'neutral', busy: true };
+  if (fetch.state === 'EXPIRED') return { text: 'WhatsApp Web did not pick this up within 15 minutes. Open WhatsApp Web on the computer (all chats mode) and try again.', tone: 'warning', busy: false };
+  const r = fetch.result || {};
+  const n = (x, one, many = `${one}s`) => `${x} ${x === 1 ? one : many}`;
+  const words = {
+    COPIED: [`Copied ${n(r.copied, 'new message')}${r.messages > r.copied ? ` (${r.messages - r.copied} were here already)` : ''}.`, 'good'],
+    ALREADY: [r.messages ? `Found ${n(r.messages, 'message')} from the last 30 days; all were here already.` : 'Found the chat, but it has no messages from the last 30 days.', 'good'],
+    NOT_FOUND: ['WhatsApp Web has no chat with this number.', 'warning'],
+    NO_NUMBER: ['No chat found by number. WhatsApp Web hides the phone number of some chats: open the chat once on WhatsApp Web, then try again.', 'warning'],
+    NOT_A_LEAD: ['TaskFlow did not count this chat as yours to copy: check the lead\'s number and that you can see this lead.', 'warning'],
+    DO_NOT_SYNC: ['This number is on a do-not-sync list: not copied.', 'warning'],
+    OWN_NUMBER: ['This is your own WhatsApp number: not copied.', 'warning'],
+    NOT_ALL_CHATS: ['WhatsApp Web is not reading all chats right now. Reload WhatsApp Web on the computer and try again.', 'warning'],
+    BUSY: ['WhatsApp Web was busy loading older messages. Try again in a minute.', 'warning'],
+    FAILED: ['WhatsApp Web could not finish. Try again in a minute.', 'warning'],
+  }[r.reason] || ['Done.', 'neutral'];
+  return { text: words[0], tone: words[1], busy: false };
+}

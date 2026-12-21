@@ -147,6 +147,14 @@ chat belongs to a lead.
 > sign them out. Diagnose mode (on the extension's page) shows what it can
 > read, and sends nothing.
 >
+> **2.1 (December 2026): "Fetch WhatsApp chat".** With "Read all chats" on, a
+> lead page has a button that asks the salesperson's own extension to copy that
+> lead's chat from the last 30 days now, and shows the result (copied, not found,
+> no number shown, not a lead, and so on). `POST /sales/leads/:id/wa-chats/fetch`
+> queues it in memory; the extension takes it with `GET /wa-extension/fetches`
+> and answers `POST /wa-extension/fetches/:id/done` with counts and one reason.
+> See the extension README.
+
 > **2.0 (December 2026): "Read all chats", off by default.** With this second
 > switch the extension reads WhatsApp Web's in-page data through the
 > open-source WA-JS library, as TeleCRM's extension does: a lead's new messages

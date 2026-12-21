@@ -473,6 +473,34 @@ try {
     assert.equal(await modeOf(), 'ALL');
   });
 
+  await step('2.1: a lead made after its chat: "Fetch WhatsApp chat" copies the chat and says so', async () => {
+    const LATE = '919800038888';
+    const day = 86400000;
+    // a chat saved on the phone, not a lead yet: asked about once, not sent
+    await page.evaluate((c) => window.fakeWA.contact(`${c}@c.us`, { isMyContact: true, name: 'Late Lead' }), LATE);
+    await page.evaluate(({ c, d }) => window.fakeWA.old({ chat: `${c}@c.us`, body: 'fetch: two days ago', t: (Date.now() - 2 * d) / 1000 }), { c: LATE, d: day });
+    const checks = proxyState.check;
+    await page.evaluate((c) => window.fakeWA.receive({ chat: `${c}@c.us`, body: 'fetch: today, before the lead' }), LATE);
+    await waitFor(async () => proxyState.check === checks + 1);
+    await pause(1000);
+    assert.equal((await rowsFor(LATE)).length, 0);
+    // then Mona adds the lead, and presses the button
+    const late = (await call('POST', '/sales/leads', { token: tok.mona, body: { category: 'RETAILER', contact_name: 'Late Lead', phone: '9800038888', owner_user_id: ids.mona } })).json.lead;
+    const q = await call('POST', `/sales/leads/${late.id}/wa-chats/fetch`, { token: tok.mona });
+    assert.equal(q.json.queued, true);
+    await waitFor(async () => (await call('GET', `/sales/leads/${late.id}/wa-chats`, { token: tok.mona })).json.fetch?.state === 'DONE', 60000);
+    const f = (await call('GET', `/sales/leads/${late.id}/wa-chats`, { token: tok.mona })).json.fetch;
+    assert.equal(f.result.reason, 'COPIED', JSON.stringify(f));
+    assert.equal(f.result.copied, 2);
+    assert.deepEqual((await rowsFor(LATE)).map((x) => [x.body, x.live]), [['fetch: two days ago', false], ['fetch: today, before the lead', false]]);
+
+    // a lead whose number has no chat in WhatsApp Web
+    const none = (await call('POST', '/sales/leads', { token: tok.mona, body: { category: 'RETAILER', contact_name: 'Nobody Sample', phone: '9800037777', owner_user_id: ids.mona } })).json.lead;
+    assert.equal((await call('POST', `/sales/leads/${none.id}/wa-chats/fetch`, { token: tok.mona })).json.queued, true);
+    await waitFor(async () => (await call('GET', `/sales/leads/${none.id}/wa-chats`, { token: tok.mona })).json.fetch?.state === 'DONE', 60000);
+    assert.equal((await call('GET', `/sales/leads/${none.id}/wa-chats`, { token: tok.mona })).json.fetch.result.reason, 'NOT_FOUND');
+  });
+
   await step('2.0: when WA-JS stops being usable, it goes back to reading the open chat', async () => {
     await page.evaluate(() => window.fakeWA.break()); // getMessages and the contact lookups disappear
     await waitFor(async () => (await modeOf()) === 'DOM', 45000); // the adapter's next heartbeat

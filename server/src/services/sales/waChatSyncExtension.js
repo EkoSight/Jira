@@ -35,7 +35,7 @@ import {
   MESSAGE_KINDS, bumpCount, chatDnsFor, chatSyncSettings, chatTimeZone, endExtSessions, getStaffNumber, last4, matchChatParty, numberStores, storeChat,
 } from './waChatSync.js';
 
-export const EXTENSION_VERSION = '2.0.0';
+export const EXTENSION_VERSION = '2.1.0';
 /** The oldest extension version the server still accepts; raise it to switch a broken version off. */
 export const MIN_EXTENSION_VERSION = process.env.WA_EXTENSION_MIN_VERSION || '1.0.0';
 

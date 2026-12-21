@@ -196,6 +196,56 @@ test('adapter: history reads only chats active in the range, only messages in it
   assert.ok(!calls.some((c) => /send|mark|open/i.test(c[0])));
 });
 
+test('adapter (2.1): history for one number finds its chat by number or lid, reads it whatever its last activity, and says why when it cannot', async () => {
+  const day = 86400000;
+  const LID2 = '999999999999999@lid';
+  const { W, calls } = fakeWPP({
+    chats: [
+      { id: wid(`${A}@c.us`), t: (NOW - 40 * day) / 1000 }, // last activity before the 30 days
+      { id: wid(LID), t: NOW / 1000 },
+      { id: wid(LID2), t: NOW / 1000 }, // its number cannot be resolved
+    ],
+    messages: {
+      [`${A}@c.us`]: [msg({ chat: `${A}@c.us`, fromMe: true, t: (NOW - 2 * day) / 1000, isNewMsg: false }), msg({ chat: `${A}@c.us`, t: (NOW - day) / 1000, isNewMsg: false })],
+      [LID]: [msg({ chat: LID, t: (NOW - day) / 1000, isNewMsg: false }), msg({ chat: LID, fromMe: true, t: (NOW - 1000) / 1000, isNewMsg: false })],
+    },
+    lids: { [LID]: B },
+  });
+  const { a, posts } = adapterWith(W);
+  a.start();
+  a.onCommand({ t: 'hello' });
+  const last = () => posts.filter((p) => p.t === 'progress').at(-1);
+  const recordsOf = (n) => posts.filter((p) => p.t === 'records' && p.chats?.[n]);
+
+  await a.history({ from: NOW - 30 * day, to: NOW, id: 'fetch-1', source: 'fetch', number: A });
+  assert.deepEqual([last().job, last().finished, last().found, last().reason, last().records], ['fetch-1', true, true, null, 2]);
+  assert.equal(recordsOf(A).length, 1, 'the whole chat in one post');
+  assert.equal(recordsOf(A)[0].source, 'fetch');
+  assert.equal(recordsOf(A)[0].chats[A].inbound, true, 'the contact wrote in it');
+  assert.ok(calls.filter((c) => c[0] === 'chat.getMessages').every((c) => c[1] === `${A}@c.us`), 'only that chat is read');
+
+  // a lid chat, by the number it resolves to
+  await a.history({ from: NOW - 30 * day, to: NOW, id: 'fetch-2', number: B });
+  assert.equal(last().found, true);
+  assert.deepEqual(recordsOf(B)[0].records.map((r) => r.number), [B, B]);
+
+  // no chat: not found, unless some chat hides its number
+  await a.history({ from: NOW - 30 * day, to: NOW, id: 'fetch-3', number: C });
+  assert.deepEqual([last().found, last().reason], [false, 'NO_NUMBER']);
+  const plain = fakeWPP({ chats: [{ id: wid(`${A}@c.us`), t: NOW / 1000 }] });
+  const p2 = adapterWith(plain.W);
+  p2.a.start();
+  p2.a.onCommand({ t: 'hello' });
+  await p2.a.history({ from: NOW - day, to: NOW, id: 'fetch-4', number: C });
+  const l4 = p2.posts.filter((p) => p.t === 'progress').at(-1);
+  assert.deepEqual([l4.found, l4.reason, l4.total], [false, 'NOT_FOUND', 0]);
+  assert.ok(!plain.calls.some((c) => c[0] === 'chat.getMessages'));
+  // not a number: refused
+  await p2.a.history({ from: NOW - day, to: NOW, id: 'fetch-5', number: 'abc' });
+  assert.equal(p2.posts.at(-1).error, 'BAD_RANGE');
+  assert.ok(!calls.some((c) => /send|mark|open/i.test(c[0])));
+});
+
 // ---------------------------------------------------------------- records → items
 
 test('records: checked strictly; items are web: ids with the side and exact time, live only when new and recent', () => {
@@ -295,6 +345,33 @@ test('engine: a not-a-lead answer expires after 30 minutes; do-not-sync and own 
   assert.equal(log.filter((x) => x[0] === 'check' && x[1] === B).length, 2);
   assert.equal(log.filter((x) => x[0] === 'check' && x[1] === C).length, 1);
   assert.equal(log.filter((x) => x[0] === 'send').length, 0);
+});
+
+test('engine (2.1): forget clears a not-a-lead answer, never do-not-sync; the outcome counts what was settled and why', async () => {
+  const leads = [];
+  const { e, log, run } = allChats({ leads, answers: { [C]: { ok: true, status: 200, body: { store: false, reason: 'DO_NOT_SYNC' } } } });
+  await e.addRecords([rec(A, 1), rec(C, 2)], {});
+  await run();
+  assert.equal(log.filter((x) => x[0] === 'check' && x[1] === A).length, 1);
+  // A became a lead in TaskFlow: "Fetch WhatsApp chat" asks again at once
+  leads.push(A);
+  assert.equal(e.outcome(A), null, 'not watched before forget');
+  e.forget(A);
+  e.forget(C);
+  assert.deepEqual(e.outcome(C).reason, 'DO_NOT_SYNC', 'a do-not-sync answer stays');
+  await e.addRecords([rec(A, 1), rec(A, 3), rec(C, 4)], {});
+  await run();
+  assert.equal(log.filter((x) => x[0] === 'check' && x[1] === A).length, 2);
+  assert.equal(log.filter((x) => x[0] === 'check' && x[1] === C).length, 1);
+  const o = e.outcome(A);
+  assert.equal(o.done, true);
+  assert.equal(o.settled, 2);
+  assert.equal(o.reason, null);
+  // a number that is still no lead says so
+  e.forget(B);
+  await e.addRecords([rec(B, 5)], {});
+  await run();
+  assert.deepEqual([e.outcome(B).reason, e.outcome(B).settled, e.outcome(B).done], ['NOT_A_LEAD', 0, true]);
 });
 
 test('engine: hints for a new lead only when allowed, unsaved, and the contact wrote', async () => {

@@ -26,6 +26,7 @@ import { hashPassword } from '../src/lib/password.js';
 import { getSettings, updateSetting } from '../src/services/settings.js';
 import { onUserDeactivated } from '../src/services/sales/waChatSync.js';
 import { resetExtensionRate, signGrant } from '../src/services/sales/waChatSyncExtension.js';
+import { fetchStatus, queueFetch, resetFetches, takeFetches } from '../src/services/sales/waChatSyncFetch.js';
 
 let server;
 let baseUrl;
@@ -604,4 +605,85 @@ test('11 (2.0): "Read all chats" and new leads from new enquiries, each only whe
   assert.equal(off.extensionAllChats, false);
   assert.equal(off.extensionCreateLeads, false);
   ok(await call('PUT', '/sales/settings', { token: tokens.admin, body: { whatsapp: { chatSync: { extensionAllowed: true, extensionAllChats: false, extensionCreateLeads: false } } } }));
+});
+
+test('12 (2.1): "Fetch WhatsApp chat" on a lead: for one\'s own extension only, queued → taken → done, shown on the lead', async (t) => {
+  if (skip(t)) return;
+  resetExtensionRate();
+  resetFetches();
+  const ext = await pairNew('mona');
+  const fetchFor = (token, leadId) => call('POST', `/sales/leads/${leadId}/wa-chats/fetch`, { token });
+  const status = async (token, leadId) => ok(await call('GET', `/sales/leads/${leadId}/wa-chats`, { token, ext: undefined }));
+
+  // "Read all chats" off: no button, and the request is refused
+  assert.equal((await status(tokens.mona, ids.asha)).extension_all_chats, false);
+  let r = await fetchFor(tokens.mona, ids.asha);
+  assert.equal(r.status, 409);
+  assert.equal(code(r), 'ALL_CHATS_OFF');
+  ok(await call('PUT', '/sales/settings', { token: tokens.admin, body: { whatsapp: { chatSync: { extensionAllChats: true } } } }));
+  assert.equal((await status(tokens.mona, ids.asha)).extension_all_chats, true);
+
+  // someone with no extension signed in is told so
+  r = await fetchFor(tokens.ravi, ids.asha);
+  assert.equal(r.status, 409);
+  assert.equal(code(r), 'NO_EXTENSION');
+
+  // Mona asks: her extension gets the lead's number, once
+  const q = ok(await fetchFor(tokens.mona, ids.asha), 202);
+  assert.equal(q.queued, true);
+  assert.equal(q.sessions[0].label, 'Test laptop');
+  let lf = (await status(tokens.mona, ids.asha)).fetch;
+  assert.equal(lf.state, 'WAITING');
+  assert.equal((await status(tokens.ravi, ids.asha)).fetch, null, 'each person sees only their own request');
+  const got = ok(await call('GET', '/wa-extension/fetches', { ext })).fetches;
+  assert.deepEqual(got, [{ id: q.id, numbers: [ASHA] }]);
+  assert.deepEqual(ok(await call('GET', '/wa-extension/fetches', { ext })).fetches, [], 'taken: not handed out twice');
+  assert.equal((await status(tokens.mona, ids.asha)).fetch.state, 'TAKEN');
+
+  // another of her sign-ins cannot answer it; hers can, with counts and a reason only
+  const other = await pairNew('mona');
+  assert.equal(ok(await call('POST', `/wa-extension/fetches/${q.id}/done`, { ext: other, body: { reason: 'COPIED', found: true, messages: 3, copied: 3 } })).ok, false);
+  assert.equal((await call('POST', `/wa-extension/fetches/${q.id}/done`, { ext: other, body: { reason: 'WHATEVER' } })).status, 400);
+  // (pairing again ended the first sign-in, so take it again on the new one)
+  resetFetches();
+  const q2 = ok(await fetchFor(tokens.mona, ids.asha), 202);
+  assert.deepEqual(ok(await call('GET', '/wa-extension/fetches', { ext: other })).fetches, [{ id: q2.id, numbers: [ASHA] }]);
+  assert.equal(ok(await call('POST', `/wa-extension/fetches/${q2.id}/done`, { ext: other, body: { reason: 'COPIED', found: true, messages: 5, copied: 3 } })).ok, true);
+  lf = (await status(tokens.mona, ids.asha)).fetch;
+  assert.equal(lf.state, 'DONE');
+  assert.deepEqual(lf.result, { reason: 'COPIED', found: true, messages: 5, copied: 3 });
+  assert.equal(ok(await call('POST', `/wa-extension/fetches/${q2.id}/done`, { ext: other, body: { reason: 'FAILED' } })).ok, false, 'answered once');
+
+  // pressing again replaces an unfinished request for the same lead
+  const a = ok(await fetchFor(tokens.mona, ids.bina), 202);
+  const b = ok(await fetchFor(tokens.mona, ids.bina), 202);
+  assert.deepEqual(ok(await call('GET', '/wa-extension/fetches', { ext: other })).fetches.map((f) => f.id), [b.id]);
+  assert.notEqual(a.id, b.id);
+
+  // "Read all chats" switched off: the extension is handed nothing
+  ok(await fetchFor(tokens.mona, ids.asha), 202);
+  ok(await call('PUT', '/sales/settings', { token: tokens.admin, body: { whatsapp: { chatSync: { extensionAllChats: false } } } }));
+  assert.deepEqual(ok(await call('GET', '/wa-extension/fetches', { ext: other })).fetches, []);
+
+  // a lead with no number
+  ok(await call('PUT', '/sales/settings', { token: tokens.admin, body: { whatsapp: { chatSync: { extensionAllChats: true } } } }));
+  const noNumber = await lead({ contact_name: 'No Number Sample', email: 'nonumber@example.com', owner_user_id: ids.mona });
+  r = await fetchFor(tokens.mona, noNumber.id);
+  assert.equal(r.status, 409);
+  assert.equal(code(r), 'NO_NUMBER');
+
+  // a request nobody takes expires after 15 minutes; a taken one never answered is offered again after 3
+  resetFetches();
+  const t0 = Date.now();
+  const w = queueFetch(ids.mona, ids.asha, [ASHA], t0);
+  assert.equal(fetchStatus(ids.mona, ids.asha, t0 + 14 * 60000).state, 'WAITING');
+  assert.equal(fetchStatus(ids.mona, ids.asha, t0 + 16 * 60000).state, 'EXPIRED');
+  const ctx = { user: { id: ids.mona }, session: { id: 1 } };
+  const w2 = queueFetch(ids.mona, ids.bina, [BINA], t0);
+  assert.deepEqual(takeFetches(ctx, t0 + 1000).map((f) => f.id), [w2.id]);
+  assert.deepEqual(takeFetches(ctx, t0 + 2 * 60000), []);
+  assert.deepEqual(takeFetches(ctx, t0 + 4 * 60000).map((f) => f.id), [w2.id]);
+  assert.ok(w.id);
+  resetFetches();
+  ok(await call('PUT', '/sales/settings', { token: tokens.admin, body: { whatsapp: { chatSync: { extensionAllChats: false } } } }));
 });

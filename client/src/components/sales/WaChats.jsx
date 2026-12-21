@@ -4,7 +4,7 @@ import { api, downloadFile } from '../../api/client.js';
 import { useAuth, useToast } from '../../state/AppState.jsx';
 import { Badge, ConfirmButton, EmptyState, Field, Icon, Modal, Spinner } from '../ui.jsx';
 import { ChatChips, ChatGroups, chatTime } from './WaChatThread.jsx';
-import { DISCONNECT_REASON, KIND_LABEL, NUMBER_KIND, NUMBER_STATE, ROUTE, importParams, mergePages, waChat } from '../../lib/waChat.js';
+import { DISCONNECT_REASON, KIND_LABEL, NUMBER_KIND, NUMBER_STATE, ROUTE, fetchWords, importParams, mergePages, waChat } from '../../lib/waChat.js';
 import { readChatFile } from '../../lib/waChatZip.js';
 
 /**
@@ -37,6 +37,16 @@ export function SyncedChats({ lead, canWork }) {
     .then((r) => { setData(r); setMessages(r.messages || []); setMore(r.next_before || null); })
     .catch((err) => setData({ error: err.message })), [lead.id]);
   useEffect(() => { load(); }, [load]);
+  // "Fetch WhatsApp chat": the extension answers within about a minute; look again every 5 s for 3 minutes
+  const [fetchSessions, setFetchSessions] = useState(null);
+  const [fetchPoll, setFetchPoll] = useState(0);
+  const fetchState = data?.fetch?.state;
+  useEffect(() => {
+    if (!fetchPoll || !['WAITING', 'TAKEN'].includes(fetchState)) return undefined;
+    if (Date.now() - fetchPoll > 180000) return undefined;
+    const t = setTimeout(load, 5000);
+    return () => clearTimeout(t);
+  }, [fetchPoll, fetchState, data, load]);
 
   if (!data) return <div className="card card-pad"><Spinner label="Opening synced WhatsApp chats" /></div>;
   if (data.error) return <div className="card card-pad small muted">Synced WhatsApp chats could not load: {data.error}</div>;
@@ -61,6 +71,18 @@ export function SyncedChats({ lead, canWork }) {
     } catch (err) { toast.error(err); }
   };
   const canAdd = canWork && can('crm.activity.log');
+  const fetchChat = async () => {
+    try {
+      const r = await waChat.fetchChat(lead.id);
+      setFetchSessions(r.sessions || null);
+      setFetchPoll(Date.now());
+      load();
+    } catch (err) {
+      if (err.details?.code === 'NO_EXTENSION') toast.error('Your WhatsApp Web extension is not signed in. Pair it in Sales → My WhatsApp.');
+      else toast.error(err);
+    }
+  };
+  const fetchLine = fetchWords(data.fetch, { sessions: fetchSessions });
   return (
     <section className="card card-pad stack-sm" aria-labelledby="wa-synced-title">
       <div className="row-between wrap" style={{ gap: 8 }}>
@@ -77,9 +99,16 @@ export function SyncedChats({ lead, canWork }) {
               <Icon name="send" size={13} /> Message on WhatsApp
             </a>
           )}
+        {data.extension_all_chats && can('crm.activity.log') && (
+          <button type="button" className="btn btn-sm" disabled={fetchLine?.busy} onClick={fetchChat}
+            title="Asks WhatsApp Web, open on your computer with the TaskFlow extension, to copy this lead's chat from the last 30 days now">
+            <Icon name="download" size={13} /> {fetchLine?.busy ? 'Fetching…' : 'Fetch WhatsApp chat'}
+          </button>
+        )}
         {canAdd && data.my_numbers?.length > 0 && <button type="button" className="btn btn-sm" onClick={() => setDialog('add')}><Icon name="upload" size={13} /> Add a WhatsApp chat</button>}
         {isAdminRole(user) && messages.length > 0 && <button type="button" className="btn btn-sm btn-ghost" onClick={() => setDialog('erase')}>Erase synced chats…</button>}
       </div>
+      {fetchLine && <div className={`small ${fetchLine.tone === 'warning' ? 'mkt-callout is-warning' : 'muted'}`} role="status" aria-live="polite">{fetchLine.text}</div>}
       {canAdd && !data.my_numbers?.length && (
         <div className="small muted">To add a chat file you need a WhatsApp number of yours switched on: open Sales → My WhatsApp.</div>
       )}

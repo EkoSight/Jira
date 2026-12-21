@@ -28,6 +28,7 @@ import { hasPermission, isAdmin } from '../../lib/permissions.js';
 import { notify } from '../activity.js';
 import { recordAuditEvent } from '../audit.js';
 import { crmScope, localDate, normalizePhone, salesSettings, scopeCondition } from './core.js';
+import { fetchStatus } from './waChatSyncFetch.js';
 
 // ---------------------------------------------------------------- settings
 
@@ -1226,6 +1227,9 @@ export async function leadChats(user, leadId, { before = null, limit = 100 } = {
     privacy_notice_sent_at: notice[0]?.occurred_at || null,
     stop_prompt: stop && waNumber && !optedOut.length ? { message_id: stop.id } : null,
     my_numbers: usable,
+    // extension 2.1: "Fetch WhatsApp chat", for the person's own extension reading all chats
+    extension_all_chats: c.extensionAllChats,
+    fetch: fetchStatus(user.id, leadId),
     time_zone: tz,
   };
 }

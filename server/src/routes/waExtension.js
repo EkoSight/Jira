@@ -8,6 +8,8 @@ import { Router } from 'express';
 import { z } from 'zod';
 import { asyncHandler } from '../lib/errors.js';
 import { checkChat, extensionConfig, extensionContext, extensionSignOut, ingest, pair } from '../services/sales/waChatSyncExtension.js';
+import { FETCH_REASONS, fetchDone, takeFetches } from '../services/sales/waChatSyncFetch.js';
+import { chatSyncSettings } from '../services/sales/waChatSync.js';
 
 const router = Router();
 export default router;
@@ -53,6 +55,19 @@ const item = z.object({
 router.post('/messages', asyncHandler(async (req, res) => {
   const data = z.object({ number: z.string().min(6).max(20), grant: z.string().max(400), items: z.array(item).min(1).max(200) }).parse(req.body || {});
   res.json(await ingest(req.extCtx, data));
+}));
+
+// 2.1: "Fetch WhatsApp chat" requests from the lead page, for this person's extension while it reads all chats
+router.get('/fetches', asyncHandler(async (req, res) => {
+  res.json({ fetches: chatSyncSettings(req.extCtx.settings).extensionAllChats ? takeFetches(req.extCtx) : [] });
+}));
+
+router.post('/fetches/:id/done', asyncHandler(async (req, res) => {
+  const data = z.object({
+    reason: z.enum(FETCH_REASONS), found: z.boolean().optional(),
+    messages: z.number().int().min(0).max(100000).optional(), copied: z.number().int().min(0).max(100000).optional(),
+  }).parse(req.body || {});
+  res.json(fetchDone(req.extCtx, Number(req.params.id) || 0, data));
 }));
 
 router.post('/sign-out', asyncHandler(async (req, res) => res.json(await extensionSignOut(req.extCtx))));
