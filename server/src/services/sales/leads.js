@@ -135,11 +135,37 @@ export async function logLeadActivity(client, leadId, {
 
 // ---------------------------------------------------------------- duplicates
 
+const nameKey = (v) => { const t = cleanText(v, 200); return t ? t.toLowerCase() : null; };
+
+/**
+ * The strict rule: no two leads share a phone number (either number) and a
+ * name (contact or organization). Returns the existing lead, or null.
+ */
+export async function findPhoneNameDuplicate({ phone = null, whatsapp_phone = null, contact_name = null, organization_name = null, excludeId = null } = {}, client = null) {
+  const phones = [...new Set([normalizePhone(phone), normalizePhone(whatsapp_phone)].filter(Boolean))];
+  const names = [...new Set([nameKey(contact_name), nameKey(organization_name)].filter(Boolean))];
+  if (!phones.length || !names.length) return null;
+  const runner = client || { query };
+  const { rows } = await runner.query(
+    `SELECT l.id, l.ref, l.organization_name, l.contact_name, l.phone, l.is_archived
+       FROM crm_leads l
+      WHERE l.merged_into_id IS NULL AND l.id IS DISTINCT FROM $3
+        AND (l.phone_normalized = ANY($1::text[]) OR l.whatsapp_normalized = ANY($1::text[]))
+        AND (lower(trim(l.contact_name)) = ANY($2::text[]) OR lower(trim(l.organization_name)) = ANY($2::text[]))
+      ORDER BY l.captured_at DESC LIMIT 1`,
+    [phones, names, excludeId],
+  );
+  return rows[0] || null;
+}
+
+export const phoneNameDuplicateMessage = (d) =>
+  `${d.ref} already has this phone number and name${d.is_archived ? ' (archived)' : ''}: open that lead instead of adding a new one`;
+
 /**
  * Possible duplicates with the reason for each. Shared company domains, shared
  * phones and repeat enquiries are shown, never merged automatically.
  */
-export async function findDuplicates({ id = null, email = null, phone = null, whatsapp_phone = null, website = null, organization_name = null, external_id = null, source_system = null }) {
+export async function findDuplicates({ id = null, email = null, phone = null, whatsapp_phone = null, website = null, organization_name = null, contact_name = null, external_id = null, source_system = null }) {
   const emailN = normalizeEmail(email);
   const phoneN = normalizePhone(phone);
   // the lead's second number for WhatsApp, when it has one, is also a phone
@@ -147,25 +173,31 @@ export async function findDuplicates({ id = null, email = null, phone = null, wh
   const phones = [phoneN, waN].filter(Boolean);
   const domain = companyDomain(website) || companyDomain(emailN);
   const name = cleanText(organization_name, 200);
+  const names = [...new Set([nameKey(contact_name), nameKey(organization_name)].filter(Boolean))];
   const out = { leads: [], accounts: [], contacts: [] };
   const { rows: leads } = await query(
     `SELECT l.id, l.ref, l.organization_name, l.contact_name, l.email, l.phone, l.status, l.category, l.captured_at,
             l.email_normalized = $2 AS same_email, (l.phone_normalized = ANY($8::text[]) OR l.whatsapp_normalized = ANY($8::text[])) AS same_phone, l.domain = $4 AS same_domain,
             (l.external_id IS NOT NULL AND l.external_id = $6 AND l.source_system IS NOT DISTINCT FROM $7) AS same_external,
-            (lower(l.organization_name) = lower($5)) AS same_name
+            (lower(trim(l.organization_name)) = lower($5)) AS same_name,
+            (lower(trim(l.contact_name)) = ANY($9::text[]) OR lower(trim(l.organization_name)) = ANY($9::text[])) AS same_any_name,
+            (lower(trim(l.contact_name)) = ANY($9::text[])) AS same_contact
        FROM crm_leads l
       WHERE l.id IS DISTINCT FROM $1 AND l.merged_into_id IS NULL
-        AND (l.email_normalized = $2 OR l.phone_normalized = $3 OR l.domain = $4 OR lower(l.organization_name) = lower($5)
+        AND (l.email_normalized = $2 OR l.phone_normalized = $3 OR l.domain = $4 OR lower(trim(l.organization_name)) = lower($5)
+             OR lower(trim(l.contact_name)) = ANY($9::text[])
              OR (l.external_id IS NOT NULL AND l.external_id = $6 AND l.source_system IS NOT DISTINCT FROM $7)
              OR l.phone_normalized = ANY($8::text[]) OR l.whatsapp_normalized = ANY($8::text[]))
       ORDER BY l.captured_at DESC LIMIT 20`,
-    [id, emailN, phoneN, domain, name, external_id, source_system, phones],
+    [id, emailN, phoneN, domain, name, external_id, source_system, phones, names],
   );
   out.leads = leads.map((l) => ({
     ...l,
     reasons: [l.same_external && 'Same external id from the same system', l.same_email && 'Same email', l.same_phone && 'Same phone',
-      l.same_domain && 'Same company domain (colleagues share it: may be a different enquiry)', l.same_name && 'Same organization name'].filter(Boolean),
+      l.same_domain && 'Same company domain (colleagues share it: may be a different enquiry)', l.same_name && 'Same organization name', l.same_contact && 'Same contact name'].filter(Boolean),
     strength: l.same_external || l.same_email || l.same_phone ? 'strong' : 'possible',
+    // the strict rule (findPhoneNameDuplicate): same phone and same name cannot be added again
+    blocking: Boolean(l.same_phone && l.same_any_name),
   }));
   const { rows: accounts } = await query(
     `SELECT a.id, a.name, a.type, a.lead_category, a.owner_user_id, u.full_name AS owner_name,
@@ -219,7 +251,7 @@ export function validateLead(input, settings = {}) {
  */
 export async function createLead(input, {
   actor = null, channel = 'MANUAL', sourceSystem = null, idempotencyKey = null, client: outer = null, assign = true,
-  importJobId = null, origin = 'USER', quiet = false,
+  importJobId = null, origin = 'USER', quiet = false, blockPhoneNameDuplicate = false,
 } = {}) {
   const settings = await salesSettings();
   const category = input.category || 'UNCLASSIFIED';
@@ -236,6 +268,10 @@ export async function createLead(input, {
     if (externalId) {
       const { rows } = await client.query('SELECT id FROM crm_leads WHERE external_id = $1 AND source_system IS NOT DISTINCT FROM $2', [externalId, system]);
       if (rows[0]) return { id: rows[0].id, created: false, duplicate: 'EXTERNAL_ID' };
+    }
+    if (blockPhoneNameDuplicate) {
+      const existing = await findPhoneNameDuplicate(input, client);
+      if (existing) throw conflict(phoneNameDuplicateMessage(existing), { duplicate: existing });
     }
     const emailN = normalizeEmail(input.email);
     const phoneN = normalizePhone(input.phone);

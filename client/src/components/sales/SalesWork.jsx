@@ -139,14 +139,22 @@ export function NewLeadDialog({ meta, onClose, onSaved }) {
 
   // possible duplicates, with why, as the person types
   useEffect(() => {
-    const probe = { email: form.email, phone: form.phone, website: form.website, organization_name: form.organization_name };
-    if (!probe.email && (!probe.phone || probe.phone.length < 8) && !probe.website) { setDupes(null); return undefined; }
+    const probe = { email: form.email, phone: form.phone, whatsapp_phone: form.whatsapp_phone, website: form.website, organization_name: form.organization_name, contact_name: form.contact_name };
+    const long = (v, n) => String(v || '').trim().length >= n;
+    if (!long(probe.email, 3) && !long(probe.phone, 8) && !long(probe.whatsapp_phone, 8) && !long(probe.website, 4)
+      && !long(probe.organization_name, 3) && !long(probe.contact_name, 3)) { setDupes(null); return undefined; }
     const timer = setTimeout(() => api.sales.post('/leads/duplicates', probe).then(setDupes).catch(() => {}), 450);
     return () => clearTimeout(timer);
-  }, [form.email, form.phone, form.website, form.organization_name]);
+  }, [form.email, form.phone, form.whatsapp_phone, form.website, form.organization_name, form.contact_name]);
+
+  const hits = dupes ? [...dupes.leads, ...dupes.accounts.map((a) => ({ ...a, isAccount: true }))] : [];
+  // same phone and same name as a lead that exists: not added again (the server refuses it too)
+  const blocker = hits.find((h) => h.blocking && !h.isAccount);
+  const others = hits.filter((h) => h !== blocker);
 
   const save = async () => {
     if (saving) return;
+    if (blocker) { toast.error(blocker.hidden ? 'A lead with this phone number and name already exists' : `${blocker.ref} already has this phone number and name: open that lead instead of adding a new one`); return; }
     if (pinProblem(loc.pincode)) { toast.error(pinProblem(loc.pincode)); return; }
     setSaving(true);
     try {
@@ -166,10 +174,9 @@ export function NewLeadDialog({ meta, onClose, onSaved }) {
       setSaving(false);
     }
   };
-  const hits = dupes ? [...dupes.leads, ...dupes.accounts.map((a) => ({ ...a, isAccount: true }))] : [];
   return (
     <Modal title="New lead" size="lg" onClose={onClose}
-      footer={<><button type="button" className="btn" onClick={onClose}>Cancel</button><button type="button" className="btn btn-primary" disabled={saving} onClick={save}>{saving ? 'Saving…' : excluded ? 'Send to TeleCRM queue' : 'Add lead'}</button></>}>
+      footer={<><button type="button" className="btn" onClick={onClose}>Cancel</button><button type="button" className="btn btn-primary" disabled={saving || Boolean(blocker)} title={blocker ? 'A lead with this phone number and name already exists' : undefined} onClick={save}>{saving ? 'Saving…' : excluded ? 'Send to TeleCRM queue' : 'Add lead'}</button></>}>
       <div className="stack">
         <Field label="Who is it? *">
           <div className="row wrap" role="radiogroup" style={{ gap: 6 }}>
@@ -193,6 +200,23 @@ export function NewLeadDialog({ meta, onClose, onSaved }) {
             <input className="input" type="tel" inputMode="tel" value={form.whatsapp_phone} onChange={(e) => set({ whatsapp_phone: e.target.value })} placeholder="98000 00000" />
           </Field>
         </div>
+        {blocker && (
+          <div className="mkt-callout is-critical small" role="alert">
+            <strong>This lead already exists</strong> — the same phone number and name are on{' '}
+            {blocker.hidden ? 'a lead you cannot open; ask a manager' : <Link to={`/sales/leads/${blocker.id}`}>{blocker.ref} {blocker.organization_name || blocker.contact_name}</Link>}.
+            {' '}It cannot be added again: change the number or the name, or open the existing lead.
+          </div>
+        )}
+        {others.length > 0 && (
+          <div className="mkt-callout small">
+            <strong>Possible duplicates</strong> — check before adding; nothing is merged automatically.
+            <ul>{others.slice(0, 5).map((h, i) => (
+              <li key={i}>{h.hidden ? <>A record you cannot open{h.owner_name && <> (owned by <Who id={h.owner_user_id} name={h.owner_name} size={16} />)</>}</> : h.isAccount
+                ? <Link to={`/accounts/${h.id}`}>{h.name}</Link> : <Link to={`/sales/leads/${h.id}`}>{h.ref} {h.organization_name || h.contact_name}</Link>}
+                {' — '}{(h.reasons || []).join(', ')}</li>
+            ))}</ul>
+          </div>
+        )}
         <Field label="What do they need?"><textarea className="textarea" rows={2} value={form.requirement} onChange={(e) => set({ requirement: e.target.value })} placeholder={business ? 'Soil testing for 400 dealers before kharif' : 'A Soil Doctor kit for the shop'} /></Field>
         {!business && fields.length > 0 && <LeadFieldInputs fields={fields} values={custom} onChange={setCustom} />}
         <LocationFields value={loc} onChange={setLoc} />
@@ -235,16 +259,6 @@ export function NewLeadDialog({ meta, onClose, onSaved }) {
           </div>
         )}
         {more && business && fields.length > 0 && <LeadFieldInputs fields={fields} values={custom} onChange={setCustom} />}
-        {hits.length > 0 && (
-          <div className="mkt-callout small">
-            <strong>Possible duplicates</strong> — check before adding; nothing is merged automatically.
-            <ul>{hits.slice(0, 5).map((h, i) => (
-              <li key={i}>{h.hidden ? <>A record you cannot open{h.owner_name && <> (owned by <Who id={h.owner_user_id} name={h.owner_name} size={16} />)</>}</> : h.isAccount
-                ? <Link to={`/accounts/${h.id}`}>{h.name}</Link> : <Link to={`/sales/leads/${h.id}`}>{h.ref} {h.organization_name || h.contact_name}</Link>}
-                {' — '}{(h.reasons || []).join(', ')}</li>
-            ))}</ul>
-          </div>
-        )}
       </div>
     </Modal>
   );

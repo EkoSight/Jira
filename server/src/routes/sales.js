@@ -183,7 +183,7 @@ router.post('/leads/duplicates', asyncHandler(async (req, res) => {
   // only what the person may see is named
   const scope = await crmScope(req.currentUser);
   const leads = [];
-  for (const l of found.leads) if (await canSee(scope, 'lead', l.id)) leads.push(l); else leads.push({ id: null, reasons: l.reasons, hidden: true });
+  for (const l of found.leads) if (await canSee(scope, 'lead', l.id)) leads.push(l); else leads.push({ id: null, reasons: l.reasons, hidden: true, blocking: l.blocking });
   const accounts = [];
   for (const a of found.accounts) if (await canSee(scope, 'account', a.id)) accounts.push(a); else accounts.push({ id: null, reasons: a.reasons, hidden: true, owner_name: a.owner_name });
   res.json({ leads, accounts, contacts: found.contacts.filter(() => scope.all) });
@@ -196,7 +196,7 @@ router.post('/leads', requirePermission('crm.create'), asyncHandler(async (req, 
   if (data.owner_user_id && data.owner_user_id !== req.currentUser.id && !hasPermission(req.currentUser, 'crm.assign')) {
     throw forbidden('Assigning a lead to someone else needs the assign permission');
   }
-  const result = await createLead(data, { actor: req.currentUser, channel: 'MANUAL' });
+  const result = await createLead(data, { actor: req.currentUser, channel: 'MANUAL', blockPhoneNameDuplicate: true });
   res.status(result.created ? 201 : 200).json(result);
 }));
 
