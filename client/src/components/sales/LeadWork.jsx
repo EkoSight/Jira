@@ -23,15 +23,26 @@ export function locationChanges(form, lead = {}) {
   return out;
 }
 
-/**
- * Where the lead is. State is chosen from the list (or left blank); district
- * offers the districts recorded for that state and accepts a new one; a PIN
- * code is checked for shape only.
- */
-export function LocationFields({ value, onChange, legacyState }) {
+/** The state, chosen from the list or left blank. */
+export function StateField({ value, onChange, legacyState }) {
+  // a state saved before the list existed, and not in it, stays visible until changed
+  const unknownState = value.state && !INDIAN_STATES.includes(value.state);
+  return (
+    <Field label="State or union territory">
+      <select className="select" value={value.state} onChange={(e) => onChange({ ...value, state: e.target.value })}>
+        <option value="">Not known</option>
+        {unknownState && <option value={value.state}>{value.state} (as recorded)</option>}
+        {INDIAN_STATES.map((s) => <option key={s} value={s}>{s}</option>)}
+      </select>
+      {legacyState && unknownState && <span className="small warning-text">“{value.state}” is not on the list of states; choose the right one.</span>}
+    </Field>
+  );
+}
+
+/** The district: offers the districts recorded for the state and accepts a new one. */
+export function DistrictField({ value, onChange }) {
   const listId = useId();
   const [districts, setDistricts] = useState([]);
-  const set = (k, v) => onChange({ ...value, [k]: v });
   useEffect(() => {
     if (!value.state) { setDistricts([]); return undefined; }
     let gone = false;
@@ -41,26 +52,28 @@ export function LocationFields({ value, onChange, legacyState }) {
     }, 200);
     return () => { gone = true; clearTimeout(t); };
   }, [value.state, value.district]);
+  return (
+    <Field label="District" hint={value.state ? 'Type to search; a district not listed can be typed in' : 'Choose the state first to see its districts'}>
+      <input className="input" list={listId} value={value.district} autoComplete="off" onChange={(e) => onChange({ ...value, district: e.target.value })} />
+      <datalist id={listId}>{districts.map((d) => <option key={d.name} value={d.name}>{d.source === 'RECORDED' ? `${d.leads} lead${d.leads === 1 ? '' : 's'}` : ''}</option>)}</datalist>
+    </Field>
+  );
+}
+
+/**
+ * Where the lead is; a PIN code is checked for shape only. With `addressOnly`,
+ * the state and district are asked elsewhere on the form.
+ */
+export function LocationFields({ value, onChange, legacyState, addressOnly = false }) {
+  const set = (k, v) => onChange({ ...value, [k]: v });
   const pin = pinProblem(value.pincode);
-  // a state saved before the list existed, and not in it, stays visible until changed
-  const unknownState = value.state && !INDIAN_STATES.includes(value.state);
   return (
     <fieldset className="location-fields stack-sm">
-      <legend className="h3-like">Location</legend>
+      <legend className="h3-like">{addressOnly ? 'Address' : 'Location'}</legend>
       <p className="small muted">Fill in what they told you. Leave anything you do not know blank; it shows as “{NOT_PROVIDED}”.</p>
       <div className="grid-2">
-        <Field label="State or union territory">
-          <select className="select" value={value.state} onChange={(e) => onChange({ ...value, state: e.target.value })}>
-            <option value="">Not known</option>
-            {unknownState && <option value={value.state}>{value.state} (as recorded)</option>}
-            {INDIAN_STATES.map((s) => <option key={s} value={s}>{s}</option>)}
-          </select>
-          {legacyState && unknownState && <span className="small warning-text">“{value.state}” is not on the list of states; choose the right one.</span>}
-        </Field>
-        <Field label="District" hint={value.state ? 'Type to search; a district not listed can be typed in' : 'Choose the state first to see its districts'}>
-          <input className="input" list={listId} value={value.district} autoComplete="off" onChange={(e) => set('district', e.target.value)} />
-          <datalist id={listId}>{districts.map((d) => <option key={d.name} value={d.name}>{d.source === 'RECORDED' ? `${d.leads} lead${d.leads === 1 ? '' : 's'}` : ''}</option>)}</datalist>
-        </Field>
+        {!addressOnly && <StateField value={value} onChange={onChange} legacyState={legacyState} />}
+        {!addressOnly && <DistrictField value={value} onChange={onChange} />}
         <Field label="City, town or village"><input className="input" value={value.city} onChange={(e) => set('city', e.target.value)} /></Field>
         <Field label="Block or tehsil"><input className="input" value={value.block} onChange={(e) => set('block', e.target.value)} /></Field>
         <Field label="Address"><input className="input" value={value.address_line1} autoComplete="address-line1" onChange={(e) => set('address_line1', e.target.value)} placeholder="House, street, landmark" /></Field>

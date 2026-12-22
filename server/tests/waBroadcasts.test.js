@@ -134,9 +134,12 @@ before(async () => {
   await L('chitra', { contact_name: 'Chitra Sample', phone: '9800011003', district: 'Sample District' });
   await L('dev', { contact_name: 'Dev Sample', phone: '9800011004', district: 'Sample District' });
   await L('esha', { contact_name: 'Esha Sample', phone: '+91 98000 11001', district: 'Sample District' });
-  await L('nophone', { contact_name: 'Noor Sample', email: 'noor@example.com', district: 'Sample District' });
+  await L('nophone', { contact_name: 'Noor Sample', phone: '9800011006', email: 'noor@example.com', district: 'Sample District' });
   await L('farid', { contact_name: 'Farid Sample', phone: '9800011007', district: 'Sample District' });
-  await L('gita', { organization_name: 'Gita Sample Agro', phone: '9800011008', district: 'Sample District' });
+  await L('gita', { organization_name: 'Gita Sample Agro', contact_name: 'Gita', phone: '9800011008', district: 'Sample District' });
+  // leads that came in another way can lack a number or a name; the New lead form asks for both
+  await query('UPDATE crm_leads SET phone = NULL, phone_normalized = NULL WHERE id = $1', [ids.nophone]);
+  await query('UPDATE crm_leads SET contact_name = NULL WHERE id = $1', [ids.gita]);
   // and one FPO, not in the retailers' list
   ids.fpo = (await lead({ category: 'FPO', organization_name: 'Sample FPO', contact_name: 'Hari Sample', phone: '9800011009', district: 'Sample District' })).id;
 });

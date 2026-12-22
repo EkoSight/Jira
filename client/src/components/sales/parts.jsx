@@ -3,7 +3,7 @@ import { api } from '../../api/client.js';
 import { useAuth, useToast } from '../../state/AppState.jsx';
 import { Badge, Field, Icon, Modal, Spinner } from '../ui.jsx';
 import {
-  CALL_OUTCOME, CATEGORY, COMPLETE_OUTCOME, DESTINATION, FOLLOWUP_KIND, LEAD_STATUS, PRIORITY, WA_STATUS, inHours, toIso, when,
+  CALL_OUTCOME, CATEGORY, COMPLETE_OUTCOME, DESTINATION, FOLLOWUP_KIND, LEAD_STATUS, PRIORITY, WA_STATUS, inHours, offeredChoices, toIso, when,
 } from '../../lib/sales.js';
 import { newRequestId } from '../../lib/attendance.js';
 import {
@@ -42,43 +42,55 @@ export function Stars({ value, onChange, label = 'Rating' }) {
   );
 }
 
-/** Inputs for the lead's own questions (Settings → Lead fields). */
+/** Opens the list behind a dropdown; only passed to people who may change it. */
+export function EditChoices({ label, onClick }) {
+  return onClick ? <button type="button" className="btn-link small" style={{ alignSelf: 'flex-start' }} aria-label={`Edit the choices of “${label}”`} onClick={onClick}>Edit choices</button> : null;
+}
+
+/** One of the lead's own questions (Settings → Lead fields). `onEditChoices` adds a link to its list. */
+export function LeadFieldInput({ field: f, value: v, onChange, onEditChoices }) {
+  const hint = f.help || undefined;
+  // a retired choice is offered only where it is already the answer
+  const options = offeredChoices(f, v);
+  const edit = <EditChoices label={f.label} onClick={onEditChoices && (() => onEditChoices(f))} />;
+  if (f.type === 'SELECT') {
+    return (
+      <Field label={f.label} hint={hint}>
+        <select className="select" value={v || ''} onChange={(e) => onChange(e.target.value || null)}>
+          <option value="">Not asked yet</option>{options.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
+        </select>
+        {edit}
+      </Field>
+    );
+  }
+  if (f.type === 'MULTI_SELECT') {
+    const list = Array.isArray(v) ? v : [];
+    return (
+      <Field label={f.label} hint={hint}>
+        <div className="row wrap" role="group" aria-label={f.label} style={{ gap: 6 }}>
+          {options.map((o) => (
+            <button key={o.value} type="button" aria-pressed={list.includes(o.value)} className={`kind-chip${list.includes(o.value) ? ' is-active' : ''}`}
+              onClick={() => onChange(list.includes(o.value) ? list.filter((x) => x !== o.value) : [...list, o.value])}>{o.label}</button>
+          ))}
+        </div>
+        {edit}
+      </Field>
+    );
+  }
+  return (
+    <Field label={f.label} hint={hint}>
+      {f.type === 'LONG_TEXT'
+        ? <textarea className="textarea" rows={2} value={v ?? ''} onChange={(e) => onChange(e.target.value)} />
+        : <input className="input" type={{ NUMBER: 'number', DATE: 'date', DATETIME: 'datetime-local', URL: 'url' }[f.type] || 'text'} value={v ?? ''} onChange={(e) => onChange(e.target.value)} />}
+    </Field>
+  );
+}
+
+/** Inputs for all the lead's own questions. */
 export function LeadFieldInputs({ fields, values, onChange }) {
-  const set = (key, v) => onChange({ ...values, [key]: v });
   return (
     <div className="grid-2">
-      {fields.map((f) => {
-        const v = values?.[f.key];
-        if (f.type === 'SELECT') {
-          return (
-            <Field key={f.key} label={f.label} hint={f.help || undefined}>
-              <select className="select" value={v || ''} onChange={(e) => set(f.key, e.target.value || null)}>
-                <option value="">Not asked yet</option>{f.options.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
-              </select>
-            </Field>
-          );
-        }
-        if (f.type === 'MULTI_SELECT') {
-          const list = Array.isArray(v) ? v : [];
-          return (
-            <Field key={f.key} label={f.label} hint={f.help || undefined}>
-              <div className="row wrap" style={{ gap: 6 }}>
-                {f.options.map((o) => (
-                  <button key={o.value} type="button" aria-pressed={list.includes(o.value)} className={`kind-chip${list.includes(o.value) ? ' is-active' : ''}`}
-                    onClick={() => set(f.key, list.includes(o.value) ? list.filter((x) => x !== o.value) : [...list, o.value])}>{o.label}</button>
-                ))}
-              </div>
-            </Field>
-          );
-        }
-        return (
-          <Field key={f.key} label={f.label} hint={f.help || undefined}>
-            {f.type === 'LONG_TEXT'
-              ? <textarea className="textarea" rows={2} value={v ?? ''} onChange={(e) => set(f.key, e.target.value)} />
-              : <input className="input" type={{ NUMBER: 'number', DATE: 'date', URL: 'url' }[f.type] || 'text'} value={v ?? ''} onChange={(e) => set(f.key, e.target.value)} />}
-          </Field>
-        );
-      })}
+      {fields.map((f) => <LeadFieldInput key={f.key} field={f} value={values?.[f.key]} onChange={(v) => onChange({ ...values, [f.key]: v })} />)}
     </div>
   );
 }

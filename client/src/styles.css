@@ -216,9 +216,12 @@ button, input, select, textarea {
 
 .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
 .grid-3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; }
+.choice-row { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)) auto; gap: 8px; align-items: end; }
 @media (max-width: 640px) {
   /* minmax(0, …): a long line that truncates must not widen the column past the screen */
-  .grid-2, .grid-3 { grid-template-columns: minmax(0, 1fr); }
+  .grid-2, .grid-3, .choice-row { grid-template-columns: minmax(0, 1fr); }
+  .choice-row { padding-bottom: 10px; border-bottom: 1px solid var(--border); }
+  .choice-row > .btn { justify-self: start; }
 }
 
 .card {

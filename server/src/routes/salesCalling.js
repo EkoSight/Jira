@@ -51,9 +51,9 @@ router.get('/lead-fields', asyncHandler(async (req, res) => res.json({ fields: a
 const fieldInput = z.object({
   key: z.string().max(40).optional(), label: z.string().trim().min(2).max(120).optional(), type: z.enum(FIELD_TYPES).optional(),
   options: z.array(z.object({
-    value: z.string().max(60).optional(), label: z.string().max(120), aliases: z.array(z.string().max(200)).max(30).optional(),
-    category: z.enum(KNOWN_CATEGORIES).nullable().optional(),
-  })).max(100).optional(),
+    value: z.string().max(500).optional(), label: z.string().max(120), aliases: z.array(z.string().max(200)).max(30).optional(),
+    category: z.enum(KNOWN_CATEGORIES).nullable().optional(), retired: z.boolean().optional(),
+  })).max(500).optional(),
   help: z.string().max(500).nullable().optional(), show_in_list: z.boolean().optional(), filterable: z.boolean().optional(),
   is_active: z.boolean().optional(), position: z.number().int().min(0).max(1000).optional(),
 });

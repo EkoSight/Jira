@@ -8,6 +8,7 @@ import { CallReview, LocationReview } from './ReviewLists.jsx';
 import { CopyButton } from '../marketing/parts.jsx';
 import { CATEGORY, CHOOSABLE, dayOf, localDay, money, when } from '../../lib/sales.js';
 import { CallingSettings, LeadFieldsSettings } from './SalesCallingSettings.jsx';
+import { Campaigns, Sources } from './SalesSources.jsx';
 import PhoneSettings from './PhoneSettings.jsx';
 import WaChatAdmin from './WaChatAdmin.jsx';
 
@@ -395,33 +396,6 @@ function ScoringModel({ model, criteria, onSaved }) {
         </div>
       ))}
       <div><button type="button" className="btn btn-sm btn-primary" onClick={() => save(toast, api.sales.put(`/scoring/${model.category}`, { criteria: rows }), 'Saved; open leads rescored').then(onSaved).catch(() => {})}>Save weights</button></div>
-    </div>
-  );
-}
-
-function Sources({ meta, onSaved }) {
-  const toast = useToast();
-  const [name, setName] = useState('');
-  const [camp, setCamp] = useState({ name: '', source_id: '', utm_campaign: '', starts_on: '', ends_on: '', spend: '' });
-  return (
-    <div className="grid-2">
-      <div className="card card-pad stack-sm">
-        <h3>Sources</h3>
-        <div className="small muted">Where enquiries come from. “Imported” or “entered by hand” is how a lead came in, not its source.</div>
-        {meta.sources.map((s) => <div key={s.id} className="small">{s.name} <span className="muted">· {s.channel.toLowerCase()}</span></div>)}
-        <div className="row" style={{ gap: 6 }}><input className="input" value={name} onChange={(e) => setName(e.target.value)} placeholder="Krishi expo 2026" /><button type="button" className="btn btn-sm" disabled={name.trim().length < 2} onClick={() => save(toast, api.sales.post('/sources', { name })).then(() => { setName(''); onSaved(); }).catch(() => {})}>Add</button></div>
-      </div>
-      <div className="card card-pad stack-sm">
-        <h3>Campaigns</h3>
-        {meta.campaigns.map((c) => <div key={c.id} className="small">{c.name} <span className="muted">· {c.source_name || 'no source'}{c.utm_campaign ? ` · utm ${c.utm_campaign}` : ''}{c.spend ? ` · spend ${money(c.spend, c.spend_currency)}` : ''}</span></div>)}
-        <div className="grid-2">
-          <input className="input" value={camp.name} onChange={(e) => setCamp({ ...camp, name: e.target.value })} placeholder="Kharif 2026 Google Ads" aria-label="Campaign name" />
-          <select className="select" value={camp.source_id} onChange={(e) => setCamp({ ...camp, source_id: e.target.value })} aria-label="Source"><option value="">Source…</option>{meta.sources.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}</select>
-          <input className="input" value={camp.utm_campaign} onChange={(e) => setCamp({ ...camp, utm_campaign: e.target.value })} placeholder="utm_campaign value" aria-label="UTM campaign" />
-          <input className="input" type="number" min="0" value={camp.spend} onChange={(e) => setCamp({ ...camp, spend: e.target.value })} placeholder="Spend (optional)" aria-label="Spend" />
-        </div>
-        <div><button type="button" className="btn btn-sm" disabled={camp.name.trim().length < 2} onClick={() => save(toast, api.sales.post('/campaigns', { ...Object.fromEntries(Object.entries(camp).filter(([, v]) => v !== '')), source_id: camp.source_id ? Number(camp.source_id) : null, spend: camp.spend ? Number(camp.spend) : null })).then(() => { setCamp({ name: '', source_id: '', utm_campaign: '', starts_on: '', ends_on: '', spend: '' }); onSaved(); }).catch(() => {})}>Add campaign</button></div>
-      </div>
     </div>
   );
 }
@@ -902,7 +876,7 @@ export function SalesSettings({ meta, onSaved, initial }) {
         {current === 'pipelines' && <Pipelines />}
         {current === 'assignment' && <Assignment meta={meta} onSaved={onSaved} />}
         {current === 'scoring' && <Scoring />}
-        {current === 'sources' && <Sources meta={meta} onSaved={onSaved} />}
+        {current === 'sources' && <div className="grid-2"><Sources meta={meta} onSaved={onSaved} /><Campaigns meta={meta} onSaved={onSaved} /></div>}
         {current === 'capture' && <Capture meta={meta} />}
         {current === 'catalogue' && <Catalogue meta={meta} />}
         {current === 'integrations' && <><Integrations /><BroadcastSettings meta={meta} onSaved={onSaved} /></>}

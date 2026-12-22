@@ -56,7 +56,7 @@ export default function Sales() {
       </div>
       {tab === 'day' && <MyDay meta={meta} />}
       {tab === 'calling' && <Calling meta={meta} />}
-      {tab === 'leads' && <Leads meta={meta} />}
+      {tab === 'leads' && <Leads meta={meta} onListsChanged={refresh} />}
       {tab === 'approvals' && <Approvals />}
       {tab === 'calls' && <Calls />}
       {tab === 'my-whatsapp' && <MyWhatsApp />}

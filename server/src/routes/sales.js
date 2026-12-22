@@ -142,6 +142,11 @@ const leadInput = z.object({
   rating: z.number().int().min(1).max(5).nullable().optional(),
   call_status_id: z.number().int().positive().nullable().optional(),
 });
+// the New lead form: only the name and the phone number are needed (createLead checks them)
+const newLeadInput = leadInput.extend({
+  category: z.enum(LEAD_CATEGORIES).default('UNCLASSIFIED'),
+  first_call_note: z.string().max(5000).nullable().optional(),
+});
 
 /**
  * Custom field answers checked against their definitions; an answer that says
@@ -190,13 +195,13 @@ router.post('/leads/duplicates', asyncHandler(async (req, res) => {
 }));
 
 router.post('/leads', requirePermission('crm.create'), asyncHandler(async (req, res) => {
-  const data = await withLeadFields(leadInput.parse(req.body));
+  const data = await withLeadFields(newLeadInput.parse(req.body));
   // a state from the list (or blank), a PIN in the right shape
   Object.assign(data, cleanLocation(data));
   if (data.owner_user_id && data.owner_user_id !== req.currentUser.id && !hasPermission(req.currentUser, 'crm.assign')) {
     throw forbidden('Assigning a lead to someone else needs the assign permission');
   }
-  const result = await createLead(data, { actor: req.currentUser, channel: 'MANUAL', blockPhoneNameDuplicate: true });
+  const result = await createLead(data, { actor: req.currentUser, channel: 'MANUAL', blockPhoneNameDuplicate: true, nameAndPhoneOnly: true });
   res.status(result.created ? 201 : 200).json(result);
 }));
 

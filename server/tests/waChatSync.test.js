@@ -364,7 +364,9 @@ test('5: formats read tolerantly; groups, other files, zips, the wrong number, n
   assert.deepEqual(right.needs, {});
   assert.deepEqual(right.other, { number: '…1003' });
   // a lead with no number cannot take a chat that shows a name
-  ids.noNumber = (await lead({ contact_name: 'Noor Sample', email: 'noor@example.com', owner_user_id: ids.mona })).id;
+  // (the New lead form asks for one; leads that came in by email have none)
+  ids.noNumber = (await lead({ contact_name: 'Noor Sample', phone: '9800099901', email: 'noor@example.com', owner_user_id: ids.mona })).id;
+  ok(await call('PATCH', `/sales/leads/${ids.noNumber}`, { token: tokens.admin, body: { phone: null } }));
   await refused(chat([[daysAgo(2), 'Noor Sample', 'Hello'], [daysAgo(2, 11), 'Mona Sample', 'Hi']]), 'NO_NUMBER', { number_id: ids.monaNo, own_name: 'Mona Sample' }, ids.noNumber);
   // a message more than a day ahead
   await refused(chat([[new Date(Date.now() + 3 * 86400000), 'Chitra Sample', 'From the future']]), 'FUTURE');

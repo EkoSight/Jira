@@ -65,7 +65,7 @@ const qs = (o) => new URLSearchParams(Object.entries(o).filter(([, v]) => v !== 
 let phoneSeq = 9700000000;
 const newLead = async (overrides = {}, token = tokens.manager) => ok(await call('POST', '/sales/leads', {
   token,
-  body: { category: 'B2B_CORPORATE', organization_name: `Sample Agro ${phoneSeq}`, phone: String(phoneSeq++), owner_user_id: ids.isha, ...overrides },
+  body: { category: 'B2B_CORPORATE', organization_name: `Sample Agro ${phoneSeq}`, contact_name: 'Sample Contact', phone: String(phoneSeq++), owner_user_id: ids.isha, ...overrides },
 }), 201).lead;
 const csvRows = (text) => text.replace(/^﻿/, '').trim().split(/\r?\n/).map((line) => {
   const out = []; let cur = ''; let quoted = false;
@@ -296,11 +296,11 @@ test('L1: a full location is saved, reloaded, filtered, searched and exported; b
   const cityOnly = await newLead({ organization_name: 'Sample City Only', city: 'Indore', state: 'Madhya Pradesh' });
 
   // shape checks only: a PIN must be six digits, a state must be a state
-  const badPin = await call('POST', '/sales/leads', { token: tokens.manager, body: { category: 'B2B_CORPORATE', organization_name: 'Sample Bad Pin', phone: String(phoneSeq++), pincode: '04411' } });
+  const badPin = await call('POST', '/sales/leads', { token: tokens.manager, body: { category: 'B2B_CORPORATE', organization_name: 'Sample Bad Pin', contact_name: 'Sample Contact', phone: String(phoneSeq++), pincode: '04411' } });
   assert.equal(badPin.status, 400);
   assert.equal(badPin.body.details?.code, 'BAD_PINCODE');
   assert.match(badPin.body.error, /six digits/);
-  const badState = await call('POST', '/sales/leads', { token: tokens.manager, body: { category: 'B2B_CORPORATE', organization_name: 'Sample Bad State', phone: String(phoneSeq++), state: 'Atlantis' } });
+  const badState = await call('POST', '/sales/leads', { token: tokens.manager, body: { category: 'B2B_CORPORATE', organization_name: 'Sample Bad State', contact_name: 'Sample Contact', phone: String(phoneSeq++), state: 'Atlantis' } });
   assert.equal(badState.status, 400);
 
   // editing changes only what was changed; blanking a field removes it; the city and state already there stay

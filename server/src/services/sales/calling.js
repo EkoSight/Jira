@@ -36,7 +36,7 @@ import {
 
 export const LIFECYCLES = ['NEW', 'CONTACTED', 'QUALIFYING', 'QUALIFIED', 'NURTURE', 'WON', 'DISQUALIFIED'];
 export const CALL_OUTCOMES = ['NONE', 'NOT_CONNECTED', 'CONNECTED'];
-export const FIELD_TYPES = ['TEXT', 'LONG_TEXT', 'SELECT', 'MULTI_SELECT', 'NUMBER', 'DATE', 'URL'];
+export const FIELD_TYPES = ['TEXT', 'LONG_TEXT', 'SELECT', 'MULTI_SELECT', 'NUMBER', 'DATE', 'DATETIME', 'URL'];
 const CLOSED = ['WON', 'DISQUALIFIED'];
 
 const slug = (text) => String(text || '').toLowerCase().normalize('NFKD').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 60);
@@ -174,6 +174,14 @@ export function cleanCustomFields(values = {}, fields = []) {
       case 'DATE':
         if (!/^\d{4}-\d{2}-\d{2}$/.test(String(raw))) errors[key] = 'Use a date (YYYY-MM-DD)'; else clean[key] = String(raw);
         break;
+      case 'DATETIME': {
+        // the clock time as typed (no timezone); a date alone is midnight
+        const m = String(raw).match(/^(\d{4}-\d{2}-\d{2})(?:[T ](\d{2}:\d{2})(?::\d{2})?)?$/);
+        const text = m && `${m[1]}T${m[2] || '00:00'}`;
+        const at = m ? new Date(`${text}:00Z`) : null;
+        if (!at || Number.isNaN(at.getTime()) || at.toISOString().slice(0, 16) !== text) errors[key] = 'Use a date and time'; else clean[key] = text;
+        break;
+      }
       case 'URL':
         if (!/^https?:\/\/\S+$/i.test(String(raw))) errors[key] = 'Not a web address'; else clean[key] = String(raw).slice(0, 500);
         break;
@@ -194,15 +202,51 @@ export function categoryFromFields(custom = {}, fields = []) {
   return null;
 }
 
+/** The values of a choice field that leads hold now. */
+async function choicesInUse(client, key) {
+  const { rows } = await client.query(
+    `SELECT DISTINCT v FROM crm_leads l,
+            LATERAL (SELECT jsonb_array_elements_text(CASE WHEN jsonb_typeof(l.custom_fields->$1) = 'array' THEN l.custom_fields->$1 ELSE jsonb_build_array(l.custom_fields->>$1) END) AS v) x
+      WHERE l.custom_fields ? $1`, [key],
+  );
+  return new Set(rows.map((r) => r.v).filter(Boolean));
+}
+
+/**
+ * The choice a name stands for on a one-choice field, added to the list when
+ * it is new (an import naming an event TaskFlow has not heard of). Returns the
+ * value to store.
+ */
+export async function ensureChoice(key, text) {
+  return withTransaction(async (client) => {
+    const { rows } = await client.query(`SELECT * FROM crm_lead_fields WHERE key = $1 FOR UPDATE`, [key]);
+    const field = rows[0];
+    if (!field || field.type !== 'SELECT') return text;
+    const known = matchOption(field, text);
+    if (known) return known;
+    const value = String(text).replace(/\s+/g, ' ').trim().slice(0, 500);
+    await client.query('UPDATE crm_lead_fields SET options = options || $2::jsonb, updated_at = now() WHERE id = $1',
+      [field.id, JSON.stringify([{ value, label: value.slice(0, 120), aliases: [] }])]);
+    return value;
+  });
+}
+
+/**
+ * Adds or changes a lead field. A choice left out of `options` is removed; if
+ * leads hold it, it is retired instead: no longer offered, still shown on
+ * those leads, in filters and in reports.
+ */
 export async function saveLeadField(id, data, actor) {
   if (data.type !== undefined && !FIELD_TYPES.includes(data.type)) throw badRequest('Unknown field type');
   const options = data.options === undefined ? undefined : (data.options || []).map((o) => ({
-    value: String(o.value || slug(o.label).replace(/-/g, '_')).slice(0, 60),
+    // a label with no Latin letters (Hindi) is its own value
+    value: String(o.value || slug(o.label).replace(/-/g, '_') || o.label).trim().slice(0, 500),
     label: String(o.label || o.value).slice(0, 120),
     aliases: (o.aliases || []).map((a) => String(a).slice(0, 200)).filter(Boolean).slice(0, 30),
     ...(o.category && KNOWN_CATEGORIES.includes(o.category) ? { category: o.category } : {}),
+    ...(o.retired ? { retired: true } : {}),
   })).filter((o) => o.value);
-  if (options && new Set(options.map((o) => o.value)).size !== options.length) throw badRequest('Two choices have the same value');
+  if (options && new Set(options.map((o) => o.value)).size !== options.length) throw badRequest('Two choices have the same name; each choice can be on the list once');
   return withTransaction(async (client) => {
     let row;
     if (!id) {
@@ -218,6 +262,13 @@ export async function saveLeadField(id, data, actor) {
       if (!rows[0]) throw conflict('A field with that name already exists');
       row = rows[0];
     } else {
+      const { rows: before } = await client.query('SELECT * FROM crm_lead_fields WHERE id = $1 FOR UPDATE', [id]);
+      if (!before[0]) throw notFound('Field not found');
+      if (options && before[0].type.includes('SELECT')) {
+        const kept = new Set(options.map((o) => o.value));
+        const used = await choicesInUse(client, before[0].key);
+        for (const o of before[0].options || []) if (!kept.has(o.value) && used.has(o.value)) options.push({ ...o, retired: true });
+      }
       const { rows } = await client.query(
         `UPDATE crm_lead_fields SET label = COALESCE($2, label), options = COALESCE($3, options), help = CASE WHEN $4::boolean THEN $5 ELSE help END,
                 show_in_list = COALESCE($6, show_in_list), filterable = COALESCE($7, filterable), is_active = COALESCE($8, is_active),
@@ -226,18 +277,6 @@ export async function saveLeadField(id, data, actor) {
         [id, cleanText(data.label, 120) ?? null, options ? JSON.stringify(options) : null, data.help !== undefined, cleanText(data.help, 500) ?? null,
           data.show_in_list ?? null, data.filterable ?? null, data.is_active ?? null, data.position ?? null],
       );
-      if (!rows[0]) throw notFound('Field not found');
-      // a choice in use cannot disappear from under the leads holding it
-      if (options && rows[0].type.includes('SELECT')) {
-        const kept = new Set(options.map((o) => o.value));
-        const { rows: used } = await client.query(
-          `SELECT DISTINCT v FROM crm_leads l,
-                  LATERAL (SELECT jsonb_array_elements_text(CASE WHEN jsonb_typeof(l.custom_fields->$1) = 'array' THEN l.custom_fields->$1 ELSE jsonb_build_array(l.custom_fields->>$1) END) AS v) x
-            WHERE l.custom_fields ? $1`, [rows[0].key],
-        );
-        const lost = used.map((u) => u.v).filter((v) => v && !kept.has(v));
-        if (lost.length) throw conflict(`Leads still hold ${lost.map((v) => `"${v}"`).join(', ')}; keep those choices (rename their labels instead)`);
-      }
       row = rows[0];
     }
     await recordAuditEvent(client, { action: id ? 'LEAD_FIELD_CHANGED' : 'LEAD_FIELD_CREATED', entityType: 'SETTINGS', entityId: row.id, actorId: actor.id, summary: row.label });

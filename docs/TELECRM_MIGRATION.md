@@ -28,6 +28,7 @@ account.
 | Leads with a status ("Ringing Not Responding", "Interested", "Lost"…) | **Calling statuses**, with the same 14 names. Each one says what happened on the call and where that leaves the lead. Editable in Settings → Calling statuses & lost reasons. | Ready |
 | Lost reasons | Offered when *Lost* is chosen, and required. Editable list; a caller can also type their own. | Ready |
 | Rating | One to five stars on each lead. | Ready |
+| Add Lead form | **Leads → New lead** has TeleCRM's fields. Full name and mobile number are required; the rest is optional. Every dropdown can be edited, from the form or in Settings (lead fields; sources & campaigns). | Ready |
 | Custom fields from the enquiry form | **Lead fields**: "Associated with agriculture as", "Service needed", "Shop running for", "Event". Hindi and English answers are the same choice. The agriculture answer sets the lead's category. Add your own in Settings → Lead fields. | Ready |
 | Lists / batches ("Form responses 1", "OLD SOCIAL MEDIA LEADS") | Tags, filterable in the lead list. | Ready |
 | Dialler list: call one lead after another | **Sales CRM → Calling**. One lead at a time: callbacks due, then new leads, then retries. The caller taps Call (the phone dials), says how it went, then Save and next. | Ready |
@@ -121,7 +122,8 @@ TeleCRM export") and reads it this way:
 | Company Name or Shop Name | Organization / shop name |
 | You are associated with agriculture as | Lead field, and the lead's category (Retailer, FPO, Individual; "Other" and "Agri-Input Company or Distributor" are left for a person) |
 | Service Needed | Lead field (several services in one cell are all kept) |
-| Shop Duration · Event Name | Lead fields, as written |
+| Shop Duration | Lead field, as written |
+| Event Name | Lead field, chosen from the event list; an event not on the list is added to it when "Add campaigns the file names" is on (the default for a TeleCRM file) |
 | State Lead Belongs To | State, spelling corrected (Maharastra → Maharashtra, Gujrat → Gujarat, Karantaka → Karnataka…) |
 | District | City |
 | How did you hear about us | Source (Instagram, Facebook, Referral, WhatsApp, Google…, however spelt, in English or Hindi); an event is the source when nothing else is given |
@@ -132,7 +134,7 @@ TeleCRM export") and reads it this way:
 | Modified On | Stands in for the last call (if its status means someone was called) and the last conversation (if they spoke), so worked leads are not raised as never contacted; also when unanswered leads come back for a retry |
 | Lead Link | Link to the TeleCRM record (works until the subscription ends) |
 | Lead id | Kept as its TeleCRM id: importing again updates the same lead |
-| Date | Kept as written; its meaning varied |
+| Date | Kept as written; its meaning varied. The New lead form's own "Date" (date and time) is a separate field |
 | Assignee name, Assignee Manager name / emailid | Not used (the owner is matched by email; the manager columns are empty) |
 
 "-" and "_" are read as blank. An invalid email is left out with a note,

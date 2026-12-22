@@ -216,7 +216,7 @@ test('T1: a TeleCRM export is read with its preset, keeps every record and statu
 
 test('T2: calling statuses count attempts, retry no answers up to a limit, keep what a conversation established, and close leads properly', async (t) => {
   if (skip(t)) return;
-  const create = async (body) => ok(await call('POST', '/sales/leads', { token: tokens.isha, body: { owner_user_id: ids.isha, ...body } }), 201).lead;
+  const create = async (body) => ok(await call('POST', '/sales/leads', { token: tokens.isha, body: { owner_user_id: ids.isha, contact_name: 'Sample Caller', ...body } }), 201).lead;
   const l = await create({ category: 'RETAILER', contact_name: 'Mahesh', phone: '9811100201' });
   const rnr = await status('ringing-not-responding');
   const r1 = ok(await call('POST', `/sales/leads/${l.id}/call-status`, { token: tokens.isha, body: { status_id: rnr } }));
@@ -302,10 +302,13 @@ test('T4: retailers, FPOs and individuals are worked here; lead fields are check
   const bad = await call('PATCH', `/sales/leads/${ids.t6}`, { token: tokens.isha, body: { custom_fields: { agri_role: 'astronaut' } } });
   assert.equal(bad.status, 400);
   assert.match(bad.body.error, /Associated with agriculture as: "astronaut" is not one of the choices/);
-  // a choice leads hold cannot be removed from under them
+  // a choice leads hold is not taken from under them: it is retired, no longer offered
   const { rows: [field] } = await query(`SELECT * FROM crm_lead_fields WHERE key = 'agri_role'`);
   const shrink = await call('PATCH', `/sales/lead-fields/${field.id}`, { token: tokens.admin, body: { options: field.options.filter((o) => o.value !== 'farmer') } });
-  assert.equal(shrink.status, 409);
+  const retired = ok(shrink).field.options.find((o) => o.value === 'farmer');
+  assert.equal(retired.retired, true);
+  assert.equal(retired.category, 'INDIVIDUAL', 'kept whole, so it still reads the same');
+  ok(await call('PATCH', `/sales/lead-fields/${field.id}`, { token: tokens.admin, body: { options: field.options } }));
 
   // an individual farmer converts into the retail pipeline under their own name
   ok(await call('PATCH', `/sales/leads/${ids.t6}`, { token: tokens.isha, body: { contact_name: 'Ramesh Patel' } }));

@@ -9,7 +9,7 @@ const LIFECYCLE = {
   NURTURE: 'Keep warm, not now', WON: 'Won — the lead is closed', DISQUALIFIED: 'Lost — the lead is closed',
 };
 const OUTCOME = { NONE: 'No call (a starting status)', NOT_CONNECTED: 'Called, did not connect', CONNECTED: 'Spoke to them' };
-const TYPES = { TEXT: 'Short text', LONG_TEXT: 'Long text', SELECT: 'One choice', MULTI_SELECT: 'Several choices', NUMBER: 'Number', DATE: 'Date', URL: 'Web address' };
+const TYPES = { TEXT: 'Short text', LONG_TEXT: 'Long text', SELECT: 'One choice', MULTI_SELECT: 'Several choices', NUMBER: 'Number', DATE: 'Date', DATETIME: 'Date and time', URL: 'Web address' };
 
 // ---------------------------------------------------------------- calling statuses and lost reasons
 
@@ -109,7 +109,8 @@ export function CallingSettings({ meta, onSaved }) {
 
 // ---------------------------------------------------------------- lead fields
 
-function FieldDialog({ field, onClose, onSaved }) {
+/** A lead field and its choices. `onSaved` gets the field as saved. */
+export function FieldDialog({ field, onClose, onSaved }) {
   const toast = useToast();
   const [f, setF] = useState(() => ({
     label: field?.label || '', type: field?.type || 'SELECT', help: field?.help || '', show_in_list: field?.show_in_list || false, filterable: field?.filterable || false,
@@ -117,15 +118,25 @@ function FieldDialog({ field, onClose, onSaved }) {
   }));
   const choices = f.type.includes('SELECT');
   const setOption = (i, patch) => setF({ ...f, options: f.options.map((o, j) => (j === i ? { ...o, ...patch } : o)) });
+  const live = f.options.map((o, i) => [o, i]).filter(([o]) => !o.retired);
+  const retired = f.options.map((o, i) => [o, i]).filter(([o]) => o.retired);
+  const same = (a, b) => a.trim().toLowerCase() === b.trim().toLowerCase();
   const save = async () => {
+    // a choice typed again after it was retired is the old one, brought back
+    const again = (o) => !o.value && !o.retired && retired.some(([r]) => same(r.label, o.label));
+    const options = f.options.filter((o) => o.label.trim() && !again(o))
+      .map((o) => (o.retired && f.options.some((n) => again(n) && same(n.label, o.label)) ? { ...o, retired: false } : o));
     const body = {
       label: f.label, help: f.help || null, show_in_list: f.show_in_list, filterable: f.filterable,
       ...(field ? {} : { type: f.type }),
-      ...(choices ? { options: f.options.filter((o) => o.label.trim()).map((o) => ({ value: o.value || undefined, label: o.label.trim(), aliases: o.aliases.split(';').map((a) => a.trim()).filter(Boolean), category: o.category || null })) } : {}),
+      ...(choices ? { options: options.map((o) => ({ value: o.value || undefined, label: o.label.trim(), aliases: o.aliases.split(';').map((a) => a.trim()).filter(Boolean), category: o.category || null, retired: Boolean(o.retired) })) } : {}),
     };
     try {
-      if (field) await api.sales.patch(`/lead-fields/${field.id}`, body); else await api.sales.post('/lead-fields', body);
-      toast.success('Saved'); onSaved(); onClose();
+      const { field: saved } = field ? await api.sales.patch(`/lead-fields/${field.id}`, body) : await api.sales.post('/lead-fields', body);
+      // removed here, but leads hold it: the server keeps it, out of the list
+      const kept = (saved.options || []).filter((o) => o.retired && !options.some((x) => x.retired && x.value === o.value)).map((o) => `“${o.label}”`);
+      toast.success(kept.length ? `Saved. ${kept.join(', ')} stays on the leads that have it, and is no longer offered` : 'Saved');
+      onSaved(saved); onClose();
     } catch (err) { toast.error(err); }
   };
   return (
@@ -145,16 +156,24 @@ function FieldDialog({ field, onClose, onSaved }) {
           <div className="stack-sm">
             <h3 className="small">Choices</h3>
             <p className="small muted">Other wordings (Hindi, how a form or a file writes it) go in “also written as”, separated by semicolons, so imports and forms find the right choice. A choice can say who the lead is.</p>
-            {f.options.map((o, i) => (
-              <div key={i} className="grid-3" style={{ alignItems: 'end' }}>
-                <Field label={i === 0 ? 'Choice' : undefined}><input className="input" value={o.label} onChange={(e) => setOption(i, { label: e.target.value })} /></Field>
-                <Field label={i === 0 ? 'Also written as' : undefined}><input className="input" value={o.aliases} onChange={(e) => setOption(i, { aliases: e.target.value })} /></Field>
-                <Field label={i === 0 ? 'Means the lead is' : undefined}>
-                  <select className="select" value={o.category || ''} onChange={(e) => setOption(i, { category: e.target.value || null })}><option value="">—</option>{CHOOSABLE.map((c) => <option key={c} value={c}>{CATEGORY[c].label}</option>)}</select>
+            {live.map(([o, i], n) => (
+              <div key={i} className="choice-row">
+                <Field label={n === 0 ? 'Choice' : undefined}><input className="input" aria-label={`Choice ${n + 1}`} value={o.label} onChange={(e) => setOption(i, { label: e.target.value })} /></Field>
+                <Field label={n === 0 ? 'Also written as' : undefined}><input className="input" aria-label={`Choice ${n + 1}, also written as`} value={o.aliases} onChange={(e) => setOption(i, { aliases: e.target.value })} /></Field>
+                <Field label={n === 0 ? 'Means the lead is' : undefined}>
+                  <select className="select" aria-label={`Choice ${n + 1} means the lead is`} value={o.category || ''} onChange={(e) => setOption(i, { category: e.target.value || null })}><option value="">—</option>{CHOOSABLE.map((c) => <option key={c} value={c}>{CATEGORY[c].label}</option>)}</select>
                 </Field>
+                <button type="button" className="btn btn-sm btn-ghost" aria-label={`Remove ${o.label || 'this choice'}`} onClick={() => setF({ ...f, options: f.options.filter((_, j) => j !== i) })}>Remove</button>
               </div>
             ))}
             <div><button type="button" className="btn btn-sm" onClick={() => setF({ ...f, options: [...f.options, { label: '', aliases: '', category: null }] })}>Add a choice</button></div>
+            {retired.length > 0 && (
+              <div className="stack-xs">
+                <h3 className="small">No longer offered</h3>
+                <p className="small muted">Leads still have these answers, so they stay on those leads and in reports.</p>
+                {retired.map(([o, i]) => <div key={o.value} className="row small" style={{ gap: 8 }}><span>{o.label}</span><button type="button" className="btn btn-sm btn-ghost" aria-label={`Bring back ${o.label}`} onClick={() => setOption(i, { retired: false })}>Bring back</button></div>)}
+              </div>
+            )}
           </div>
         )}
       </div>
@@ -174,7 +193,7 @@ export function LeadFieldsSettings({ onSaved }) {
     <section className="card">
       <div className="card-head"><h3>Lead fields</h3><button type="button" className="btn btn-sm btn-primary" onClick={() => setEditing({})}>New field</button></div>
       <div className="card-pad stack-sm">
-        <p className="small muted">The questions your forms and callers ask, kept on each lead, shown on its page, used in imports, filters and reports. A choice still held by leads cannot be removed; rename it instead.</p>
+        <p className="small muted">The questions your forms and callers ask, kept on each lead, shown on its page, used in imports, filters and reports. Edit a field to add, rename or remove its choices. A removed choice that leads still have stays on those leads and is no longer offered.</p>
         <div className="table-scroll">
           <table className="data-table">
             <thead><tr><th>Field</th><th>Kind</th><th>Choices</th><th /></tr></thead>
@@ -182,7 +201,7 @@ export function LeadFieldsSettings({ onSaved }) {
               <tr key={f.id} className={f.is_active ? '' : 'muted'}>
                 <td><strong>{f.label}</strong>{!f.is_active && <> <Badge>hidden</Badge></>}<div className="small muted">{[f.show_in_list && 'in the list', f.filterable && 'filterable'].filter(Boolean).join(' · ')}</div></td>
                 <td className="small">{TYPES[f.type]}</td>
-                <td className="small">{(f.options || []).map((o) => `${o.label}${o.category ? ` (→ ${CATEGORY[o.category].short})` : ''}`).join(', ') || '—'}</td>
+                <td className="small">{(f.options || []).filter((o) => !o.retired).map((o) => `${o.label}${o.category ? ` (→ ${CATEGORY[o.category].short})` : ''}`).join(', ') || '—'}</td>
                 <td className="row" style={{ gap: 4, justifyContent: 'flex-end' }}>
                   <button type="button" className="btn btn-sm" onClick={() => setEditing(f)}>Edit</button>
                   <button type="button" className="btn btn-sm btn-ghost" onClick={() => flip(f)}>{f.is_active ? 'Hide' : 'Show'}</button>

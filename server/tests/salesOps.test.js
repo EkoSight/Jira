@@ -270,7 +270,8 @@ test('F: automation is off until switched on, simulates in test mode, runs once,
   assert.equal(rule.is_enabled, false);
   assert.equal(rule.test_mode, true);
 
-  const mk = async (name) => ok(await call('POST', '/sales/leads', { token: tokens.rupendra, body: { category: 'B2B_CORPORATE', organization_name: name, contact_name: 'A', owner_user_id: ids.rupendra } }), 201).lead;
+  let mkPhone = 9833300000;
+  const mk = async (name) => ok(await call('POST', '/sales/leads', { token: tokens.rupendra, body: { category: 'B2B_CORPORATE', organization_name: name, contact_name: 'A', phone: String(mkPhone++), owner_user_id: ids.rupendra } }), 201).lead;
   await mk('Before Rule Ltd');
   await processEvents();
   assert.equal((await query('SELECT COUNT(*)::int AS n FROM crm_automation_runs')).rows[0].n, 0, 'a switched-off rule schedules nothing');
@@ -335,7 +336,7 @@ test('F: automation is off until switched on, simulates in test mode, runs once,
 
 test('F: overdue follow-ups and stale leads are different, each escalated once', async (t) => {
   if (skip(t)) return;
-  const lead = ok(await call('POST', '/sales/leads', { token: tokens.rupendra, body: { category: 'B2B_CORPORATE', organization_name: 'Quiet Co', contact_name: 'Q', owner_user_id: ids.rupendra } }), 201).lead;
+  const lead = ok(await call('POST', '/sales/leads', { token: tokens.rupendra, body: { category: 'B2B_CORPORATE', organization_name: 'Quiet Co', contact_name: 'Q', phone: '9833300101', owner_user_id: ids.rupendra } }), 201).lead;
   const task = ok(await call('POST', '/sales/followups', { token: tokens.rupendra, body: { lead_id: lead.id, kind: 'CALL', due_at: new Date(Date.now() + 3600_000).toISOString() } }), 201).task;
   // time passes: the follow-up is two days overdue, and nobody has spoken to them for ten days
   await query(`UPDATE tasks SET due_date = now() - interval '2 days', reminder_at = now() - interval '2 days' WHERE id = $1`, [task.id]);
@@ -426,7 +427,7 @@ test('G: an import with mixed categories, duplicates and bad rows; a repeat uplo
 
 test('G: exports carry only what the person may see and the columns they may take; formulas are neutralised', async (t) => {
   if (skip(t)) return;
-  ok(await call('POST', '/sales/leads', { token: tokens.rupendra, body: { category: 'B2B_CORPORATE', organization_name: '=HYPERLINK("http://evil.example","x")', contact_name: 'F', email: 'f@formula.example', owner_user_id: ids.rupendra } }), 201);
+  ok(await call('POST', '/sales/leads', { token: tokens.rupendra, body: { category: 'B2B_CORPORATE', organization_name: '=HYPERLINK("http://evil.example","x")', contact_name: 'F', phone: '9833300102', email: 'f@formula.example', owner_user_id: ids.rupendra } }), 201);
   assert.equal((await call('GET', '/sales/exports/leads?format=CSV&view=all', { token: tokens.rupendra, raw: true })).status, 403, 'members do not export');
   const mgr = (await call('GET', '/sales/exports/leads?format=CSV&view=all', { token: tokens.manager, raw: true })).buffer.toString();
   assert.ok(!/Email|Phone/.test(mgr.split('\r\n')[0]), 'no contact columns without the sensitive-export permission');
