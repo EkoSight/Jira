@@ -1,25 +1,28 @@
 import RemindMe from '../components/workspace/RemindMe.jsx';
 import { OriginPanel } from '../components/workspace/OriginPanel.jsx';
 import DocumentsCard from '../components/library/DocumentsCard.jsx';
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
 import { api } from '../api/client.js';
 import { useAuth, useToast } from '../state/AppState.jsx';
 import { Badge, EmptyState, Field, Icon, Modal, Spinner, Who } from '../components/ui.jsx';
 import {
-  CallButtons, CallStatusBadge, CategoryBadge, DestinationBadge, DueBadge, FollowUpActions, FollowUpDialog, LeadFieldInputs, LeadStatusBadge,
+  CallStatusBadge, CategoryBadge, DestinationBadge, DueBadge, FollowUpActions, FollowUpDialog, LeadFieldInputs, LeadStatusBadge,
   Stars, WhatsAppPanel,
 } from '../components/sales/parts.jsx';
 import { CallStatusForm } from '../components/sales/Calling.jsx';
 import { CallAction, ComplaintDialog } from '../components/sales/PhoneCall.jsx';
 import {
-  CallDialog, LeadCalls, LocationDetails, LocationFields, emptyLocation, locationChanges,
+  CallDialog, LeadCalls, LocationFields, LocationSuggestions, emptyLocation, locationChanges,
 } from '../components/sales/LeadWork.jsx';
-import { exactTime, importedAttempts, locationLine, pinProblem } from '../lib/crmWork.js';
+import { LeadDetails } from '../components/sales/LeadDetails.jsx';
+import { agoWords } from '../lib/leadDetails.js';
+import { exactTime, importedAttempts, pinProblem } from '../lib/crmWork.js';
 import {
-  CATEGORY, CHOOSABLE, FOLLOWUP_KIND, LEAD_STATUS, PRIORITY, ROUTING_STATUS, dayOf, editableFields, fieldValueLabel, handedOut, money, useSalesMeta, when,
+  CATEGORY, CHOOSABLE, FOLLOWUP_KIND, LEAD_STATUS, PRIORITY, ROUTING_STATUS, dayOf, editableFields, fieldValueLabel, handedOut, useSalesMeta, when,
 } from '../lib/sales.js';
 import { standingWords } from '../lib/broadcasts.js';
+import { useLibraryAccess } from '../lib/useLibraryAccess.js';
 import { SyncedChats } from '../components/sales/WaChats.jsx';
 
 /**
@@ -96,7 +99,8 @@ function EditLead({ lead, meta, onClose, onSaved }) {
   const [saving, setSaving] = useState(false);
   const [form, setForm] = useState(() => Object.fromEntries([...EDITABLE.map(([k]) => [k, lead[k] || '']), ['priority', lead.priority],
     ['budget_amount', lead.budget_amount ?? ''], ['fit', lead.fit || ''], ['need_clarity', lead.need_clarity || ''], ['timeline', lead.timeline || ''],
-    ['budget_confirmed', lead.budget_confirmed ?? ''], ['decision_maker_engaged', lead.decision_maker_engaged ?? '']]));
+    ['budget_confirmed', lead.budget_confirmed ?? ''], ['decision_maker_engaged', lead.decision_maker_engaged ?? ''],
+    ['source_id', lead.source_id ?? ''], ['campaign_id', lead.campaign_id ?? '']]));
   // the same phone number and name as another lead cannot be saved (the server refuses it too)
   const [blocker, setBlocker] = useState(null);
   const IDENTITY = ['phone', 'whatsapp_phone', 'contact_name', 'organization_name'];
@@ -117,7 +121,7 @@ function EditLead({ lead, meta, onClose, onSaved }) {
     for (const [k, v] of Object.entries(form)) {
       const before = lead[k] ?? '';
       if (String(v) === String(before)) continue;
-      body[k] = v === '' ? null : ['budget_confirmed', 'decision_maker_engaged'].includes(k) ? v === 'true' : k === 'budget_amount' ? Number(v) : v;
+      body[k] = v === '' ? null : ['budget_confirmed', 'decision_maker_engaged'].includes(k) ? v === 'true' : ['budget_amount', 'source_id', 'campaign_id'].includes(k) ? Number(v) : v;
     }
     const changedFields = Object.fromEntries(fields.map((f) => f.key).filter((k) => JSON.stringify(custom[k] ?? null) !== JSON.stringify(lead.custom_fields?.[k] ?? null))
       .map((k) => [k, custom[k] === '' || (Array.isArray(custom[k]) && !custom[k].length) ? null : custom[k]]));
@@ -134,7 +138,13 @@ function EditLead({ lead, meta, onClose, onSaved }) {
   return (
     <Modal title={`Edit ${lead.ref}`} size="lg" onClose={onClose} footer={<><button type="button" className="btn" onClick={onClose}>Cancel</button><button type="button" className="btn btn-primary" disabled={saving || Boolean(blocker)} title={blocker ? 'Another lead already has this phone number and name' : undefined} onClick={save}>{saving ? 'Saving…' : 'Save'}</button></>}>
       <div className="stack">
-        <div className="grid-2">{EDITABLE.map(([k, label]) => <Field key={k} label={label}><input className="input" value={form[k]} onChange={(e) => setForm({ ...form, [k]: e.target.value })} /></Field>)}</div>
+        <div className="grid-2">{EDITABLE.map(([k, label]) => <Field key={k} label={label}><input className="input" value={form[k]} onChange={(e) => setForm({ ...form, [k]: e.target.value })} /></Field>)}
+          {/* a hidden source or an ended campaign is offered only where it is already the answer */}
+          <Field label="How did they hear about us? (source)"><select className="select" value={form.source_id} onChange={(e) => setForm({ ...form, source_id: e.target.value })}>
+            <option value="">Not known</option>{meta.sources.filter((x) => x.is_active || x.id === lead.source_id).map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}</select></Field>
+          <Field label="Campaign"><select className="select" value={form.campaign_id} onChange={(e) => setForm({ ...form, campaign_id: e.target.value })}>
+            <option value="">None</option>{meta.campaigns.filter((x) => x.status !== 'ENDED' || x.id === lead.campaign_id).map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}</select></Field>
+        </div>
         {blocker && (
           <div className="mkt-callout is-critical small" role="alert">
             <strong>Another lead already has this phone number and name</strong> —{' '}
@@ -234,6 +244,70 @@ function MergeDialog({ lead, other, onClose, onDone }) {
   );
 }
 
+/**
+ * "How did the call go?": the call button, the outcome form and what else is
+ * said about calls with this lead. Closing it with something chosen or written
+ * asks first.
+ */
+function CallOutcomeDialog({ lead, meta, calling, canEdit, onDoNotRecord, onComplaint, onClose, onSaved }) {
+  const unsaved = useRef(false);
+  const onDirty = useCallback((dirty) => { unsaved.current = dirty; }, []);
+  const close = useCallback(() => {
+    if (unsaved.current && !window.confirm('Close without saving? What you chose and wrote will be lost.')) return;
+    onClose();
+  }, [onClose]);
+  const name = lead.contact_name || lead.display_name;
+  return (
+    <CallStatusForm lead={lead} meta={meta} onDirty={onDirty} onDone={onSaved} frame={(form, saveButton) => (
+      <Modal label={`How did the call go? ${name}`} onClose={close}
+        title={<><h2>How did the call go?</h2><div className="small muted truncate">{name}{lead.last_called_at ? ` · last call ${when(lead.last_called_at)}` : ' · no calls yet'}{lead.retry_at ? ` · tries again ${when(lead.retry_at)}` : ''}</div></>}
+        footer={<><button type="button" className="btn" onClick={close}>Cancel</button>{saveButton}</>}>
+        <div className="stack-sm">
+          {calling.opted_out && (
+            <div className="mkt-callout is-warning small">
+              <strong>This number asked not to be called</strong> ({when(calling.opted_out.created_at)}). Call it only to answer a call of theirs: TaskFlow allows that for 24 hours after they ring. An administrator can lift the opt-out, with a reason.
+            </div>
+          )}
+          {lead.phone && <CallAction phone={lead.phone} target={{ lead_id: lead.id }} label={lead.display_name} large primary />}
+          {form}
+          <div className="row wrap call-lead-choices" style={{ gap: 10 }}>
+            {canEdit && (
+              <label className="row small" style={{ gap: 6 }}>
+                <input type="checkbox" checked={calling.do_not_record === true} onChange={(e) => onDoNotRecord(e.target.checked)} />
+                Do not record calls with this lead
+              </label>
+            )}
+            {!calling.opted_out?.complaint && <button type="button" className="btn btn-sm btn-ghost" onClick={onComplaint}>Customer complained…</button>}
+          </div>
+        </div>
+      </Modal>
+    )} />
+  );
+}
+
+/** What is on record about how the lead came in, beside who introduced it and who has owned it. */
+function CameIn({ lead, meta }) {
+  const reference = (meta.lead_fields || []).filter((f) => f.key.startsWith('telecrm_'));
+  const rows = [
+    ['Original campaign', lead.original_campaign_name], ['UTM', Object.entries(lead.utm || {}).map(([k, v]) => `${k}=${v}`).join(' · ')],
+    ['Came in by', `${String(lead.entry_channel).toLowerCase().replace('_', ' ')}${lead.source_system ? ` (${lead.source_system})` : ''}`],
+    ['External id', lead.external_id], ['Captured', when(lead.captured_at)],
+    ['Consent', lead.consent?.given ? `given ${dayOf(lead.consent.at)}${lead.consent.channel ? ` via ${lead.consent.channel.toLowerCase()}` : ''}` : null],
+    ...reference.map((f) => [f.label, fieldValueLabel(f, lead.custom_fields?.[f.key]), f]),
+  ].filter(([, v]) => v);
+  return (
+    <section className="card card-pad stack-sm">
+      <h3 className="small">How it came in</h3>
+      <dl className="sales-dl">
+        {rows.map(([k, v, f]) => (
+          <div key={f?.key || k} className="sales-dl-row"><dt>{k}</dt><dd>{f?.type === 'URL'
+            ? <a href={v} target="_blank" rel="noreferrer noopener">{f.key === 'telecrm_link' ? 'Open in TeleCRM' : v}</a> : v}</dd></div>
+        ))}
+      </dl>
+    </section>
+  );
+}
+
 export default function SalesLead() {
   const { id } = useParams();
   const navigate = useNavigate();
@@ -245,12 +319,20 @@ export default function SalesLead() {
   const [tab, setTab] = useState('timeline');
   const load = useCallback(() => api.sales.get(`/leads/${id}`).then(setData).catch((err) => setData({ error: err })), [id]);
   useEffect(() => { load(); }, [load]);
-  // "How did it go?" from the call bar lands on the outcome form
+  // "How did it go?" from the call bar (or a link to #call-outcome) opens the outcome form
   const location = useLocation();
-  const loaded = Boolean(data && !data.error);
-  useEffect(() => {
-    if (loaded && location.hash === '#call-outcome') document.getElementById('call-outcome')?.scrollIntoView({ block: 'start' });
-  }, [loaded, location.hash]);
+  const here = useRef(location);
+  here.current = location;
+  const [callOpen, setCallOpen] = useState(false);
+  useEffect(() => { if (location.hash === '#call-outcome') setCallOpen(true); }, [location.hash, location.key]);
+  const closeCall = useCallback(() => {
+    setCallOpen(false);
+    const { pathname, search, hash, state } = here.current;
+    // off the address too, so that a reload does not open it again
+    if (hash) navigate({ pathname, search }, { replace: true, state });
+  }, [navigate]);
+  const library = useLibraryAccess();
+  const tabsRef = useRef(null);
 
   if (!data || !meta) return <Spinner label="Opening the lead" />;
   if (data.error) return <EmptyState title={data.error.status === 404 ? 'Lead not found' : 'Could not open the lead'}>{data.error.status === 404 ? 'It does not exist, or it is outside your book.' : data.error.message}</EmptyState>;
@@ -283,33 +365,72 @@ export default function SalesLead() {
     } catch (err) { toast.error(err); }
   };
 
+  const next = nextOpen[0];
+  const openTab = (key) => {
+    setTab(key);
+    requestAnimationFrame(() => tabsRef.current?.scrollIntoView({ block: 'start' }));
+  };
+  const reassign = (v) => {
+    if (!v) return;
+    const reason = window.prompt('Why is it changing hands?');
+    if (reason === null) return;
+    api.sales.post(`/leads/${lead.id}/assign`, v === 'auto' ? {} : { user_id: Number(v), reason }).then(() => { toast.success('Assigned'); load(); }).catch(toast.error);
+  };
+
   return (
     <div className="stack">
-      <div className="row-between wrap">
-        <div className="stack-xs">
+      <div className="lead-head">
+        <div className="stack-sm">
           <div className="small"><Link to="/sales?tab=leads" className="btn-link crumb-link">Leads</Link> / {lead.ref}</div>
-          <h1 className="row wrap" style={{ gap: 8 }}>{lead.display_name}</h1>
+          <h1>{lead.contact_name || lead.display_name}</h1>
           <div className="row wrap" style={{ gap: 6 }}>
-            <CategoryBadge category={lead.category} /><CallStatusBadge lead={lead} /><LeadStatusBadge status={lead.status} />
-            {!inTaskflow && <DestinationBadge destination={lead.destination} />}<Stars value={lead.rating} />
-            <Badge>{PRIORITY[lead.priority]}</Badge>
+            <CallStatusBadge lead={lead} /><Stars value={lead.rating} /><CategoryBadge category={lead.category} /><LeadStatusBadge status={lead.status} />
+            {!inTaskflow && <DestinationBadge destination={lead.destination} />}
             {lead.is_archived && <Badge tone="critical">Archived{lead.archive_reason ? `: ${lead.archive_reason}` : ''}</Badge>}
             {lead.merged_into_id && <Link to={`/sales/leads/${lead.merged_into_id}`}><Badge tone="warning">Merged into another lead</Badge></Link>}
             {calling.opted_out && <Badge tone="critical" title={`Since ${when(calling.opted_out.created_at)}`}>{calling.opted_out.complaint ? 'Complained: do not call' : 'Asked not to be called'}</Badge>}
             {calling.no_messages && <Badge tone="warning">No WhatsApp or SMS</Badge>}
             {calling.do_not_record && <Badge>Calls not recorded</Badge>}
+            {inTaskflow && data.can.edit && lead.status !== 'CONVERTED' && (
+              <select className="select lead-head-select" aria-label="Status" value="" onChange={(e) => e.target.value && setStatus(e.target.value)}>
+                <option value="">Set stage…</option>{['CONTACTED', 'QUALIFYING', 'QUALIFIED', 'NURTURE', 'WON', 'DISQUALIFIED'].filter((s) => s !== lead.status).map((s) => <option key={s} value={s}>{LEAD_STATUS[s].label}</option>)}
+              </select>
+            )}
           </div>
-          <div className="small muted lead-place">{locationLine(lead)}</div>
         </div>
-        <div className="row wrap" style={{ gap: 6 }}>
-          <RemindMe entityType="LEAD" entityId={lead.id} />
-          {data.can.edit && <button type="button" className="btn btn-sm" onClick={() => setDialog('edit')}>Edit</button>}
-          {data.can.edit && inTaskflow && lead.status !== 'CONVERTED' && <button type="button" className="btn btn-sm btn-primary" onClick={() => setDialog('convert')}>Convert to deal</button>}
-          {lead.converted_opportunity_id && <Link className="btn btn-sm" to={`/accounts/${lead.converted_account_id}?deal=${lead.converted_opportunity_id}`}>Open the deal</Link>}
-          {data.can.edit && (lead.is_archived
-            ? <button type="button" className="btn btn-sm" onClick={() => api.sales.post(`/leads/${lead.id}/restore`).then(load).catch(toast.error)}>Restore</button>
-            : <button type="button" className="btn btn-sm btn-ghost" onClick={() => { const r = window.prompt('Why archive it? (it stays, with its history)'); if (r) api.sales.post(`/leads/${lead.id}/archive`, { reason: r }).then(load).catch(toast.error); }}>Archive</button>)}
+        <div className="stack-sm">
+          <div className="row wrap" style={{ gap: 6 }}>
+            <RemindMe entityType="LEAD" entityId={lead.id} className="btn btn-sm" />
+            {data.can.edit && <button type="button" className="btn btn-sm" onClick={() => setDialog('edit')}>Edit</button>}
+            {data.can.edit && inTaskflow && lead.status !== 'CONVERTED' && <button type="button" className="btn btn-sm btn-primary" onClick={() => setDialog('convert')}>Convert to deal</button>}
+            {lead.converted_opportunity_id && <Link className="btn btn-sm" to={`/accounts/${lead.converted_account_id}?deal=${lead.converted_opportunity_id}`}>Open the deal</Link>}
+            {data.can.edit && (lead.is_archived
+              ? <button type="button" className="btn btn-sm" onClick={() => api.sales.post(`/leads/${lead.id}/restore`).then(load).catch(toast.error)}>Restore</button>
+              : <button type="button" className="btn btn-sm btn-ghost" onClick={() => { const r = window.prompt('Why archive it? (it stays, with its history)'); if (r) api.sales.post(`/leads/${lead.id}/archive`, { reason: r }).then(load).catch(toast.error); }}>Archive</button>)}
+          </div>
+          <div className="row wrap small" style={{ gap: 8 }}>
+            <span className="muted">Owner</span>
+            <strong><Who id={lead.owner_user_id} name={lead.owner_name} color={lead.owner_color} size={22} fallback="Nobody yet" /></strong>
+            {data.can.assign && inTaskflow && (
+              <select className="select lead-head-select" aria-label="Reassign" value="" onChange={(e) => reassign(e.target.value)}>
+                <option value="">Reassign…</option><option value="auto">By the assignment rules</option>
+                {meta.users.filter((u) => u.is_active && u.id !== lead.owner_user_id).map((u) => <option key={u.id} value={u.id}>{u.full_name}</option>)}
+              </select>
+            )}
+          </div>
         </div>
+      </div>
+      <div className="lead-line small">
+        <span className="row wrap" style={{ gap: 6 }}>
+          <span className="muted">Next follow-up:</span>
+          {next ? (
+            <>
+              <strong className={new Date(next.due_date) < new Date() ? 'critical-text' : ''}>{FOLLOWUP_KIND[next.followup_kind]} · {when(next.due_date)}</strong>
+              <DueBadge dueAt={next.due_date} />{next.title && <span className="lead-line-title">{next.title}</span>}
+            </>
+          ) : <strong className="warning-text">None scheduled</strong>}
+        </span>
+        <span><span className="muted">Last activity:</span> <strong>{lead.last_activity_at ? agoWords(lead.last_activity_at) : 'none yet'}</strong>{lead.is_stale ? ' · gone quiet' : ''}</span>
       </div>
 
       {!inTaskflow && (
@@ -334,94 +455,21 @@ export default function SalesLead() {
         </div>
       )}
 
-      <div className="grid-3 sales-facts">
-        <div className="card card-pad stack-xs">
-          <span className="stat-label">Owner</span>
-          <strong><Who id={lead.owner_user_id} name={lead.owner_name} color={lead.owner_color} size={24} fallback="Nobody yet" /></strong>
-          {data.can.assign && inTaskflow && (
-            <select className="select" aria-label="Reassign" value="" onChange={(e) => {
-              const v = e.target.value; if (!v) return;
-              const reason = window.prompt('Why is it changing hands?');
-              if (reason === null) return;
-              api.sales.post(`/leads/${lead.id}/assign`, v === 'auto' ? {} : { user_id: Number(v), reason }).then(() => { toast.success('Assigned'); load(); }).catch(toast.error);
-            }}>
-              <option value="">Reassign…</option><option value="auto">By the assignment rules</option>
-              {meta.users.filter((u) => u.is_active && u.id !== lead.owner_user_id).map((u) => <option key={u.id} value={u.id}>{u.full_name}</option>)}
-            </select>
-          )}
-        </div>
-        <div className="card card-pad stack-xs">
-          <span className="stat-label">Next follow-up</span>
-          {nextOpen.length ? (
-            <span className="row wrap" style={{ gap: 6 }}>
-              <strong className={new Date(nextOpen[0].due_date) < new Date() ? 'critical-text' : ''}>{FOLLOWUP_KIND[nextOpen[0].followup_kind]} · {when(nextOpen[0].due_date)}</strong>
-              <DueBadge dueAt={nextOpen[0].due_date} />
-            </span>
-          ) : <strong className="warning-text">None scheduled</strong>}
-          {nextOpen[0]?.title && <span className="small truncate">{nextOpen[0].title}</span>}
-          <span className="small muted">Last activity {lead.last_activity_at ? when(lead.last_activity_at) : 'none yet'}{lead.is_stale ? ' · gone quiet' : ''}</span>
-        </div>
-        <div className="card card-pad stack-xs">
-          <span className="stat-label">Score</span>
-          <strong className="tnum">{lead.effective_score ?? '—'}{lead.score_override !== null && lead.score_override !== undefined ? ' (set by hand)' : ''}</strong>
-          <span className="small muted">
-            {data.score.missing?.length ? `${data.score.missing.length} of ${data.score.breakdown.length} inputs not known yet · ` : ''}How well it fits; not the chance of winning.
-          </span>
-        </div>
-      </div>
-
-      <OriginPanel kind="lead" id={lead.id} canEdit={data.can.edit} accountId={lead.account_id || null} />
-      <DocumentsCard type="LEAD" id={lead.id} />
-
-      {canCall && (
-        <section className="card" id="call-outcome" aria-labelledby="call-outcome-title">
-          <div className="card-head">
-            <h3 id="call-outcome-title">How did the call go?</h3>
-            <span className="small muted">
-              {counted.length ? <button type="button" className="btn-link" onClick={() => setTab('calls')}>{counted.length} call{counted.length === 1 ? '' : 's'} recorded</button> : 'No calls recorded yet'}
-              {imported ? ` · ${imported} imported attempt${imported === 1 ? '' : 's'}` : ''}
-              {lead.last_called_at ? ` · last ${when(lead.last_called_at)}` : ''}{lead.retry_at ? ` · tries again ${when(lead.retry_at)}` : ''}
-            </span>
-          </div>
-          <div className="card-pad stack-sm">
-            {calling.opted_out && (
-              <div className="mkt-callout is-warning small">
-                <strong>This number asked not to be called</strong> ({when(calling.opted_out.created_at)}). Call it only to answer a call of theirs: TaskFlow allows that for 24 hours after they ring. An administrator can lift the opt-out, with a reason.
-              </div>
-            )}
-            {lead.phone && <CallAction phone={lead.phone} target={target} label={lead.display_name} large primary />}
-            <ol className="call-steps small muted" aria-label="Steps">
-              <li>Call</li><li>Choose how it went</li><li>Write what was said</li><li>Book the next step</li>
-            </ol>
-            <CallStatusForm lead={lead} meta={meta} onDone={load} />
-            <div className="row wrap call-lead-choices" style={{ gap: 10 }}>
-              {data.can.edit && (
-                <label className="row small" style={{ gap: 6 }}>
-                  <input type="checkbox" checked={calling.do_not_record === true} onChange={(e) => setDoNotRecord(e.target.checked)} />
-                  Do not record calls with this lead
-                </label>
-              )}
-              {!calling.opted_out?.complaint && <button type="button" className="btn btn-sm btn-ghost" onClick={() => setDialog('complaint')}>Customer complained…</button>}
-            </div>
-          </div>
-        </section>
-      )}
+      <LeadDetails lead={lead} fields={meta.lead_fields || []} timeline={data.timeline} target={inTaskflow ? target : null} onWhatsApp={() => openTab('whatsapp')} />
+      <LocationSuggestions lead={lead} canEdit={data.can.edit} onChanged={load} />
 
       {inTaskflow && (
         <div className="row wrap" style={{ gap: 6 }}>
-          {!canCall && <CallButtons phone={lead.phone} target={target} />}
+          {canCall && <button type="button" className="btn btn-sm btn-primary" aria-haspopup="dialog" onClick={() => setCallOpen(true)}><Icon name="phone" size={13} /> How did the call go?</button>}
           <button type="button" className="btn btn-sm" onClick={() => setDialog('followup')}><Icon name="calendar" size={13} /> Follow-up</button>
           <button type="button" className="btn btn-sm" onClick={() => setDialog('note')}><Icon name="note" size={13} /> Note</button>
-          {data.can.edit && lead.status !== 'CONVERTED' && (
-            <select className="select" style={{ width: 'auto' }} aria-label="Status" value="" onChange={(e) => e.target.value && setStatus(e.target.value)}>
-              <option value="">Set stage…</option>{['CONTACTED', 'QUALIFYING', 'QUALIFIED', 'NURTURE', 'WON', 'DISQUALIFIED'].filter((s) => s !== lead.status).map((s) => <option key={s} value={s}>{LEAD_STATUS[s].label}</option>)}
-            </select>
-          )}
         </div>
       )}
 
-      <div className="tabs tabs-scroll" role="tablist">
-        {[['timeline', 'Timeline'], ['calls', `Calls (${counted.length})`], ['followups', `Follow-ups (${data.followups.length})`], ['whatsapp', 'WhatsApp'], ['details', 'Details'], ['score', 'Score'], ['routing', 'Routing & owners'],
+      <div className="tabs tabs-scroll lead-tabs" role="tablist" ref={tabsRef}>
+        {[['timeline', 'Timeline'], ['calls', `Calls (${counted.length})`], ['followups', `Follow-ups (${data.followups.length})`], ['whatsapp', 'WhatsApp'],
+          ...(library.on && library.shows ? [['documents', 'Documents']] : []),
+          ['score', lead.effective_score === null || lead.effective_score === undefined ? 'Score' : `Score (${lead.effective_score})`], ['origin', 'Source & owners'],
           ...(data.duplicates.leads.length || data.duplicates.accounts.length ? [['duplicates', `Possible duplicates (${data.duplicates.leads.length + data.duplicates.accounts.length})`]] : [])].map(([k, l]) => (
           <button key={k} type="button" role="tab" aria-selected={tab === k} className={`tab${tab === k ? ' active' : ''}`} onClick={() => setTab(k)}>{l}</button>
         ))}
@@ -473,33 +521,13 @@ export default function SalesLead() {
           <SyncedChats lead={lead} canWork={Boolean(data.can?.edit)} />
         </div>
       )}
-      {tab === 'details' && (
-        <div className="card card-pad stack">
-          <LocationDetails lead={lead} canEdit={data.can.edit} onChanged={load} />
-          <h3 className="small">Contact and source</h3>
-          <dl className="sales-dl">
-            {[['Contact', lead.contact_name], ['Designation', lead.designation], ['Phone', lead.phone], ['WhatsApp number', lead.whatsapp_phone], ['Email', lead.email], ['Website', lead.website],
-              ['Requirement', lead.requirement], ['Enquiry', lead.enquiry],
-              ['Budget', lead.budget_amount ? money(lead.budget_amount, lead.currency) : null], ['Original source', lead.original_source_name], ['Latest source', lead.source_name],
-              ['Campaign', lead.original_campaign_name || lead.campaign_name], ['UTM', Object.entries(lead.utm || {}).map(([k, v]) => `${k}=${v}`).join(' · ')],
-              ['Came in by', `${String(lead.entry_channel).toLowerCase().replace('_', ' ')}${lead.source_system ? ` (${lead.source_system})` : ''}`],
-              ['External id', lead.external_id], ['Captured', when(lead.captured_at)], ['Organization', lead.account_name],
-              ['Consent', lead.consent?.given ? `given ${dayOf(lead.consent.at)}${lead.consent.channel ? ` via ${lead.consent.channel.toLowerCase()}` : ''}` : null],
-              ['WhatsApp', standingWords(data.whatsapp)],
-              ['Lost because', lead.status === 'DISQUALIFIED' ? lead.disqualify_reason : null], ['Tags', (lead.tags || []).join(', ')],
-              ...(meta.lead_fields || []).map((f) => [f.label, fieldValueLabel(f, lead.custom_fields?.[f.key]), f]),
-            ].filter(([, v]) => v).map(([k, v, f]) => (
-              <div key={k} className="sales-dl-row"><dt>{k}</dt><dd>{k === 'Organization' ? <Link to={`/accounts/${lead.account_id}`}>{v}</Link>
-                : f?.type === 'URL' ? <a href={v} target="_blank" rel="noreferrer noopener">{f.key === 'telecrm_link' ? 'Open in TeleCRM' : v}</a> : v}</dd></div>
-            ))}
-          </dl>
-        </div>
-      )}
+      {tab === 'documents' && <DocumentsCard type="LEAD" id={lead.id} />}
       {tab === 'score' && (
         <div className="card card-pad stack-sm">
           {score.score === null ? <div className="small muted">Scoring is not used for this category.</div> : (
             <>
-              <div className="small muted">Each part says what it looked at. Missing information scores nothing and is listed, so a low score can mean “we do not know yet”.</div>
+              {lead.score_override !== null && lead.score_override !== undefined && <div className="small">Set by hand to <strong>{lead.score_override}</strong>; the parts below give the calculated score.</div>}
+              <div className="small muted">How well it fits; not the chance of winning. Each part says what it looked at. Missing information scores nothing and is listed, so a low score can mean “we do not know yet”.</div>
               <div className="table-scroll"><table className="data-table"><thead><tr><th>Criterion</th><th className="num">Points</th><th>Why</th></tr></thead>
                 <tbody>{score.breakdown.map((b) => <tr key={b.key}><td>{b.label}</td><td className="num tnum">{b.points} / {b.weight}</td><td className="small">{b.missing ? <span className="warning-text">Not known yet</span> : b.note}</td></tr>)}</tbody></table></div>
               {score.missing.length > 0 && <div className="small">Missing: {score.missing.join(', ')}. Fill them in under Edit.</div>}
@@ -516,7 +544,10 @@ export default function SalesLead() {
           )}
         </div>
       )}
-      {tab === 'routing' && (
+      {tab === 'origin' && (
+        <div className="stack">
+        <OriginPanel kind="lead" id={lead.id} canEdit={data.can.edit} accountId={lead.account_id || null} ownerChanges={false} />
+        <CameIn lead={lead} meta={meta} />
         <div className="card card-pad stack-sm">
           <h3 className="small">Category and routing decisions</h3>
           {data.routing.events.map((e) => <div key={e.id} className="small">{when(e.created_at)} · {e.from_category ? `${CATEGORY[e.from_category]?.short} → ` : ''}{CATEGORY[e.to_category]?.short} ({e.to_destination?.toLowerCase()}) {e.reason ? `· ${e.reason}` : ''} {e.actor_name ? `· ${e.actor_name}` : '· automatic'}</div>)}
@@ -525,6 +556,7 @@ export default function SalesLead() {
             <div key={a.id} className="small">{when(a.created_at)} · {a.from_name && <><Who id={a.from_user_id} name={a.from_name} size={16} /> → </>}<Who id={a.to_user_id} name={a.to_name} size={16} fallback="nobody" /> · {String(a.method).toLowerCase()}{a.rule_name ? ` by rule “${a.rule_name}”` : ''}{a.reason ? ` · ${a.reason}` : ''}{a.actor_name && <> · <Who id={a.actor_id} name={a.actor_name} size={16} /></>}</div>
           ))}
           {data.routing.handoff && <div className="small">TeleCRM hand-off: {data.routing.handoff.status.toLowerCase()}{data.routing.handoff.external_id ? ` (${data.routing.handoff.external_id})` : ''}</div>}
+        </div>
         </div>
       )}
       {tab === 'duplicates' && (
@@ -541,6 +573,10 @@ export default function SalesLead() {
         </div>
       )}
 
+      {callOpen && canCall && (
+        <CallOutcomeDialog lead={lead} meta={meta} calling={calling} canEdit={data.can.edit} onClose={closeCall} onSaved={() => { closeCall(); load(); }}
+          onDoNotRecord={setDoNotRecord} onComplaint={() => setDialog('complaint')} />
+      )}
       {dialog === 'edit' && <EditLead lead={lead} meta={meta} onClose={() => setDialog(null)} onSaved={load} />}
       {dialog === 'convert' && <ConvertDialog lead={lead} onClose={() => setDialog(null)} />}
       {dialog?.call && <CallDialog callId={dialog.call} onClose={() => setDialog(null)} onChanged={load} />}

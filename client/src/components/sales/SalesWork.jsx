@@ -13,6 +13,7 @@ import { WorkQueue } from './WorkQueue.jsx';
 import { BROADCAST_VIEWS, broadcastFilters } from '../../lib/broadcasts.js';
 import { CallAction } from './PhoneCall.jsx';
 import { DistrictField, LocationFields, StateField, emptyLocation } from './LeadWork.jsx';
+import { PLACED_FIELDS } from '../../lib/leadDetails.js';
 import { FieldDialog } from './SalesCallingSettings.jsx';
 import { Campaigns, Sources } from './SalesSources.jsx';
 import { INDIAN_STATES, NOT_PROVIDED, exactTime, pinProblem } from '../../lib/crmWork.js';
@@ -121,9 +122,6 @@ export function MyDay({ meta }) {
 }
 
 // ---------------------------------------------------------------- new lead
-
-/** The lead's own questions with a set place on the form (TeleCRM's order); any other field follows them. */
-const PLACED = ['lead_date', 'agri_role', 'service_needed', 'shop_duration', 'event_name'];
 
 /**
  * A lead typed in by hand. Only the full name and the mobile number are
@@ -247,7 +245,7 @@ export function NewLeadDialog({ meta, onClose, onSaved, onListsChanged }) {
             </select>
             <EditChoices label="How did they hear about us?" onClick={editList && (() => editList('sources'))} />
           </Field>
-          {fields.filter((f) => !PLACED.includes(f.key)).map((f) => ask(f.key))}
+          {fields.filter((f) => !PLACED_FIELDS.includes(f.key)).map((f) => ask(f.key))}
           {!excluded && (
             <Field label="Owner" hint={can('crm.assign') ? 'Blank: the assignment rules choose' : undefined}>
               <select className="select" value={form.owner_user_id} onChange={(e) => set({ owner_user_id: e.target.value })}>

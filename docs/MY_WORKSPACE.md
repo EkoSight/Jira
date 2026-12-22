@@ -281,7 +281,8 @@ every one is unchanged.
 
 ## Leads and deals: where they came from
 
-The panel "Where it came from" (on leads and applications) shows these apart:
+The panel "Where it came from" (on applications, and on a lead's **Source & owners**
+tab) shows these apart:
 
 - the original source and latest source;
 - the free-text referral (kept);

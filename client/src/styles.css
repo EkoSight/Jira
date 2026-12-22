@@ -4036,12 +4036,37 @@ button.mkt-tcard:hover, button.mkt-tcard.is-selected { border-color: #073F2A; bo
   .sales-cards { display: flex; }
   .sales-row .btn { min-height: 36px; }
 }
-.sales-facts .stat-label { font-size: 10.5px; }
 .sales-dl { display: grid; gap: 6px; margin: 0; }
 .sales-dl-row { display: grid; grid-template-columns: minmax(110px, 30%) 1fr; gap: 10px; font-size: 13px; }
 .sales-dl-row dt { color: var(--ink-muted); }
 .sales-dl-row dd { margin: 0; overflow-wrap: anywhere; }
 @media (max-width: 520px) { .sales-dl-row { grid-template-columns: 1fr; gap: 0; } }
+/* the lead page: who it is, then every detail in two columns */
+.lead-head { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: 12px 24px; }
+.lead-head h1 { overflow-wrap: anywhere; }
+.lead-head-select { width: auto; max-width: 200px; height: 30px; padding-top: 0; padding-bottom: 0; font-size: 12.5px; }
+.lead-line { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 24px; }
+.lead-line-title { overflow-wrap: anywhere; }
+.lead-details { display: grid; grid-template-columns: 1fr 1fr; gap: 18px 40px; margin: 0; padding: 18px 20px; }
+.lead-details > div { min-width: 0; }
+.lead-details dt { margin-bottom: 3px; font-size: 12.5px; color: var(--ink-muted); }
+.lead-details dd { margin: 0; font-size: 14px; line-height: 1.45; overflow-wrap: anywhere; white-space: pre-line; }
+.lead-details:empty { display: none; }
+.lead-detail-empty { color: var(--ink-muted); }
+.lead-tag { display: inline-block; padding: 2px 9px; border-radius: 6px; font-weight: 550; background: var(--surface-3); color: var(--ink); }
+.lead-tag.is-brand { background: var(--brand-wash); color: var(--brand-ink); }
+.lead-tag.is-accent { background: var(--accent-wash); color: var(--accent-ink); }
+.lead-tag.is-blue { background: #e6ecfb; color: #23407f; }
+:root[data-theme='dark'] .lead-tag.is-blue { background: #1d2b4d; color: #b3c6f5; }
+.lead-details-fold { display: flex; align-items: center; gap: 12px; padding: 0 20px; }
+.lead-details-fold .btn { border-radius: 999px; }
+.lead-details-fold i { flex: 1; border-top: 1px dashed var(--border-strong); }
+.lead-details-fold.is-folded { padding-bottom: 16px; }
+.lead-tabs { scroll-margin-top: calc(var(--topbar-h) + 8px); }
+@media (max-width: 640px) {
+  .lead-details { grid-template-columns: 1fr; gap: 13px; padding: 14px 16px; }
+  .lead-details-fold { padding: 0 16px; }
+}
 .sales-timeline-item { display: flex; gap: 10px; align-items: flex-start; padding: 6px 0; border-bottom: 1px solid var(--border); }
 .sales-timeline-item:last-child { border-bottom: 0; }
 .sales-next { padding: 10px; border: 1px dashed var(--border-strong); border-radius: var(--radius-sm); }
@@ -4243,9 +4268,6 @@ button.mkt-tcard:hover, button.mkt-tcard.is-selected { border-color: #073F2A; bo
 .h3-like { font-size: 14px; font-weight: 650; color: var(--ink); margin: 0; }
 .call-saved { display: flex; align-items: flex-start; gap: 6px; padding: 8px 10px; border-radius: 8px; background: var(--good-wash); color: var(--good-text); }
 .call-saved svg { flex: none; margin-top: 2px; }
-.call-steps { display: flex; flex-wrap: wrap; gap: 4px 14px; margin: 0; padding: 0; list-style: none; counter-reset: step; }
-.call-steps li { counter-increment: step; }
-.call-steps li::before { content: counter(step) ". "; font-variant-numeric: tabular-nums; color: var(--ink); }
 .explainer summary { cursor: pointer; color: var(--ink-muted); }
 .explainer summary:focus-visible { outline: 2px solid var(--brand); outline-offset: 2px; border-radius: 4px; }
 .explainer-list { display: grid; gap: 6px; margin: 8px 0; }
@@ -4253,7 +4275,6 @@ button.mkt-tcard:hover, button.mkt-tcard.is-selected { border-color: #073F2A; bo
 .explainer-list dd { margin: 0; color: var(--ink-muted); }
 .location-fields { border: 1px solid var(--border); border-radius: 10px; padding: 12px 14px 14px; margin: 0; min-width: 0; }
 .location-fields legend { padding: 0 6px; }
-.lead-place { margin-top: 2px; }
 .reminder-choice { border: 1px dashed var(--border-strong); border-radius: 10px; padding: 10px 12px; margin: 0; min-width: 0; }
 .reminder-choice legend { padding: 0 6px; font-weight: 600; }
 .reminder-list { list-style: none; margin: 6px 0 0; padding: 0; display: grid; gap: 6px; }

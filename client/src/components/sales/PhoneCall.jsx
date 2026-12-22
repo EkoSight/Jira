@@ -330,7 +330,6 @@ function CallBar() {
   const { session, live, texts, estimate, finish, update } = useCallSession();
   const toast = useToast();
   const navigate = useNavigate();
-  const location = useLocation();
   const [lang, setLang] = useState(() => (localStorage.getItem('taskflow.sentenceLang') === 'hi' ? 'hi' : 'en'));
   const [logging, setLogging] = useState(false);
   const panel = useRef(null);
@@ -358,10 +357,9 @@ function CallBar() {
       : session.offline ? 'No connection: the call is sent to TaskFlow when you are back online'
         : session.via === 'ANDROID_APP' ? 'Dialling on the company SIM…' : 'Your phone is dialling. Come back here to say how it went.';
   const howDidItGo = () => {
-    if (leadPage) {
-      if (location.pathname !== leadPage) navigate(`${leadPage}#call-outcome`);
-      else document.getElementById('call-outcome')?.scrollIntoView({ behavior: 'smooth' });
-    } else setLogging(true);
+    // the lead page opens the form for this link, also when it is the page already open
+    if (leadPage) navigate(`${leadPage}#call-outcome`);
+    else setLogging(true);
   };
   // the privacy notice, sent from the phone's own share sheet (WhatsApp, SMS…): never an automatic message
   const noticeUrl = `${window.location.origin}${BASE}/s/privacy`;

@@ -25,21 +25,6 @@ export function pinProblem(value) {
   return /^[1-9][0-9]{5}$/.test(v) ? null : 'A PIN code is six digits and does not start with 0';
 }
 
-/** "Indore, Indore district, Madhya Pradesh · 452001", or "Not provided". */
-export function locationLine(lead) {
-  if (!lead) return NOT_PROVIDED;
-  const same = (a, b) => a && b && String(a).toLowerCase() === String(b).toLowerCase();
-  const district = lead.district && !same(lead.district, lead.city) ? `${lead.district} district` : null;
-  // a town and its tehsil often share a name: say it once
-  const block = same(lead.block, lead.city) ? null : lead.block;
-  const place = [lead.city, block, district, lead.state].filter(Boolean).join(', ');
-  const text = [place, lead.pincode].filter(Boolean).join(' · ');
-  return text || NOT_PROVIDED;
-}
-
-/** The location rows of a lead, each with "Not provided" where missing. */
-export const locationRows = (lead) => LOCATION_FIELDS.map(([k, label]) => [label, lead?.[k] || NOT_PROVIDED, !lead?.[k]]);
-
 /** A call's time to the second, with the timezone: "13 Nov 2026, 5:15:42 pm IST". */
 export function exactTime(value, timeZone = 'Asia/Kolkata') {
   if (!value) return '';

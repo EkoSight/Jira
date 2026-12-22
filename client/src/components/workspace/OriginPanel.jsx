@@ -14,7 +14,8 @@ import { useRefData, useToast } from '../../state/AppState.jsx';
 import { Modal, Spinner, Who } from '../ui.jsx';
 import { whenWords } from '../../lib/workspace.js';
 
-export function OriginPanel({ kind, id, canEdit = false, accountId = null }) {
+/** `ownerChanges` false leaves the list of owners out, where the page shows it itself. */
+export function OriginPanel({ kind, id, canEdit = false, accountId = null, ownerChanges = true }) {
   const toast = useToast();
   const { users } = useRefData();
   const [o, setO] = useState(null);
@@ -61,7 +62,7 @@ export function OriginPanel({ kind, id, canEdit = false, accountId = null }) {
       </div>
       <dl className="card-pad stack-sm" style={{ margin: 0 }}>
         {rows.map(([k, v]) => <div key={k} className="row-between wrap"><dt className="small muted">{k}</dt><dd style={{ margin: 0 }} className="small">{v}</dd></div>)}
-        {o.assignments?.length > 0 && (
+        {ownerChanges && o.assignments?.length > 0 && (
           <div>
             <dt className="small muted">Changes of owner</dt>
             <dd style={{ margin: 0 }}>

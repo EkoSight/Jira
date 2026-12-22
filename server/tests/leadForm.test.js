@@ -187,3 +187,20 @@ test('N5: a TeleCRM file naming a new event adds it to the list once', async (t)
   assert.equal(rows[0].custom_fields.telecrm_date, '30/10/2026 11:50:36');
   assert.equal((await fieldOf('event_name')).options.filter((o) => /agri tech/i.test(o.label)).length, 1);
 });
+
+test('N6: the source and campaign can be changed on the lead, and the timeline names who made the last change', async (t) => {
+  if (skip(t)) return;
+  const lead = ok(await add({ contact_name: 'Source Person', phone: phone() }), 201).lead;
+  const source = (await query(`SELECT id, name FROM crm_sources WHERE key = 'referral'`)).rows[0];
+  const campaign = (await query(`INSERT INTO crm_campaigns (key, name) VALUES ('n6', 'N6 Campaign') RETURNING id, name`)).rows[0];
+  const edit = (body) => call('PATCH', `/sales/leads/${lead.id}`, { token: tokens.isha, body });
+  ok(await edit({ source_id: source.id, campaign_id: campaign.id }));
+  const page = ok(await call('GET', `/sales/leads/${lead.id}`, { token: tokens.isha }));
+  assert.deepEqual([page.lead.source_name, page.lead.campaign_name], [source.name, campaign.name]);
+  // the lead page reads "Last changed … by" from this: the change and its entry carry the same moment
+  assert.equal(page.timeline[0].occurred_at, page.lead.updated_at);
+  assert.equal(page.timeline[0].actor_id, ids.isha);
+  ok(await edit({ source_id: null, campaign_id: null }));
+  const cleared = ok(await call('GET', `/sales/leads/${lead.id}`, { token: tokens.isha })).lead;
+  assert.deepEqual([cleared.source_id, cleared.campaign_id], [null, null]);
+});
