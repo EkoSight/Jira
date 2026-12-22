@@ -186,59 +186,105 @@
       } catch (err) { fail(err); }
     }
 
+    /** One chat's messages from `start` to `end`, page by page, newest first; never opens the chat. */
+    async function readChat(chatId, start, end, me) {
+      const outs = [];
+      let anchor = null;
+      for (let p = 0; p < MAX_PAGES && !me.stopped; p += 1) {
+        const opts = { count: PAGE, direction: 'before' };
+        if (anchor) opts.id = anchor;
+        let page;
+        try { page = await fns['chat.getMessages'](chatId, opts); } catch (err) { fail(err); break; }
+        if (!Array.isArray(page) || !page.length) break;
+        const sorted = [...page].sort((a, b) => Number(val(a, 't') || 0) - Number(val(b, 't') || 0));
+        for (const m of sorted) {
+          const at = Number(val(m, 't') || 0) * 1000;
+          if (at < start || at > end) continue;
+          try {
+            const out = await normalize(m, { isNew: false });
+            if (out.record) outs.push(out);
+          } catch (err) { fail(err); }
+        }
+        const oldest = sorted[0];
+        const oldestId = serialized(val(oldest, 'id')) || String(val(oldest, 'id')?.toString?.() || '');
+        if (!oldestId || oldestId === anchor || Number(val(oldest, 't') || 0) * 1000 < start) break;
+        anchor = oldestId;
+        await sleep(PAGE_PAUSE_MS);
+      }
+      return outs;
+    }
+
+    /**
+     * A whole chat at once, so TaskFlow is asked about it knowing whether the
+     * contact ever wrote in the range (`inbound`), in parts of at most 400.
+     */
+    function postChat(outs, source) {
+      if (!hello || !outs.length) return;
+      const number = outs[0].record.number;
+      const chat = { ...outs[0].chat, inbound: outs.some((o) => !o.record.fromMe) };
+      for (let i = 0; i < outs.length; i += 400) {
+        post('records', { source, records: outs.slice(i, i + 400).map((o) => o.record), chats: { [number]: chat } });
+      }
+    }
+
+    /** The one-to-one chat with this number: its id, or why there is none. */
+    async function findChat(chats, number) {
+      const direct = chats.find((c) => serialized(val(c, 'id')) === `${number}@c.us`);
+      if (direct) return { chatId: `${number}@c.us` };
+      let unresolved = 0;
+      for (const c of chats) {
+        const id = serialized(val(c, 'id'));
+        if (!id.endsWith('@lid')) continue;
+        const n = await numberOf(val(c, 'id'));
+        if (n === number) return { chatId: id };
+        if (!n) unresolved += 1;
+      }
+      return { reason: unresolved ? 'NO_NUMBER' : 'NOT_FOUND', unresolved };
+    }
+
     /**
      * Older messages, from `from` to `to` (ms), at most 30 days back: the chats
      * with activity since `from`, one at a time, a page at a time, with pauses.
-     * It reads messages the way WA-JS loads them, without opening any chat.
+     * With `number`, only that one chat, whatever its last activity ("Fetch
+     * WhatsApp chat" on a lead). It reads messages the way WA-JS loads them,
+     * without opening any chat.
      */
-    async function history({ from, to, id = 'history', source = 'history' }) {
+    async function history({ from, to, id = 'history', source = 'history', number = null }) {
       if (status.state !== 'ready') { post('progress', { job: id, error: 'NOT_READY', finished: true }); return; }
       if (job) { post('progress', { job: id, error: 'BUSY', finished: true }); return; }
       const end = Math.min(Number(to) || now(), now());
       const start = Math.max(Number(from) || 0, now() - HISTORY_DAYS * 86400000);
       if (!(start < end)) { post('progress', { job: id, error: 'BAD_RANGE', finished: true }); return; }
+      if (number !== null && !NUMBER.test(String(number))) { post('progress', { job: id, error: 'BAD_RANGE', finished: true }); return; }
       const me = { id, stopped: false };
       job = me;
       let total = 0;
       let done = 0;
       let records = 0;
+      let found = null;
       try {
-        const chats = (await fns['chat.list']({ onlyUsers: true })) || [];
-        const active = chats.filter((c) => {
+        const chats = ((await fns['chat.list']({ onlyUsers: true })) || []).filter((c) => {
           const s = serialized(val(c, 'id')).split('@')[1] || '';
-          return (s === 'c.us' || s === 'lid') && Number(val(c, 't') || 0) * 1000 >= start;
+          return s === 'c.us' || s === 'lid';
         });
-        total = active.length;
+        let todo;
+        if (number !== null) {
+          const hit = await findChat(chats, String(number));
+          found = hit.chatId ? true : hit.reason;
+          todo = hit.chatId ? [hit.chatId] : [];
+        } else {
+          todo = chats.filter((c) => Number(val(c, 't') || 0) * 1000 >= start).map((c) => serialized(val(c, 'id')));
+        }
+        total = todo.length;
         post('progress', { job: id, total, done, records });
-        for (const chat of active) {
+        for (const chatId of todo) {
           if (me.stopped) break;
-          const chatId = serialized(val(chat, 'id'));
-          let anchor = null;
-          for (let p = 0; p < MAX_PAGES && !me.stopped; p += 1) {
-            const opts = { count: PAGE, direction: 'before' };
-            if (anchor) opts.id = anchor;
-            let page;
-            try { page = await fns['chat.getMessages'](chatId, opts); } catch (err) { fail(err); break; }
-            if (!Array.isArray(page) || !page.length) break;
-            const sorted = [...page].sort((a, b) => Number(val(a, 't') || 0) - Number(val(b, 't') || 0));
-            for (const m of sorted) {
-              const at = Number(val(m, 't') || 0) * 1000;
-              if (at < start || at > end) continue;
-              try {
-                const out = await normalize(m, { isNew: false });
-                if (out.record) { queue(out, source); records += 1; }
-              } catch (err) { fail(err); }
-            }
-            const oldest = sorted[0];
-            const oldestId = serialized(val(oldest, 'id')) || String(val(oldest, 'id')?.toString?.() || '');
-            if (!oldestId || oldestId === anchor || Number(val(oldest, 't') || 0) * 1000 < start) break;
-            anchor = oldestId;
-            await sleep(PAGE_PAUSE_MS);
-          }
-          flush();
+          const outs = await readChat(chatId, start, end, me);
+          records += outs.length;
+          postChat(outs, source);
           done += 1;
           post('progress', { job: id, total, done, records });
-          await sleep(CHAT_PAUSE_MS);
+          if (number === null) await sleep(CHAT_PAUSE_MS);
         }
       } catch (err) {
         fail(err);
@@ -246,9 +292,9 @@
         job = null;
         return;
       }
-      flush();
       job = null;
-      post('progress', { job: id, total, done, records, stopped: me.stopped, finished: true });
+      const result = number === null ? {} : { found: found === true, reason: found === true ? null : found };
+      post('progress', { job: id, total, done, records, stopped: me.stopped, finished: true, ...result });
     }
 
     function stop() { if (job) job.stopped = true; }
@@ -299,11 +345,14 @@
     function onCommand(d) {
       if (d.t === 'hello') { hello = true; sendStatus(); flush(); return; }
       if (d.t === 'ping') { sendStatus(); return; }
-      if (d.t === 'history') { history({ from: d.from, to: d.to, id: String(d.job || 'history').slice(0, 40), source: d.source === 'catchup' ? 'catchup' : 'history' }); return; }
+      if (d.t === 'history') {
+        history({ from: d.from, to: d.to, id: String(d.job || 'history').slice(0, 40), source: d.source === 'catchup' ? 'catchup' : 'history', number: d.number == null ? null : String(d.number) });
+        return;
+      }
       if (d.t === 'stop') stop();
     }
 
-    return { start, normalize, history, stop, onCommand, onNewMessage, flush, get status() { return status; }, counts };
+    return { start, normalize, history, findChat, stop, onCommand, onNewMessage, flush, get status() { return status; }, counts };
   }
 
   root.TFWAAdapter = { createAdapter, NEEDS, KINDS };

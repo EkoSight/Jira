@@ -113,13 +113,13 @@ async function forChat(tabId, gen, path, body) {
 }
 
 /** A request of a tab's all-chats mode: cancelled only when the page reloads. */
-async function forTab(tabId, path, body) {
+async function forTab(tabId, path, body, method = 'POST') {
   const controller = new AbortController();
   const entry = { gen: Infinity, controller };
   if (!inflight.has(tabId)) inflight.set(tabId, new Set());
   inflight.get(tabId).add(entry);
   try {
-    const res = await call(path, { body, signal: controller.signal });
+    const res = await call(path, { method, body, signal: controller.signal });
     if (controller.signal.aborted) return { ok: false, status: 0, stale: true, body: { code: 'STALE' } };
     return res;
   } finally {
@@ -183,6 +183,13 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
         return forTab(tabId, '/check', body);
       }
       case 'send-any': return forTab(tabId, '/messages', { number: String(msg.number || ''), grant: String(msg.grant || ''), items: msg.items || [] });
+      // 2.1: "Fetch WhatsApp chat" requests from the lead page
+      case 'fetches': return forTab(tabId, '/fetches', undefined, 'GET');
+      case 'fetch-done': {
+        const r = msg.result || {};
+        const body = { reason: String(r.reason || 'FAILED'), found: r.found === true, messages: Number(r.messages) || 0, copied: Number(r.copied) || 0 };
+        return forTab(tabId, `/fetches/${Math.max(0, Math.floor(Number(msg.id) || 0))}/done`, body);
+      }
       case 'refresh-config': return { ok: true, config: await refreshConfig() };
       case 'state': setBadge(tabId, msg.state); return { ok: true };
       case 'pair': return pair(msg);

@@ -60,13 +60,23 @@ Four layers, each replaceable:
    badge adds "reading one chat at a time" and the health section shows why.
    When WA-JS works again, all-chats mode comes back.
 
-**New leads (a second switch, "Create leads from new WhatsApp enquiries").** A
-chat becomes a new unclassified lead, owned by the salesperson, only when all
-hold: the switch is on; the person may add leads; the number is not on a
-do-not-sync list and is not their own; the phone does not have the number saved
-in its contacts; the contact wrote at least once; and no lead or customer
-contact anywhere in TaskFlow has the number. Only then does the extension send
-the chat's name with `/check`. The lead is audited (`WA_EXTENSION_LEAD_CREATED`).
+**New leads (a second switch, "Create a lead for every WhatsApp chat", 2.2).**
+Any one-to-one chat becomes a new unclassified lead, owned by the salesperson,
+when: the switch is on; the person may add leads; the number is not on a
+do-not-sync list and is not their own; and no lead or customer contact anywhere
+in TaskFlow has the number. Saved contacts count, and so do chats where only
+the salesperson wrote (2.0 and 2.1 skipped both). Chats read by "Load older
+messages" and the catch-up become leads the same way. The lead is named with
+the phone's saved name, else the WhatsApp profile name, else `WhatsApp
+<number>`, and is audited (`WA_EXTENSION_LEAD_CREATED`). The open-chat mode
+never makes leads. To keep a personal chat out, put the number on the
+do-not-sync list in My WhatsApp.
+
+**Several leads with one number.** A chat is stored on one lead: the one that
+already holds it, else the lead with the number as its main phone, then open,
+then newest. "Fetch WhatsApp chat" pressed on another of them moves that
+salesperson's chat to the lead it was pressed on (audited `WA_CHAT_MOVED`), and
+new messages follow it there.
 
 **Older messages.** On the extension's page, "Load older messages" with From and
 To (at most 30 days back). It goes through the chats with activity in that
@@ -74,10 +84,37 @@ range, one at a time, a page of 50 at a time with pauses, never opening one;
 messages with leads are copied as not live, so no CRM clock moves. After a page
 reload it also catches up from when it last ran (at most 7 days back).
 
+**"Fetch WhatsApp chat" on a lead (2.1).** For a lead added after its chat
+began, or any chat that did not come in. On the lead page, beside "Message on
+WhatsApp" (shown while "Read all chats" is on), the button asks the person's
+own signed-in extension for that lead's chat. The extension asks TaskFlow for
+requests every 20 seconds, and at once when the WhatsApp Web tab gets focus.
+It finds the chat by the lead's phone or WhatsApp number (also chats that
+WhatsApp Web keeps under a hidden id, once it can resolve their number), forgets
+any earlier "not a lead" answer for it, and reads its last 30 days whatever the
+chat's last activity. Then it sends them through the usual check, as not live.
+The lead page shows one line:
+
+| Result | Meaning |
+| --- | --- |
+| Copied N new messages | Done. |
+| Nothing new | The chat was found; all of it was in TaskFlow already, and is shown on this lead. |
+| No chat with this number | WhatsApp Web has no one-to-one chat with the lead's numbers. |
+| No chat found by number | Some chats hide their number; open the chat once on WhatsApp Web and try again. |
+| Not counted as yours | TaskFlow's check said it is not your lead (number or visibility). |
+| Do-not-sync / your own number | Never copied. |
+| Not reading all chats | The tab is in open-chat mode; reload WhatsApp Web. |
+| Busy / could not finish | It was loading older messages, or failed; try again in a minute. |
+| Did not pick this up | No answer within 15 minutes: WhatsApp Web was closed or on another computer. |
+
+Requests are kept in server memory only (15 minutes waiting, an hour shown),
+with the numbers dropped once answered. Nothing is clicked or opened.
+
 **What it can't do.** It works only while WhatsApp Web is open in Chrome on a
 computer, signed in. It doesn't fetch media. A WhatsApp Web update can break
 WA-JS until a new WA-JS version is vendored (it then falls back to the open
 chat). Messages edited or deleted after they were copied are not updated.
+A server restart forgets waiting fetch requests: press the button again.
 
 ## How it knows which chat is open (1.1.0, WhatsApp Web since December 2026)
 

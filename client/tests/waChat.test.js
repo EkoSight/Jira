@@ -133,3 +133,25 @@ test('a shared chat file is held for an hour at most', () => {
   assert.equal(chatExpired(now + 10 * 60_000, now), true, 'a time in the future is not trusted');
   assert.equal(chatKey('a b'), '/__shared/chat/a%20b');
 });
+
+test('fetchWords: one line for "Fetch WhatsApp chat", from waiting to each result', async () => {
+  const { fetchWords } = await import('../src/lib/waChat.js');
+  assert.equal(fetchWords(null), null);
+  const waiting = fetchWords({ state: 'WAITING' }, { sessions: [{ label: 'Office laptop' }] });
+  assert.match(waiting.text, /on Office laptop/);
+  assert.equal(waiting.busy, true);
+  assert.equal(fetchWords({ state: 'TAKEN' }).busy, true);
+  assert.equal(fetchWords({ state: 'EXPIRED' }).tone, 'warning');
+  const done = (result) => fetchWords({ state: 'DONE', result });
+  assert.equal(done({ reason: 'COPIED', messages: 14, copied: 14 }).text, 'Copied 14 new messages.');
+  assert.match(done({ reason: 'COPIED', messages: 5, copied: 1 }).text, /^Copied 1 new message \(4 were here already\)/);
+  assert.match(done({ reason: 'ALREADY', messages: 3 }).text, /shown on this lead/);
+  assert.match(done({ reason: 'ALREADY', messages: 0 }).text, /no messages from the last 30 days/);
+  for (const reason of ['NOT_FOUND', 'NO_NUMBER', 'NOT_A_LEAD', 'DO_NOT_SYNC', 'OWN_NUMBER', 'NOT_ALL_CHATS', 'BUSY', 'FAILED']) {
+    const w = done({ reason });
+    assert.equal(w.tone, 'warning', reason);
+    assert.equal(w.busy, false);
+    assert.ok(w.text.length > 10);
+  }
+  assert.match(done({ reason: 'NOT_ALL_CHATS' }).text, /Reload WhatsApp Web/);
+});

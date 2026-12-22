@@ -305,6 +305,7 @@
       else if (!paused) all.resume();
       show(all.state);
       catchUp();
+      setTimeout(pollFetches, 3000);
     } else if (!want && mode === 'ALL') {
       mode = 'DOM';
       all?.pause();
@@ -327,14 +328,84 @@
     if (mode !== 'ALL' || !all) return;
     if (d.t === 'records') {
       if (!Array.isArray(d.records) || d.records.length > 500) return;
-      all.addRecords(d.records, d.chats && typeof d.chats === 'object' ? d.chats : {}, { live: d.source === 'live' });
+      const engine = all;
+      adding = adding.then(() => engine.addRecords(d.records, d.chats && typeof d.chats === 'object' ? d.chats : {}, { live: d.source === 'live' })).catch(() => {});
       return;
     }
     if (d.t === 'progress') {
       const n = (x) => (Number.isFinite(x) && x >= 0 ? Math.floor(x) : 0);
       const p = { job: String(d.job || '').slice(0, 40), total: n(d.total), done: n(d.done), records: n(d.records), finished: d.finished === true, stopped: d.stopped === true, error: code(d.error), at: new Date().toISOString() };
+      if (p.job.startsWith('fetch-')) {
+        if (p.finished) { const w = jobWaiters.get(p.job); if (w) { jobWaiters.delete(p.job); w({ ...p, found: d.found === true, reason: code(d.reason) }); } }
+        return;
+      }
       if (p.job === 'catchup') health.onCatchUp(p);
       else chrome.storage.local.set({ history_progress: p });
+    }
+  }
+
+  // ---------------------------------------------------------------- 2.1: "Fetch WhatsApp chat" from the lead page
+
+  const jobWaiters = new Map(); // job → resolve(progress)
+  let adding = Promise.resolve(); // records are handed to the engine in order
+  const FETCH_DAYS = 30;
+  const NUMBER = /^\d{8,15}$/;
+  let fetching = false;
+  const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+
+  /** One adapter job for one number: the chat's last 30 days, whole. Tries again while another load is running. */
+  async function readOne(job, number) {
+    for (let i = 0; i < 24; i += 1) {
+      const answer = new Promise((resolve) => { jobWaiters.set(job, resolve); setTimeout(() => { if (jobWaiters.get(job) === resolve) { jobWaiters.delete(job); resolve({ error: 'FAILED' }); } }, 180000); });
+      toAdapter('history', { job, source: 'history', number, from: Date.now() - FETCH_DAYS * 86400000, to: Date.now() });
+      const p = await answer;
+      if (p.error !== 'BUSY') return p;
+      await wait(5000);
+    }
+    return { error: 'BUSY' };
+  }
+
+  async function fetchOne(f) {
+    const numbers = (Array.isArray(f.numbers) ? f.numbers : []).map(String).filter((n) => NUMBER.test(n)).slice(0, 2);
+    const results = [];
+    for (const [i, number] of numbers.entries()) {
+      all.forget(number);
+      const p = await readOne(`fetch-${f.id}-${i}`, number);
+      if (p.error) { results.push({ reason: p.error === 'BUSY' ? 'BUSY' : 'FAILED', found: false, messages: 0, copied: 0 }); continue; }
+      if (!p.found) { results.push({ reason: p.reason === 'NO_NUMBER' ? 'NO_NUMBER' : 'NOT_FOUND', found: false, messages: 0, copied: 0 }); continue; }
+      await adding;
+      // the records went to the engine; wait until it has sent them all, or TaskFlow said no (at most 3 minutes)
+      let o = all.outcome(number);
+      for (let t = 0; t < 360 && o && !o.done; t += 1) { await wait(500); o = all.outcome(number); }
+      const reason = o?.reason || (o && !o.done ? 'FAILED' : o?.copied ? 'COPIED' : 'ALREADY');
+      results.push({ reason, found: true, messages: p.records || 0, copied: o?.copied || 0 });
+      all.outcomes.delete(number);
+    }
+    // the best of the lead's numbers: copied, then found, then why not
+    const order = ['COPIED', 'ALREADY', 'NOT_A_LEAD', 'DO_NOT_SYNC', 'OWN_NUMBER', 'BUSY', 'FAILED', 'NO_NUMBER', 'NOT_FOUND'];
+    results.sort((a, b) => order.indexOf(a.reason) - order.indexOf(b.reason));
+    const best = results[0] || { reason: 'NOT_FOUND', found: false, messages: 0, copied: 0 };
+    best.copied = results.reduce((a, r) => a + r.copied, 0);
+    best.messages = results.reduce((a, r) => a + r.messages, 0);
+    if (best.copied && best.reason !== 'COPIED') best.reason = 'COPIED';
+    await ask({ type: 'fetch-done', id: f.id, result: best });
+  }
+
+  /** Requests from the lead page, while all chats are read (they wait in TaskFlow otherwise). */
+  async function pollFetches() {
+    if (fetching || !signedIn || paused || config?.all_chats !== true) return;
+    if (mode !== 'ALL' && adapter?.state !== 'incompatible') return;
+    fetching = true;
+    try {
+      const res = await ask({ type: 'fetches' });
+      const list = res?.ok && Array.isArray(res.body?.fetches) ? res.body.fetches.slice(0, 20) : [];
+      for (const f of list) {
+        if (!Number.isInteger(f?.id)) continue;
+        if (mode !== 'ALL' || !all) await ask({ type: 'fetch-done', id: f.id, result: { reason: 'NOT_ALL_CHATS' } });
+        else await fetchOne(f).catch(() => ask({ type: 'fetch-done', id: f.id, result: { reason: 'FAILED' } }));
+      }
+    } finally {
+      fetching = false;
     }
   }
 
@@ -371,7 +442,12 @@
       look();
     }
     if (changes.session) refreshSignIn();
-    if (changes.config) { config = changes.config.newValue || null; updateMode(); }
+    if (changes.config) {
+      config = changes.config.newValue || null;
+      // the switches apply at once, without reloading WhatsApp Web
+      if (all) { all.createLeads = config?.create_leads === true; all.grantMinutes = config?.grant_minutes || 30; }
+      updateMode();
+    }
     if (changes.history_request?.newValue) startHistory(changes.history_request.newValue);
     if (changes.history_stop?.newValue) toAdapter('stop');
     if (changes.paused) {
@@ -398,10 +474,11 @@
       if (mode === 'ALL') chrome.storage.local.set({ all_seen_until: Date.now() });
     }, 15000);
     setInterval(() => ask({ type: 'refresh-config' }), 10 * 60000); // the switch may change
+    setInterval(pollFetches, 20000);
   })();
 
   const retry = () => { sync.retryNow(); all?.retryNow(); };
   window.addEventListener('online', retry);
-  window.addEventListener('focus', () => { retry(); reconcile(); });
-  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') { retry(); reconcile(); } });
+  window.addEventListener('focus', () => { retry(); reconcile(); pollFetches(); });
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') { retry(); reconcile(); pollFetches(); } });
 }());

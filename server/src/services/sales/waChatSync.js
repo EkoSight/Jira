@@ -28,6 +28,7 @@ import { hasPermission, isAdmin } from '../../lib/permissions.js';
 import { notify } from '../activity.js';
 import { recordAuditEvent } from '../audit.js';
 import { crmScope, localDate, normalizePhone, salesSettings, scopeCondition } from './core.js';
+import { fetchStatus } from './waChatSyncFetch.js';
 
 // ---------------------------------------------------------------- settings
 
@@ -723,8 +724,11 @@ export async function removeDoNotSync(user, id) {
  * The lead and contact a number belongs to, within what `user` may see:
  * a contact by its phone or WhatsApp number; a lead by its main number before
  * its WhatsApp number, then open leads first, then newest. Both are kept.
+ * When several leads have the number: `preferLeadId` first (the lead where
+ * "Fetch WhatsApp chat" was pressed), then the lead that already holds
+ * `staffNumberId`'s chat with it, so a chat stays where it is.
  */
-export async function matchChatParty(runner, otherNumber, user) {
+export async function matchChatParty(runner, otherNumber, user, { preferLeadId = null, staffNumberId = null } = {}) {
   if (!otherNumber || !user) return null;
   const scope = await crmScope(user);
   const p1 = [otherNumber];
@@ -744,7 +748,11 @@ export async function matchChatParty(runner, otherNumber, user) {
     `SELECT l.id, l.ref, l.phone_normalized = $1 AS by_phone, l.converted_account_id, l.converted_contact_id, l.converted_opportunity_id
        FROM crm_leads l
       WHERE (l.phone_normalized = $1 OR l.whatsapp_normalized = $1) AND l.merged_into_id IS NULL AND ${scopeCondition(scope, 'lead', 'l', push2)}
-      ORDER BY (l.phone_normalized = $1) DESC, (l.status IN ('NEW','CONTACTED','QUALIFYING','QUALIFIED','NURTURE')) DESC, l.captured_at DESC, l.id DESC
+      ORDER BY (l.id = ${push2(preferLeadId)}::int) IS TRUE DESC,
+               -- several leads share the number: the one that already holds this staff number's chat with it keeps it
+               (l.id = (SELECT m.lead_id FROM crm_wa_chat_messages m WHERE m.staff_number_id = ${push2(staffNumberId)}::int AND m.other_number = $1
+                          AND m.removed_at IS NULL AND m.lead_id IS NOT NULL ORDER BY m.sent_at DESC, m.id DESC LIMIT 1)) IS TRUE DESC,
+               (l.phone_normalized = $1) DESC, (l.status IN ('NEW','CONTACTED','QUALIFYING','QUALIFIED','NURTURE')) DESC, l.captured_at DESC, l.id DESC
       LIMIT 6`, p2,
   );
   const lead = leads[0] || null;
@@ -1226,6 +1234,9 @@ export async function leadChats(user, leadId, { before = null, limit = 100 } = {
     privacy_notice_sent_at: notice[0]?.occurred_at || null,
     stop_prompt: stop && waNumber && !optedOut.length ? { message_id: stop.id } : null,
     my_numbers: usable,
+    // extension 2.1: "Fetch WhatsApp chat", for the person's own extension reading all chats
+    extension_all_chats: c.extensionAllChats,
+    fetch: fetchStatus(user.id, leadId),
     time_zone: tz,
   };
 }
