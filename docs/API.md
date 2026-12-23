@@ -1622,6 +1622,22 @@ phone number id, with bodies up to 3 MB. `POST /s/whatsapp/partner/:secret`
 takes the same from a partner; 404 unless `WHATSAPP_CHAT_SYNC_PARTNER_SECRET`
 is set and matches.
 
+**Google Sheets (`docs/CRM_GUIDE.md`):**
+
+| Method | Path | Who, and what |
+|---|---|---|
+| GET | `/sales/capture/sheets` | `crm.settings` — the linked sheets, never a key |
+| POST | `/sales/capture/sheets` | `crm.settings` — `{ name, campaign_id? }` → 201 `{ sheet, script }`; the script holds the key and is returned once |
+| POST | `/sales/capture/keys/:id/revoke` | `crm.settings` — stops a sheet's link, as for any key |
+| POST | `/s/sheet/check` | The sheet's key — `{ header }` → `{ recognised, ignored, name, phone, timestamp }`; 400 without a name and a number column |
+| POST | `/s/sheet` | The sheet's key — `{ header, rows: [{ row, values }], old? }`, at most 50 rows → `{ results: [{ row, result, ref?, message? }] }` |
+
+`result` is `added`, `already` (a lead has the number), `check` (with the
+reason) or `retry` (not stored; send it again). `old: true` adds no note to a
+known lead and runs no automation. A row sent twice is stored once. 30 requests
+a minute per sheet, then 429. A sheet's key works at no other address, and no
+other key works here.
+
 ## Library
 
 Under `/library`, behind the Library switch (Settings → Workspace,

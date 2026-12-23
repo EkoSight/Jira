@@ -7,6 +7,9 @@
  *   POST /api/taskflow/s/hooks/<key>     the same, for systems that cannot set headers
  *   POST /api/taskflow/s/f/<form id>     the hosted form
  *
+ * A linked Google Sheet has a key of its own kind, which works only at its own
+ * address (sheetLeads.js), and no other key works there.
+ *
  * Keys are created in Settings and stored only as a hash. Every request is
  * rate limited; a retried request with the same idempotency key (or the same
  * external id from the same system) returns the lead it already made.
@@ -32,13 +35,13 @@ export async function createCaptureKey({ name, source_id = null, campaign_id = n
   return { ...rows[0], key };
 }
 
-export async function keyFromRequest(raw) {
+export async function keyFromRequest(raw, { sheet = false } = {}) {
   const key = String(raw || '').replace(/^Bearer\s+/i, '').trim();
   if (!key) throw unauthorized('A capture key is needed');
   const { rows } = await query(
     `SELECT * FROM crm_capture_keys WHERE key_hash = $1 AND is_active = TRUE AND revoked_at IS NULL`, [hashKey(key)],
   );
-  if (!rows[0]) throw unauthorized('This capture key is not valid');
+  if (!rows[0] || (rows[0].entry_channel === 'SHEET') !== sheet) throw unauthorized('This capture key is not valid');
   await query('UPDATE crm_capture_keys SET last_used_at = now() WHERE id = $1', [rows[0].id]);
   return rows[0];
 }

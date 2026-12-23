@@ -11,12 +11,13 @@ import { CallingSettings, LeadFieldsSettings } from './SalesCallingSettings.jsx'
 import { Campaigns, Sources } from './SalesSources.jsx';
 import PhoneSettings from './PhoneSettings.jsx';
 import WaChatAdmin from './WaChatAdmin.jsx';
+import SheetLinks from './SheetLinks.jsx';
 
 const SECTIONS = [
   ['setup', 'Setup checklist'], ['general', 'Visibility, routing & calendar'], ['calling', 'Calling statuses & lost reasons'],
   ['phones', 'Calls from company phones'], ['fields', 'Lead fields'],
   ['pipelines', 'Pipelines & stages'], ['assignment', 'Assignment'],
-  ['scoring', 'Scoring'], ['sources', 'Sources & campaigns'], ['capture', 'Website forms & API keys'], ['catalogue', 'Catalogue, approvals & rates'],
+  ['scoring', 'Scoring'], ['sources', 'Sources & campaigns'], ['capture', 'Website forms & API keys'], ['sheets', 'Google Sheets'], ['catalogue', 'Catalogue, approvals & rates'],
   ['integrations', 'Calls, WhatsApp & TeleCRM'], ['wa_chat', 'WhatsApp chat sync'], ['followups', 'Follow-up reminders & daily summary'], ['locations', 'Lead locations to review'],
   ['call_review', 'Repeated calls to review'], ['automation', 'Automation'], ['remediation', 'Existing records to classify'], ['targets', 'Targets'], ['audit', 'Audit log'],
 ];
@@ -878,6 +879,7 @@ export function SalesSettings({ meta, onSaved, initial }) {
         {current === 'scoring' && <Scoring />}
         {current === 'sources' && <div className="grid-2"><Sources meta={meta} onSaved={onSaved} /><Campaigns meta={meta} onSaved={onSaved} /></div>}
         {current === 'capture' && <Capture meta={meta} />}
+        {current === 'sheets' && <SheetLinks meta={meta} />}
         {current === 'catalogue' && <Catalogue meta={meta} />}
         {current === 'integrations' && <><Integrations /><BroadcastSettings meta={meta} onSaved={onSaved} /></>}
         {current === 'wa_chat' && <WaChatAdmin meta={meta} onSaved={onSaved} goTo={(sec, tab) => { setPhonesTab(tab || null); setSection(sec); }} />}

@@ -137,6 +137,7 @@ const TOPICS = [
       'A message stuck at “Accepted, waiting for status” means Meta has it but has not reported back; check the webhook subscription. “Failed” shows Meta’s reason. Retry only resends messages Meta never accepted.',
       'Calls: manual logging always works. Exotel click-to-call needs EXOTEL_* variables and your phone number on your profile. Any other phone system can post signed events to the call webhook.',
       'Website forms and ad platforms: use the hosted form, or POST JSON to the capture API with a key from Settings → Website forms & API keys. Send an idempotency_key or external_id so retries do not duplicate.',
+      'Google Sheets: Settings → Google Sheets gives a script to paste into the sheet once. After that every new row becomes a lead, or a note on the lead that already has that mobile number. The sheet’s TaskFlow column says what happened to each row; “Check” rows need putting right, then clear that cell to send them again. Older rows are brought in by date from the sheet’s TaskFlow menu.',
       'TeleCRM: export the leads from TeleCRM (all columns) and upload the file in Sales CRM → Imports. TaskFlow recognises it and reads it as TeleCRM writes it. Import again later (for example the last export before the subscription ends): leads already brought over are updated by their TeleCRM id, never duplicated, and a status someone has changed in TaskFlow since is kept.',
     ],
   },

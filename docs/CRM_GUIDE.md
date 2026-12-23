@@ -493,6 +493,56 @@ Create a form in **Settings → Website forms & API keys**, then link to
 iframe. If the form has consent text, ticking it is required, and the text and
 time are stored with the lead.
 
+### Google Sheets
+
+Every new row in a linked sheet becomes a lead. TaskFlow never opens the
+sheet: a script inside it sends the rows, so TaskFlow does no work for a sheet
+nobody adds to.
+
+**Link a sheet:** **Settings → Google Sheets → Create link**, copy the script,
+and follow the steps shown there (Extensions → Apps Script → paste → Save →
+reload → **TaskFlow → Link this tab**). It lists the columns it recognised
+before you agree, and refuses a tab with no name or mobile number column.
+
+**What happens to a row**
+
+- A Google Form answer is sent at once. A typed or pasted row is found by a
+  check every 5 minutes and sent at the one after, once it has a name and a
+  number, so a half-typed row does not go.
+- A new mobile number makes a lead: dated by **Timestamp**, assigned by your
+  rules, category and source from the answers (Hindi or English).
+- A number a lead already has (as its mobile or its WhatsApp number, however it
+  is written) adds the note "Enquired again from …" and changes nothing else.
+- An answer that fits none of the choices is kept as a note.
+- Brackets, "Optional" and punctuation in a heading are ignored. Columns such as
+  Status, Owner or Rating are not read: they are the team's own.
+
+**The sheet's TaskFlow column** says what happened. Do not rename or remove it.
+
+| It says | Meaning |
+|---|---|
+| `Added L-00123` | A new lead |
+| `Already L-00045` | That number was already a lead |
+| `Check: …` | Not sent, with the reason. Put the row right and clear this cell |
+| `Waiting…` | Goes at the next check, or its name or number is missing |
+| `Before linking` | Was there when the tab was linked; not sent |
+| `Queued` | An old row on its way |
+
+**Older rows:** **TaskFlow → Import old rows…** in the sheet, then a From and a
+To date (both included). Numbers TaskFlow has are only marked, with no note.
+New leads keep the sheet's date; automations do not run for them, but owners
+get the usual "New lead" notification.
+
+**Good to know**
+
+- One way only: changing or deleting a row later does not change the lead.
+- The script runs under the Google account that linked the tab. If that person
+  loses access, someone else must choose **Link this tab** again.
+- Anyone who can edit the sheet can see its key. It can only add leads. **Stop**
+  in Settings ends it.
+- If TaskFlow cannot be reached, rows stay unmarked and go at a later check.
+  Google emails the person who linked the tab about failed runs.
+
 ### Capture API (websites, ad platforms, other systems)
 
 ```
