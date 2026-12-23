@@ -674,7 +674,8 @@ test('12 (2.1): "Fetch WhatsApp chat" on a lead: for one\'s own extension only, 
 
   // a lead with no number
   ok(await call('PUT', '/sales/settings', { token: tokens.admin, body: { whatsapp: { chatSync: { extensionAllChats: true } } } }));
-  const noNumber = await lead({ contact_name: 'No Number Sample', email: 'nonumber@example.com', owner_user_id: ids.mona });
+  const noNumber = await lead({ contact_name: 'No Number Sample', phone: '9800099902', email: 'nonumber@example.com', owner_user_id: ids.mona });
+  ok(await call('PATCH', `/sales/leads/${noNumber.id}`, { token: tokens.admin, body: { phone: null } }));
   r = await fetchFor(tokens.mona, noNumber.id);
   assert.equal(r.status, 409);
   assert.equal(code(r), 'NO_NUMBER');

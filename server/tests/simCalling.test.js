@@ -64,7 +64,7 @@ let phoneSeq = 9811000000;
 const nextPhone = () => String(phoneSeq++);
 const newLead = async (overrides = {}) => ok(await api('POST', '/sales/leads', {
   token: tokens.manager,
-  body: { category: 'B2B_CORPORATE', organization_name: `Sample Farms ${phoneSeq}`, phone: nextPhone(), owner_user_id: ids.isha, ...overrides },
+  body: { category: 'B2B_CORPORATE', organization_name: `Sample Farms ${phoneSeq}`, contact_name: 'Sample Contact', phone: nextPhone(), owner_user_id: ids.isha, ...overrides },
 }), 201).lead;
 let reqSeq = 0;
 const rid = (tag = 'r') => `${tag}-${Date.now().toString(36)}-${(reqSeq += 1)}`;

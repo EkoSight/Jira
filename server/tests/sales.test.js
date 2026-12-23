@@ -182,7 +182,7 @@ test('C: while TeleCRM is in use, retailer, FPO and individual leads stay out of
   assert.equal(noOrg.length, 0);
 
   // an edit that turns out to be a retailer
-  const edited = ok(await call('POST', '/sales/leads', { token: tokens.rupendra, body: { category: 'B2B_CORPORATE', organization_name: 'Mahesh Traders', contact_name: 'Mahesh', owner_user_id: ids.rupendra } }), 201);
+  const edited = ok(await call('POST', '/sales/leads', { token: tokens.rupendra, body: { category: 'B2B_CORPORATE', organization_name: 'Mahesh Traders', contact_name: 'Mahesh', phone: '9811144401', owner_user_id: ids.rupendra } }), 201);
   assert.equal(edited.lead.destination, 'TASKFLOW');
   const reclassified = ok(await call('PATCH', `/sales/leads/${edited.lead.id}`, { token: tokens.rupendra, body: { category: 'RETAILER', reason: 'They run a dealership' } }));
   assert.equal(reclassified.lead.destination, 'TELECRM');
@@ -241,7 +241,7 @@ test('C: while TeleCRM is in use, retailer, FPO and individual leads stay out of
   assert.equal(unknown.routed_to, 'TRIAGE');
 
   // a person who works for a company is a business contact, and is allowed
-  const employee = ok(await call('POST', '/sales/leads', { token: tokens.rupendra, body: { category: 'B2B_CORPORATE', organization_name: 'Tata Agrico', contact_name: 'Anil Kumar', email: 'anil@tataagrico.com' } }), 201);
+  const employee = ok(await call('POST', '/sales/leads', { token: tokens.rupendra, body: { category: 'B2B_CORPORATE', organization_name: 'Tata Agrico', contact_name: 'Anil Kumar', phone: '9811144402', email: 'anil@tataagrico.com' } }), 201);
   assert.equal(employee.lead.destination, 'TASKFLOW');
 
   // an organization classified for TeleCRM takes no new deals
@@ -297,12 +297,12 @@ test('E: rules share leads equally, skip people who are unavailable or full, and
   // nobody matches: the fallback owner takes it
   ok(await call('PATCH', `/sales/assignment/rules/${rule.id}`, { token: tokens.admin, body: { is_enabled: false } }));
   ok(await call('PUT', '/sales/settings', { token: tokens.admin, body: { assignment: { fallbackUserId: ids.manager } } }));
-  const fallback = ok(await call('POST', '/sales/leads', { token: tokens.manager, body: { category: 'B2B_CORPORATE', organization_name: 'Nobody Matches Ltd', contact_name: 'N' } }), 201);
+  const fallback = ok(await call('POST', '/sales/leads', { token: tokens.manager, body: { category: 'B2B_CORPORATE', organization_name: 'Nobody Matches Ltd', contact_name: 'N', phone: '9811144403' } }), 201);
   assert.equal(fallback.lead.owner_user_id, ids.manager);
 
   // a returning organization goes to whoever owns it
   const org = ok(await call('POST', '/accounts', { token: tokens.manager, body: { name: 'Greenfields Agritech', website: 'https://greenfields.in', lead_category: 'B2B_CORPORATE', owner_user_id: ids.saumya, department_id: ids.sales } }), 201);
-  const repeat = ok(await call('POST', '/sales/leads', { token: tokens.manager, body: { category: 'B2B_CORPORATE', organization_name: 'Greenfields', contact_name: 'New Buyer', email: 'buyer@greenfields.in' } }), 201);
+  const repeat = ok(await call('POST', '/sales/leads', { token: tokens.manager, body: { category: 'B2B_CORPORATE', organization_name: 'Greenfields', contact_name: 'New Buyer', phone: '9811144404', email: 'buyer@greenfields.in' } }), 201);
   assert.equal(repeat.lead.account_id, org.account.id);
   assert.equal(repeat.lead.owner_user_id, ids.saumya);
 
@@ -353,7 +353,7 @@ test('D: one organization with several contacts and deals; conversion keeps the 
   assert.equal(d1.opportunity.status, 'ACTIVE');
 
   // a duplicate lead from the same person, previewed then merged
-  const dup = ok(await call('POST', '/sales/leads', { token: tokens.manager, body: { category: 'B2B_CORPORATE', organization_name: 'Coromandel', contact_name: 'Priya N', email: 'Priya@CoromandelAgro.in', owner_user_id: ids.rupendra } }), 201).lead;
+  const dup = ok(await call('POST', '/sales/leads', { token: tokens.manager, body: { category: 'B2B_CORPORATE', organization_name: 'Coromandel', contact_name: 'Priya N', phone: '9811144405', email: 'Priya@CoromandelAgro.in', owner_user_id: ids.rupendra } }), 201).lead;
   const found = ok(await call('POST', '/sales/leads/duplicates', { token: tokens.manager, body: { email: 'priya@coromandelagro.in' } }));
   assert.ok(found.leads.some((l) => l.id === lead.id && l.reasons.join(' ').match(/email/i)));
   const preview = ok(await call('GET', `/sales/merge/preview?entity=LEAD&survivor=${lead.id}&merged=${dup.id}`, { token: tokens.manager }));
@@ -369,7 +369,7 @@ test('D: one organization with several contacts and deals; conversion keeps the 
   const pairAgain = await call('POST', '/sales/leads', { token: tokens.manager, body: { category: 'RETAILER', contact_name: '  ramesh pair ', phone: '+91 98111-22233', owner_user_id: ids.rupendra } });
   assert.equal(pairAgain.status, 409, 'same phone and name is refused');
   assert.match(pairAgain.body.error, new RegExp(pairFirst.ref));
-  const byWa = await call('POST', '/sales/leads', { token: tokens.manager, body: { category: 'RETAILER', organization_name: 'PAIR RULE AGRO', phone: '9000000001', whatsapp_phone: '09811122233', owner_user_id: ids.rupendra } });
+  const byWa = await call('POST', '/sales/leads', { token: tokens.manager, body: { category: 'RETAILER', organization_name: 'PAIR RULE AGRO', contact_name: 'Somebody Else', phone: '9000000001', whatsapp_phone: '09811122233', owner_user_id: ids.rupendra } });
   assert.equal(byWa.status, 409, 'the WhatsApp number counts as the phone');
   const pairProbe = ok(await call('POST', '/sales/leads/duplicates', { token: tokens.manager, body: { contact_name: 'Ramesh Pair', phone: '98111 22233' } }));
   assert.ok(pairProbe.leads.some((l) => l.id === pairFirst.id && l.blocking && l.reasons.includes('Same contact name')));
@@ -392,7 +392,7 @@ test('D: one organization with several contacts and deals; conversion keeps the 
   assert.ok(editProbe.leads.some((l) => l.id === pairFirst.id && l.blocking));
 
   // archive and restore keep the record
-  const extra = ok(await call('POST', '/sales/leads', { token: tokens.rupendra, body: { category: 'B2B_CORPORATE', organization_name: 'Archive Me', contact_name: 'A', owner_user_id: ids.rupendra } }), 201).lead;
+  const extra = ok(await call('POST', '/sales/leads', { token: tokens.rupendra, body: { category: 'B2B_CORPORATE', organization_name: 'Archive Me', contact_name: 'A', phone: '9811144406', owner_user_id: ids.rupendra } }), 201).lead;
   ok(await call('POST', `/sales/leads/${extra.id}/archive`, { token: tokens.rupendra, body: { reason: 'Test' } }));
   ok(await call('POST', `/sales/leads/${extra.id}/restore`, { token: tokens.rupendra }));
   const restored = ok(await call('GET', `/sales/leads/${extra.id}`, { token: tokens.rupendra }));

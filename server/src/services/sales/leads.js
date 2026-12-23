@@ -228,8 +228,16 @@ export async function findDuplicates({ id = null, email = null, phone = null, wh
  * or CSR lead is an organization; a retailer, FPO or individual can start as
  * just a phone number, as calling leads do, and gains a name on the call.
  */
-export function validateLead(input, settings = {}) {
+export function validateLead(input, settings = {}, { nameAndPhoneOnly = false } = {}) {
   const errors = {};
+  // the New lead form: a name and a phone number, and nothing else, for every category
+  if (nameAndPhoneOnly) {
+    if (!cleanText(input.contact_name)) errors.contact_name = 'Give the full name';
+    if (!cleanText(input.phone)) errors.phone = 'Give the mobile number';
+    else if (!normalizePhone(input.phone)) errors.phone = 'This is not a phone number';
+    if (cleanText(input.email) && !normalizeEmail(input.email)) errors.email = 'This is not an email address';
+    return errors;
+  }
   const cat = input.category || 'UNCLASSIFIED';
   const hasContact = Boolean(normalizeEmail(input.email) || normalizePhone(input.phone));
   if (isOrgCategory(cat) && !cleanText(input.organization_name)) errors.organization_name = 'The organization is needed for a business lead';
@@ -251,11 +259,11 @@ export function validateLead(input, settings = {}) {
  */
 export async function createLead(input, {
   actor = null, channel = 'MANUAL', sourceSystem = null, idempotencyKey = null, client: outer = null, assign = true,
-  importJobId = null, origin = 'USER', quiet = false, blockPhoneNameDuplicate = false,
+  importJobId = null, origin = 'USER', quiet = false, blockPhoneNameDuplicate = false, nameAndPhoneOnly = false,
 } = {}) {
   const settings = await salesSettings();
   const category = input.category || 'UNCLASSIFIED';
-  const errors = validateLead({ ...input, category }, settings);
+  const errors = validateLead({ ...input, category }, settings, { nameAndPhoneOnly });
   if (Object.keys(errors).length) throw badRequest(Object.values(errors)[0], { fields: errors });
 
   const run = async (client) => {
@@ -358,6 +366,10 @@ export async function createLead(input, {
         route.destination === 'TRIAGE' ? 'Waiting for classification' : null].filter(Boolean).join('. ') || null,
       actorId: actor?.id ?? null, meta: { channel, source_system: system },
     });
+    // what was said on the first call, in the words of whoever adds the lead: a note, not a logged call
+    if (cleanText(input.first_call_note)) {
+      await logLeadActivity(client, lead.id, { type: 'NOTE', subject: 'First call', body: cleanText(input.first_call_note, 5000), actorId: actor?.id ?? null });
+    }
     if (input.owner_user_id) {
       await client.query(
         `INSERT INTO crm_assignments (entity_type, entity_id, to_user_id, method, reason, actor_id) VALUES ('LEAD',$1,$2,$3,$4,$5)`,

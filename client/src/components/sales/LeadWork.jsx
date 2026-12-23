@@ -4,7 +4,7 @@ import { useAuth, useToast } from '../../state/AppState.jsx';
 import { Badge, Field, Modal, Spinner, Who } from '../ui.jsx';
 import { CALL_OUTCOME } from '../../lib/sales.js';
 import {
-  INDIAN_STATES, LOCATION_FIELDS, NOT_PROVIDED, RECORDED_VIA, exactTime, locationRows, pinProblem,
+  INDIAN_STATES, LOCATION_FIELDS, RECORDED_VIA, exactTime, pinProblem,
 } from '../../lib/crmWork.js';
 import { CALLBACK_REASON, lengthWords } from '../../lib/phoneCalls.js';
 import { AttachRecording, ComplaintDialog, RecordingPlayer } from './PhoneCall.jsx';
@@ -23,15 +23,26 @@ export function locationChanges(form, lead = {}) {
   return out;
 }
 
-/**
- * Where the lead is. State is chosen from the list (or left blank); district
- * offers the districts recorded for that state and accepts a new one; a PIN
- * code is checked for shape only.
- */
-export function LocationFields({ value, onChange, legacyState }) {
+/** The state, chosen from the list or left blank. */
+export function StateField({ value, onChange, legacyState }) {
+  // a state saved before the list existed, and not in it, stays visible until changed
+  const unknownState = value.state && !INDIAN_STATES.includes(value.state);
+  return (
+    <Field label="State or union territory">
+      <select className="select" value={value.state} onChange={(e) => onChange({ ...value, state: e.target.value })}>
+        <option value="">Not known</option>
+        {unknownState && <option value={value.state}>{value.state} (as recorded)</option>}
+        {INDIAN_STATES.map((s) => <option key={s} value={s}>{s}</option>)}
+      </select>
+      {legacyState && unknownState && <span className="small warning-text">“{value.state}” is not on the list of states; choose the right one.</span>}
+    </Field>
+  );
+}
+
+/** The district: offers the districts recorded for the state and accepts a new one. */
+export function DistrictField({ value, onChange }) {
   const listId = useId();
   const [districts, setDistricts] = useState([]);
-  const set = (k, v) => onChange({ ...value, [k]: v });
   useEffect(() => {
     if (!value.state) { setDistricts([]); return undefined; }
     let gone = false;
@@ -41,26 +52,28 @@ export function LocationFields({ value, onChange, legacyState }) {
     }, 200);
     return () => { gone = true; clearTimeout(t); };
   }, [value.state, value.district]);
+  return (
+    <Field label="District" hint={value.state ? 'Type to search; a district not listed can be typed in' : 'Choose the state first to see its districts'}>
+      <input className="input" list={listId} value={value.district} autoComplete="off" onChange={(e) => onChange({ ...value, district: e.target.value })} />
+      <datalist id={listId}>{districts.map((d) => <option key={d.name} value={d.name}>{d.source === 'RECORDED' ? `${d.leads} lead${d.leads === 1 ? '' : 's'}` : ''}</option>)}</datalist>
+    </Field>
+  );
+}
+
+/**
+ * Where the lead is; a PIN code is checked for shape only. With `addressOnly`,
+ * the state and district are asked elsewhere on the form.
+ */
+export function LocationFields({ value, onChange, legacyState, addressOnly = false }) {
+  const set = (k, v) => onChange({ ...value, [k]: v });
   const pin = pinProblem(value.pincode);
-  // a state saved before the list existed, and not in it, stays visible until changed
-  const unknownState = value.state && !INDIAN_STATES.includes(value.state);
   return (
     <fieldset className="location-fields stack-sm">
-      <legend className="h3-like">Location</legend>
-      <p className="small muted">Fill in what they told you. Leave anything you do not know blank; it shows as “{NOT_PROVIDED}”.</p>
+      <legend className="h3-like">{addressOnly ? 'Address' : 'Location'}</legend>
+      <p className="small muted">Fill in what they told you. Leave anything you do not know blank.</p>
       <div className="grid-2">
-        <Field label="State or union territory">
-          <select className="select" value={value.state} onChange={(e) => onChange({ ...value, state: e.target.value })}>
-            <option value="">Not known</option>
-            {unknownState && <option value={value.state}>{value.state} (as recorded)</option>}
-            {INDIAN_STATES.map((s) => <option key={s} value={s}>{s}</option>)}
-          </select>
-          {legacyState && unknownState && <span className="small warning-text">“{value.state}” is not on the list of states; choose the right one.</span>}
-        </Field>
-        <Field label="District" hint={value.state ? 'Type to search; a district not listed can be typed in' : 'Choose the state first to see its districts'}>
-          <input className="input" list={listId} value={value.district} autoComplete="off" onChange={(e) => set('district', e.target.value)} />
-          <datalist id={listId}>{districts.map((d) => <option key={d.name} value={d.name}>{d.source === 'RECORDED' ? `${d.leads} lead${d.leads === 1 ? '' : 's'}` : ''}</option>)}</datalist>
-        </Field>
+        {!addressOnly && <StateField value={value} onChange={onChange} legacyState={legacyState} />}
+        {!addressOnly && <DistrictField value={value} onChange={onChange} />}
         <Field label="City, town or village"><input className="input" value={value.city} onChange={(e) => set('city', e.target.value)} /></Field>
         <Field label="Block or tehsil"><input className="input" value={value.block} onChange={(e) => set('block', e.target.value)} /></Field>
         <Field label="Address"><input className="input" value={value.address_line1} autoComplete="address-line1" onChange={(e) => set('address_line1', e.target.value)} placeholder="House, street, landmark" /></Field>
@@ -77,14 +90,14 @@ export function LocationFields({ value, onChange, legacyState }) {
 const SOURCE_WORDS = { IMPORT_DISTRICT_COLUMN: 'From an import’s District column', NOTE_STATE: 'Named in the lead’s notes', NOTE_PINCODE: 'Written in the lead’s notes' };
 const FIELD_WORDS = Object.fromEntries(LOCATION_FIELDS);
 
-/** The lead's location, every field shown, missing ones as "Not provided"; with suggestions to confirm. */
-export function LocationDetails({ lead, canEdit, onChanged }) {
+/** Parts of the address found in the lead's records, for a person to confirm. Nothing is shown when there are none. */
+export function LocationSuggestions({ lead, canEdit, onChanged }) {
   const toast = useToast();
-  const [suggestions, setSuggestions] = useState(null);
+  const [suggestions, setSuggestions] = useState([]);
   const load = () => api.sales.get(`/leads/${lead.id}/location-suggestions`).then((r) => setSuggestions(r.suggestions)).catch(() => setSuggestions([]));
   // eslint-disable-next-line react-hooks/exhaustive-deps
   useEffect(() => { load(); }, [lead.id]);
-  const open = (suggestions || []).filter((s) => s.status === 'PROPOSED');
+  const open = suggestions.filter((s) => s.status === 'PROPOSED');
   const decide = async (s, verb) => {
     try {
       await api.sales.post(`/location-suggestions/${s.id}/${verb}`);
@@ -93,33 +106,23 @@ export function LocationDetails({ lead, canEdit, onChanged }) {
       if (verb === 'accept') onChanged?.();
     } catch (err) { toast.error(err); }
   };
+  if (!open.length) return null;
   return (
-    <section className="stack-sm" aria-labelledby={`loc-${lead.id}`}>
-      <h3 id={`loc-${lead.id}`} className="small">Location</h3>
-      <dl className="sales-dl">
-        {locationRows(lead).map(([label, v, missing]) => (
-          <div key={label} className="sales-dl-row"><dt>{label}</dt><dd className={missing ? 'muted' : ''}>{v}</dd></div>
-        ))}
-        {lead.country && lead.country !== 'India' && <div className="sales-dl-row"><dt>Country</dt><dd>{lead.country}</dd></div>}
-      </dl>
-      {open.length > 0 && (
-        <div className="mkt-callout small stack-xs">
-          <strong>Suggested, not applied</strong>
-          <span className="muted">These were found in the lead’s records. Nothing changes until someone confirms it.</span>
-          {open.map((s) => (
-            <div key={s.id} className="row wrap" style={{ gap: 6 }}>
-              <span><strong>{FIELD_WORDS[s.field]}:</strong> {s.value}</span>
-              <span className="muted">{SOURCE_WORDS[s.source]}{s.evidence ? ` (${s.evidence})` : ''}</span>
-              {canEdit && (
-                <span className="row" style={{ gap: 4 }}>
-                  <button type="button" className="btn btn-sm" onClick={() => decide(s, 'accept')}>Use it</button>
-                  <button type="button" className="btn btn-sm btn-ghost" onClick={() => decide(s, 'reject')}>Not right</button>
-                </span>
-              )}
-            </div>
-          ))}
+    <section className="mkt-callout small stack-xs" aria-label="Suggested location">
+      <strong>Suggested location, not applied</strong>
+      <span className="muted">These were found in the lead’s records. Nothing changes until someone confirms it.</span>
+      {open.map((s) => (
+        <div key={s.id} className="row wrap" style={{ gap: 6 }}>
+          <span><strong>{FIELD_WORDS[s.field]}:</strong> {s.value}</span>
+          <span className="muted">{SOURCE_WORDS[s.source]}{s.evidence ? ` (${s.evidence})` : ''}</span>
+          {canEdit && (
+            <span className="row" style={{ gap: 4 }}>
+              <button type="button" className="btn btn-sm" onClick={() => decide(s, 'accept')}>Use it</button>
+              <button type="button" className="btn btn-sm btn-ghost" onClick={() => decide(s, 'reject')}>Not right</button>
+            </span>
+          )}
         </div>
-      )}
+      ))}
     </section>
   );
 }

@@ -4,15 +4,18 @@ import { api, downloadFile, postDownload } from '../../api/client.js';
 import { useAuth, useToast } from '../../state/AppState.jsx';
 import { Avatar, Badge, EmptyState, Field, Icon, Modal, Spinner, Who } from '../ui.jsx';
 import {
-  CATEGORY, CHOOSABLE, ELIGIBLE, FOLLOWUP_KIND, PRIORITY, dayOf, editableFields, fieldValueLabel, handedOut, money, when,
+  CATEGORY, CHOOSABLE, FOLLOWUP_KIND, PRIORITY, dayOf, editableFields, fieldValueLabel, handedOut, money, when,
 } from '../../lib/sales.js';
 import {
-  CallStatusBadge, CategoryBadge, DestinationBadge, DueBadge, FollowUpActions, LeadFieldInputs, LeadStatusBadge, Stars,
+  CallStatusBadge, CategoryBadge, DestinationBadge, DueBadge, EditChoices, FollowUpActions, LeadFieldInput, LeadStatusBadge, Stars,
 } from './parts.jsx';
 import { WorkQueue } from './WorkQueue.jsx';
 import { BROADCAST_VIEWS, broadcastFilters } from '../../lib/broadcasts.js';
 import { CallAction } from './PhoneCall.jsx';
-import { LocationFields, emptyLocation } from './LeadWork.jsx';
+import { DistrictField, LocationFields, StateField, emptyLocation } from './LeadWork.jsx';
+import { PLACED_FIELDS } from '../../lib/leadDetails.js';
+import { FieldDialog } from './SalesCallingSettings.jsx';
+import { Campaigns, Sources } from './SalesSources.jsx';
 import { INDIAN_STATES, NOT_PROVIDED, exactTime, pinProblem } from '../../lib/crmWork.js';
 import { CHAT_FILTER_KEYS, CHAT_STATE_FILTER, chatFilterActive, waChat } from '../../lib/waChat.js';
 import { ChatChips } from './WaChatThread.jsx';
@@ -120,12 +123,16 @@ export function MyDay({ meta }) {
 
 // ---------------------------------------------------------------- new lead
 
-export function NewLeadDialog({ meta, onClose, onSaved }) {
+/**
+ * A lead typed in by hand. Only the full name and the mobile number are
+ * needed; everything else can be left blank, whoever the lead is.
+ */
+export function NewLeadDialog({ meta, onClose, onSaved, onListsChanged }) {
   const { user, can } = useAuth();
   const toast = useToast();
   const [form, setForm] = useState({
-    category: 'B2B_CORPORATE', organization_name: '', contact_name: '', designation: '', email: '', phone: '', whatsapp_phone: '', website: '',
-    requirement: '', source_id: '', campaign_id: '', priority: 'MEDIUM', owner_user_id: '', budget_amount: '',
+    category: 'UNCLASSIFIED', organization_name: '', contact_name: '', designation: '', email: '', phone: '', whatsapp_phone: '', website: '',
+    requirement: '', first_call_note: '', source_id: '', campaign_id: '', priority: 'MEDIUM', owner_user_id: '', budget_amount: '',
   });
   const [more, setMore] = useState(false);
   const [dupes, setDupes] = useState(null);
@@ -133,9 +140,20 @@ export function NewLeadDialog({ meta, onClose, onSaved }) {
   const [custom, setCustom] = useState({});
   const [loc, setLoc] = useState(() => emptyLocation());
   const set = (patch) => setForm((c) => ({ ...c, ...patch }));
-  const excluded = handedOut(meta, form.category);
-  const business = ELIGIBLE.includes(form.category);
   const fields = editableFields(meta);
+  // who they are: as chosen, or as an answer says ("Agri retailer" → Retailer), the same as the server reads it
+  const answered = fields.filter((f) => f.type === 'SELECT').map((f) => f.options.find((o) => o.value === custom[f.key])?.category).find(Boolean);
+  const category = form.category === 'UNCLASSIFIED' ? answered || form.category : form.category;
+  const excluded = handedOut(meta, category);
+  // the list behind a dropdown, opened over the form: a lead field, 'sources' or 'campaigns'
+  const [editing, setEditing] = useState(null);
+  const editList = can('crm.settings') && onListsChanged ? setEditing : undefined;
+  const ask = (key) => {
+    const f = fields.find((x) => x.key === key);
+    return f && <LeadFieldInput key={key} field={f} value={custom[key]} onChange={(v) => setCustom((c) => ({ ...c, [key]: v }))} onEditChoices={editList} />;
+  };
+  const closeList = useCallback(() => setEditing(null), []);
+  const incomplete = !form.contact_name.trim() || !form.phone.trim();
 
   // possible duplicates, with why, as the person types
   useEffect(() => {
@@ -154,6 +172,7 @@ export function NewLeadDialog({ meta, onClose, onSaved }) {
 
   const save = async () => {
     if (saving) return;
+    if (incomplete) { toast.error('Give the full name and the mobile number'); return; }
     if (blocker) { toast.error(blocker.hidden ? 'A lead with this phone number and name already exists' : `${blocker.ref} already has this phone number and name: open that lead instead of adding a new one`); return; }
     if (pinProblem(loc.pincode)) { toast.error(pinProblem(loc.pincode)); return; }
     setSaving(true);
@@ -175,30 +194,13 @@ export function NewLeadDialog({ meta, onClose, onSaved }) {
     }
   };
   return (
+    <>
     <Modal title="New lead" size="lg" onClose={onClose}
-      footer={<><button type="button" className="btn" onClick={onClose}>Cancel</button><button type="button" className="btn btn-primary" disabled={saving || Boolean(blocker)} title={blocker ? 'A lead with this phone number and name already exists' : undefined} onClick={save}>{saving ? 'Saving…' : excluded ? 'Send to TeleCRM queue' : 'Add lead'}</button></>}>
+      footer={<><button type="button" className="btn" onClick={onClose}>Cancel</button><button type="button" className="btn btn-primary" disabled={saving || incomplete || Boolean(blocker)} title={blocker ? 'A lead with this phone number and name already exists' : incomplete ? 'Give the full name and the mobile number' : undefined} onClick={save}>{saving ? 'Saving…' : excluded ? 'Send to TeleCRM queue' : 'Add lead'}</button></>}>
       <div className="stack">
-        <Field label="Who is it? *">
-          <div className="row wrap" role="radiogroup" style={{ gap: 6 }}>
-            {[...CHOOSABLE, ...(meta.tele_sales_here ? ['UNCLASSIFIED'] : [])].map((k) => (
-              <button key={k} type="button" role="radio" aria-checked={form.category === k} className={`kind-chip${form.category === k ? ' is-active' : ''}`} onClick={() => set({ category: k })}>
-                {k === 'UNCLASSIFIED' ? 'Not known yet' : CATEGORY[k].label}{handedOut(meta, k) ? ' (TeleCRM)' : ''}
-              </button>
-            ))}
-          </div>
-        </Field>
-        {excluded && <div className="mkt-callout is-warning small">{CATEGORY[form.category].label} enquiries are still handed to TeleCRM (Settings → Visibility, routing & calendar). This is kept and queued for the hand-off; it does not enter TaskFlow’s pipeline.</div>}
-        {form.category === 'UNCLASSIFIED' && <div className="mkt-callout small">Saved to whoever takes it; ask on the call who they are. A person who works at a company is a B2B contact, not an individual.</div>}
         <div className="grid-2">
-          <Field label={business ? 'Organization *' : form.category === 'RETAILER' ? 'Shop name' : form.category === 'FPO' ? 'FPO name' : 'Organization (if any)'}>
-            <input className="input" autoFocus value={form.organization_name} onChange={(e) => set({ organization_name: e.target.value })} placeholder={business ? 'Coromandel Agro Inputs' : form.category === 'RETAILER' ? 'Krishna Agro Kendra' : ''} />
-          </Field>
-          <Field label="Contact person"><input className="input" value={form.contact_name} onChange={(e) => set({ contact_name: e.target.value })} placeholder="Priya Nair" /></Field>
-          <Field label="Phone"><input className="input" type="tel" inputMode="tel" value={form.phone} onChange={(e) => set({ phone: e.target.value })} placeholder="98765 43210" /></Field>
-          <Field label="Email"><input className="input" type="email" value={form.email} onChange={(e) => set({ email: e.target.value })} /></Field>
-          <Field label="WhatsApp number (if different)" hint="Only when they use WhatsApp on another number">
-            <input className="input" type="tel" inputMode="tel" value={form.whatsapp_phone} onChange={(e) => set({ whatsapp_phone: e.target.value })} placeholder="98000 00000" />
-          </Field>
+          <Field label="Full name *"><input className="input" autoFocus required value={form.contact_name} onChange={(e) => set({ contact_name: e.target.value })} placeholder="Priya Nair" /></Field>
+          <Field label="Mobile number *"><input className="input" type="tel" inputMode="tel" required value={form.phone} onChange={(e) => set({ phone: e.target.value })} placeholder="98765 43210" /></Field>
         </div>
         {blocker && (
           <div className="mkt-callout is-critical small" role="alert">
@@ -217,50 +219,79 @@ export function NewLeadDialog({ meta, onClose, onSaved }) {
             ))}</ul>
           </div>
         )}
-        <Field label="What do they need?"><textarea className="textarea" rows={2} value={form.requirement} onChange={(e) => set({ requirement: e.target.value })} placeholder={business ? 'Soil testing for 400 dealers before kharif' : 'A Soil Doctor kit for the shop'} /></Field>
-        {!business && fields.length > 0 && <LeadFieldInputs fields={fields} values={custom} onChange={setCustom} />}
-        <LocationFields value={loc} onChange={setLoc} />
+        <p className="small muted">Only the name and the mobile number are needed. Fill in the rest if you know it.</p>
+        {excluded && <div className="mkt-callout is-warning small">{CATEGORY[category].label} enquiries are still handed to TeleCRM (Settings → Visibility, routing & calendar). This is kept and queued for the hand-off; it does not enter TaskFlow’s pipeline.</div>}
         <div className="grid-2">
-          <Field label="Source" hint="Where the enquiry came from (not how it was typed in)">
+          {ask('lead_date')}
+          <Field label="First call description" hint="What was said; kept as a note on the lead"><textarea className="textarea" rows={2} value={form.first_call_note} onChange={(e) => set({ first_call_note: e.target.value })} /></Field>
+          {ask('agri_role')}
+          {ask('service_needed')}
+          <StateField value={loc} onChange={setLoc} />
+          <Field label="Company or shop name"><input className="input" value={form.organization_name} onChange={(e) => set({ organization_name: e.target.value })} placeholder="Krishna Agro Kendra" /></Field>
+          {ask('shop_duration')}
+          {ask('event_name')}
+          <DistrictField value={loc} onChange={setLoc} />
+          <Field label="Designation"><input className="input" value={form.designation} onChange={(e) => set({ designation: e.target.value })} /></Field>
+          <Field label="Email"><input className="input" type="email" value={form.email} onChange={(e) => set({ email: e.target.value })} /></Field>
+          <Field label="Campaign">
+            <select className="select" value={form.campaign_id} onChange={(e) => set({ campaign_id: e.target.value })}>
+              <option value="">None</option>{meta.campaigns.filter((c) => c.status !== 'ENDED').map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+            </select>
+            <EditChoices label="Campaign" onClick={editList && (() => editList('campaigns'))} />
+          </Field>
+          <Field label="How did they hear about us? (source)">
             <select className="select" value={form.source_id} onChange={(e) => set({ source_id: e.target.value })}>
               <option value="">Not known</option>{meta.sources.filter((s) => s.is_active).map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
             </select>
+            <EditChoices label="How did they hear about us?" onClick={editList && (() => editList('sources'))} />
           </Field>
-          {!excluded && (can('crm.assign') ? (
-            <Field label="Owner" hint="Blank: the assignment rules choose">
+          {fields.filter((f) => !PLACED_FIELDS.includes(f.key)).map((f) => ask(f.key))}
+          {!excluded && (
+            <Field label="Owner" hint={can('crm.assign') ? 'Blank: the assignment rules choose' : undefined}>
               <select className="select" value={form.owner_user_id} onChange={(e) => set({ owner_user_id: e.target.value })}>
-                <option value="">Assign automatically</option>{meta.users.filter((u) => u.is_active).map((u) => <option key={u.id} value={u.id}>{u.full_name}</option>)}
+                <option value="">Assign automatically</option>
+                {can('crm.assign') ? meta.users.filter((u) => u.is_active).map((u) => <option key={u.id} value={u.id}>{u.full_name}</option>) : <option value={user.id}>Me</option>}
               </select>
             </Field>
-          ) : (
-            <Field label="Owner">
-              <select className="select" value={form.owner_user_id} onChange={(e) => set({ owner_user_id: e.target.value })}>
-                <option value="">Assign automatically</option><option value={user.id}>Me</option>
-              </select>
-            </Field>
-          ))}
+          )}
         </div>
-        <button type="button" className="btn-link small" aria-expanded={more} onClick={() => setMore((v) => !v)}>{more ? 'Fewer details' : 'More details (designation, website, budget, campaign, priority)'}</button>
+        <button type="button" className="btn-link small" aria-expanded={more} onClick={() => setMore((v) => !v)}>{more ? 'Fewer details' : 'More details (who it is, WhatsApp, need, address, website, budget, priority)'}</button>
         {more && (
-          <div className="grid-2">
-            <Field label="Designation"><input className="input" value={form.designation} onChange={(e) => set({ designation: e.target.value })} /></Field>
-            <Field label="Website"><input className="input" value={form.website} onChange={(e) => set({ website: e.target.value })} placeholder="https://" /></Field>
-            <Field label="Budget (if they said)"><input className="input" type="number" min="0" value={form.budget_amount} onChange={(e) => set({ budget_amount: e.target.value })} /></Field>
-            <Field label="Campaign">
-              <select className="select" value={form.campaign_id} onChange={(e) => set({ campaign_id: e.target.value })}>
-                <option value="">None</option>{meta.campaigns.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
-              </select>
+          <>
+            <Field label="Who is it?" hint={form.category !== 'UNCLASSIFIED' ? undefined : answered ? `${CATEGORY[answered].label}, from the answer above` : 'Can be left as it is: ask on the call. Someone who works at a company is a B2B contact, not an individual.'}>
+              <div className="row wrap" role="radiogroup" aria-label="Who is it?" style={{ gap: 6 }}>
+                {['UNCLASSIFIED', ...CHOOSABLE].map((k) => (
+                  <button key={k} type="button" role="radio" aria-checked={form.category === k} className={`kind-chip${form.category === k ? ' is-active' : ''}`} onClick={() => set({ category: k })}>
+                    {CATEGORY[k].label}{handedOut(meta, k) ? ' (TeleCRM)' : ''}
+                  </button>
+                ))}
+              </div>
             </Field>
-            <Field label="Priority">
-              <select className="select" value={form.priority} onChange={(e) => set({ priority: e.target.value })}>
-                {Object.entries(PRIORITY).map(([k, l]) => <option key={k} value={k}>{l}</option>)}
-              </select>
-            </Field>
-          </div>
+            <Field label="What do they need?"><textarea className="textarea" rows={2} value={form.requirement} onChange={(e) => set({ requirement: e.target.value })} placeholder="A Soil Doctor kit for the shop" /></Field>
+            <div className="grid-2">
+              <Field label="WhatsApp number (if different)" hint="Only when they use WhatsApp on another number">
+                <input className="input" type="tel" inputMode="tel" value={form.whatsapp_phone} onChange={(e) => set({ whatsapp_phone: e.target.value })} placeholder="98000 00000" />
+              </Field>
+              <Field label="Website"><input className="input" value={form.website} onChange={(e) => set({ website: e.target.value })} placeholder="https://" /></Field>
+              <Field label="Budget (if they said)"><input className="input" type="number" min="0" value={form.budget_amount} onChange={(e) => set({ budget_amount: e.target.value })} /></Field>
+              <Field label="Priority">
+                <select className="select" value={form.priority} onChange={(e) => set({ priority: e.target.value })}>
+                  {Object.entries(PRIORITY).map(([k, l]) => <option key={k} value={k}>{l}</option>)}
+                </select>
+              </Field>
+            </div>
+            <LocationFields value={loc} onChange={setLoc} addressOnly />
+          </>
         )}
-        {more && business && fields.length > 0 && <LeadFieldInputs fields={fields} values={custom} onChange={setCustom} />}
       </div>
     </Modal>
+    {editing?.key && <FieldDialog field={editing} onClose={closeList} onSaved={onListsChanged} />}
+    {typeof editing === 'string' && (
+      <Modal title={editing === 'sources' ? 'How did they hear about us?' : 'Campaigns'} onClose={closeList} footer={<button type="button" className="btn btn-primary" onClick={closeList}>Done</button>}>
+        {editing === 'sources' ? <Sources meta={meta} onSaved={onListsChanged} /> : <Campaigns meta={meta} onSaved={onListsChanged} />}
+      </Modal>
+    )}
+    </>
   );
 }
 
@@ -326,7 +357,7 @@ function ChatFilters({ meta, filters, chatOn, onChange }) {
   );
 }
 
-export function Leads({ meta }) {
+export function Leads({ meta, onListsChanged }) {
   const { can } = useAuth();
   const toast = useToast();
   const navigate = useNavigate();
@@ -347,6 +378,8 @@ export function Leads({ meta }) {
   const [selected, setSelected] = useState(new Set());
   // ?new=1 (from My workspace's Add menu) opens the usual dialog
   const [creating, setCreating] = useState(() => new URLSearchParams(window.location.search).get('new') === '1');
+  // one function for the dialog's life: a new one would reorder the stack of open dialogs
+  const closeNew = useCallback(() => setCreating(false), []);
   const [bulk, setBulk] = useState(null);
   const [savedViews, setSavedViews] = useState([]);
   const routing = can('crm.routing');
@@ -545,7 +578,7 @@ export function Leads({ meta }) {
           </div>
         </>
       )}
-      {creating && <NewLeadDialog meta={meta} onClose={() => setCreating(false)} onSaved={(lead) => (lead.destination === 'TASKFLOW' ? navigate(`/sales/leads/${lead.id}`) : load())} />}
+      {creating && <NewLeadDialog meta={meta} onListsChanged={onListsChanged} onClose={closeNew} onSaved={(lead) => (lead.destination === 'TASKFLOW' ? navigate(`/sales/leads/${lead.id}`) : load())} />}
       {bulk && <BulkDialog kind={bulk} meta={meta} count={selected.size} onClose={() => setBulk(null)} onRun={runBulk} />}
     </div>
   );

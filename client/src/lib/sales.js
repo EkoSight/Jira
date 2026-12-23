@@ -36,8 +36,19 @@ export const LEAD_STATUS = {
 /** A lead field's answer in words: the choice labels, or the text as given. */
 export function fieldValueLabel(field, value) {
   if (value === null || value === undefined || value === '') return '';
+  if (field?.type === 'DATETIME') {
+    // a clock time as it was typed, with no timezone to convert from
+    const at = new Date(`${value}Z`);
+    return Number.isNaN(at.getTime()) ? String(value)
+      : at.toLocaleString('en-IN', { timeZone: 'UTC', day: 'numeric', month: 'short', year: 'numeric', hour: 'numeric', minute: '2-digit', hour12: true });
+  }
   const label = (v) => field?.options?.find((o) => o.value === v)?.label || v;
   return Array.isArray(value) ? value.map(label).join(', ') : label(String(value));
+}
+/** The choices to offer: the live ones, and a retired one only where it is already the answer. */
+export function offeredChoices(field, value) {
+  const held = Array.isArray(value) ? value : [value];
+  return (field?.options || []).filter((o) => !o.retired || held.includes(o.value));
 }
 /** The lead fields a person fills in (TeleCRM's reference fields are shown, not edited). */
 export const editableFields = (meta) => (meta?.lead_fields || []).filter((f) => f.is_active && !f.key.startsWith('telecrm_'));

@@ -63,8 +63,11 @@ export function StatusExplainer() {
  * answer, or a second tab sends the same id, and the server answers with the
  * first result instead of recording a second call. The id is kept if a save
  * fails (so trying again is safe) and replaced once a save succeeds.
+ *
+ * `frame` draws the form somewhere with its own place for the Save button (a
+ * pop-up's footer): it is given the form and the button.
  */
-export function CallStatusForm({ lead, meta, onDone, onDirty, submitLabel = 'Save' }) {
+export function CallStatusForm({ lead, meta, onDone, onDirty, submitLabel = 'Save', frame }) {
   const toast = useToast();
   const statuses = (meta.call_statuses || []).filter((s) => s.is_active && groupOf(s));
   const [statusId, setStatusId] = useState(null);
@@ -135,7 +138,12 @@ export function CallStatusForm({ lead, meta, onDone, onDirty, submitLabel = 'Sav
       setSaving(false);
     }
   };
-  return (
+  const saveButton = (
+    <button type="button" className="btn btn-primary" aria-busy={saving} disabled={!status || saving || (status.needs_reason && !lostReason)} onClick={save}>
+      {saving ? 'Saving…' : submitLabel}
+    </button>
+  );
+  const form = (
     <div className="stack-sm call-form">
       {saved && (
         <div className="call-saved small" role="status">
@@ -216,13 +224,12 @@ export function CallStatusForm({ lead, meta, onDone, onDirty, submitLabel = 'Sav
       )}
       <div className="row-between wrap" style={{ gap: 8 }}>
         <span className="row small" style={{ gap: 6 }}>Rating <Stars value={rating} onChange={setRating} /></span>
-        <button type="button" className="btn btn-primary" aria-busy={saving} disabled={!status || saving || (status.needs_reason && !lostReason)} onClick={save}>
-          {saving ? 'Saving…' : submitLabel}
-        </button>
+        {!frame && saveButton}
       </div>
       <StatusExplainer />
     </div>
   );
+  return frame ? frame(form, saveButton) : form;
 }
 
 const REASON = { CALLBACK: ['Call back', 'brand'], NEW: ['New lead', 'good'], RETRY: ['Try again', 'warning'] };

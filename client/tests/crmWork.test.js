@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  NOT_PROVIDED, dueState, durationWords, exactTime, importedAttempts, locationLine, locationRows, pinProblem, reminderWords,
+  dueState, durationWords, exactTime, importedAttempts, pinProblem, reminderWords,
 } from '../src/lib/crmWork.js';
 
 test('a PIN code is checked for shape only', () => {
@@ -11,17 +11,6 @@ test('a PIN code is checked for shape only', () => {
   assert.match(pinProblem('045200'), /six digits/);
   assert.match(pinProblem('45200'), /six digits/);
   assert.match(pinProblem('45200A'), /six digits/);
-});
-
-test('missing location reads "Not provided", never blank or made up', () => {
-  assert.equal(locationLine({}), NOT_PROVIDED);
-  assert.equal(locationLine(null), NOT_PROVIDED);
-  assert.equal(locationLine({ city: 'Indore', district: 'Indore', state: 'Madhya Pradesh', pincode: '452001' }), 'Indore, Madhya Pradesh · 452001');
-  assert.equal(locationLine({ city: 'Chomu', district: 'Jaipur', state: 'Rajasthan' }), 'Chomu, Jaipur district, Rajasthan');
-  assert.equal(locationLine({ city: 'Kalmeshwar', block: 'Kalmeshwar', district: 'Nagpur', state: 'Maharashtra' }), 'Kalmeshwar, Nagpur district, Maharashtra');
-  const rows = locationRows({ state: 'Kerala' });
-  assert.deepEqual(rows[0], ['State', 'Kerala', false]);
-  assert.deepEqual(rows.find(([label]) => label === 'PIN code'), ['PIN code', NOT_PROVIDED, true]);
 });
 
 test('a call time shows seconds and the time zone', () => {

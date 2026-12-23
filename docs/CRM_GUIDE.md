@@ -109,7 +109,9 @@ lead. To record a quotation, payment or delivery, **Convert to deal**:
 | Finish a follow-up | **Done** → outcome → notes → next step. If there is genuinely none, say why (for example "waiting for their board on the 20th"). |
 | Move a follow-up | **Reschedule** asks for the new time and a reason; the reason stays on its history. **Snooze** hides it until a time you choose. |
 | Give a follow-up to someone | **Hand over** → person → reason (needs assign permission). They are told. |
-| Add a lead | **Leads → New lead**. Choose who it is, then the organization and a phone or email. Possible duplicates are shown before you save; nothing is merged without a person choosing to. |
+| Add a lead | **Leads → New lead**. Only the full name and mobile number are needed, whoever the lead is; every other field can be left blank. The agriculture answer (retailer, farmer, FPO…) says who it is, or choose it under More details. People who can change CRM settings have an **Edit choices** link under each dropdown to add, rename or remove its choices: a removed choice that leads still have stays on them and is no longer offered. Possible duplicates are shown before you save; nothing is merged without a person choosing to. |
+| Read a lead | Open it: every detail is on the page at once, in the order of the New lead form, with blank ones marked *Empty*. **Show less** folds the later ones and **Hide empty fields** leaves the blanks out; both are remembered on your device. Change details with **Edit**. The owner, stage and next follow-up are at the top; where it came from and who has owned it are under **Source & owners**. |
+| Say how a call went | Open the lead → **How did the call go?** The form opens over the page; closing it with something written asks first. Past calls are in the **Calls** tab. |
 | Qualify | Open the lead → **Convert to deal**. The organization, contact and deal are created, or linked to an existing organization. The lead keeps its source, history and follow-ups. |
 | Work a deal | The deal's **Sales** section holds CSR details, linked organizations, quotations, payments, delivery and renewal. A live deal always has a next action: what, who and by when. |
 
@@ -224,7 +226,7 @@ clarity, budget, decision maker, timeline, recent contact, readiness. The
 score is the weighted share met, from 0 to 100.
 
 - Unanswered criteria are listed as missing.
-- The lead page shows every part.
+- The lead page's **Score** tab shows every part.
 - Someone with the assign permission can override the score with a reason;
   the computed score is kept beside it.
 

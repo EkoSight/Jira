@@ -34,7 +34,7 @@ import {
 import { categoryFromInput } from './routing.js';
 import { createLead, logLeadActivity, validateLead } from './leads.js';
 import { recordOptin } from './whatsappOptins.js';
-import { callStatuses, categoryFromFields, findStatus, leadFields, matchOption } from './calling.js';
+import { callStatuses, categoryFromFields, ensureChoice, findStatus, leadFields, matchOption } from './calling.js';
 import { readTable } from './files.js';
 
 export const MAX_ROWS = 20_000;
@@ -273,7 +273,13 @@ function leadRow(raw, mapping, options, look) {
     if (def.type === 'SELECT' || def.type === 'MULTI_SELECT') {
       const m = matchOption(def, v);
       if (m) custom[key] = m;
+      // an event the file names and TaskFlow does not know is added to the list when the row is imported, like a campaign
+      else if (key === 'event_name' && options.create_campaigns) custom[key] = v.slice(0, 500);
       else { warnings.push(`${def.label}: "${v}" is not one of its choices; kept as a note`); notes.push(`${def.label}: ${v}`); }
+    } else if (def.type === 'DATETIME') {
+      const iso = parseImportDate(v, look.tz);
+      if (iso) custom[key] = new Date(iso).toLocaleString('sv-SE', { timeZone: look.tz }).slice(0, 16).replace(' ', 'T');
+      else notes.push(`${def.label}: ${v}`);
     } else if (def.type === 'URL') {
       if (/^https?:\/\/\S+$/i.test(v)) custom[key] = v.slice(0, 500); else notes.push(`${def.label}: ${v}`);
     } else if (def.type === 'NUMBER') {
@@ -576,6 +582,11 @@ async function applyHistory(client, leadId, data, job, rowNo) {
   );
 }
 
+/** The event a row names, as the list's own choice; added to the list if it is new. */
+async function settleEvent(data) {
+  if (data.custom_fields?.event_name) data.custom_fields.event_name = await ensureChoice('event_name', data.custom_fields.event_name);
+}
+
 async function applyRow(job, row, actor) {
   const strategy = job.options?.duplicate_strategy || 'SKIP';
   const data = row.data || {};
@@ -585,6 +596,7 @@ async function applyRow(job, row, actor) {
         await query(`UPDATE crm_import_rows SET status = 'SKIPPED', applied_at = now() WHERE id = $1`, [row.id]);
         return;
       }
+      await settleEvent(data);
       // fill what the existing lead is missing; never overwrite a value with a blank or a different one —
       // except what the other system owns (its status, rating, lost reason) while nobody here has changed it
       await withTransaction(async (client) => {
@@ -635,6 +647,7 @@ async function applyRow(job, row, actor) {
       });
       return;
     }
+    await settleEvent(data);
     const campaignId = await withTransaction((client) => campaignFor(client, data));
     const input = { ...data, campaign_id: campaignId };
     delete input.campaign_name;
