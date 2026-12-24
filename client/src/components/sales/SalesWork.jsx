@@ -280,7 +280,7 @@ export function NewLeadDialog({ meta, onClose, onSaved, onListsChanged }) {
                 </select>
               </Field>
             </div>
-            <LocationFields value={loc} onChange={setLoc} addressOnly />
+            <LocationFields value={loc} onChange={setLoc} />
           </>
         )}
       </div>

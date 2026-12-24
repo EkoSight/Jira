@@ -4052,6 +4052,27 @@ button.mkt-tcard:hover, button.mkt-tcard.is-selected { border-color: #073F2A; bo
 .lead-details dt { margin-bottom: 3px; font-size: 12.5px; color: var(--ink-muted); }
 .lead-details dd { margin: 0; font-size: 14px; line-height: 1.45; overflow-wrap: anywhere; white-space: pre-line; }
 .lead-details:empty { display: none; }
+.lead-details-title { padding: 16px 20px 0; }
+/* a detail is changed where it stands: the value or its pencil opens its input */
+.lead-detail { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 6px; min-width: 0; }
+.lead-detail > :first-child { min-width: 0; }
+.lead-click { padding: 2px 6px; margin: -2px -6px; border-radius: 6px; cursor: pointer; }
+.lead-click:hover { background: var(--surface-3); }
+.lead-pencil { display: inline-flex; align-items: center; justify-content: center; width: 24px; height: 24px; padding: 0; border: 0; border-radius: 6px; background: none; color: var(--ink-muted); cursor: pointer; opacity: 0; }
+.lead-pencil:hover { background: var(--surface-3); color: var(--ink); }
+.lead-pencil:focus-visible, .lead-detail:hover .lead-pencil { opacity: 1; }
+.lead-edit { display: grid; gap: 8px; max-width: 440px; white-space: normal; }
+/* the question is already written above its input; its label is kept for screen readers */
+.lead-details .lead-edit:not(.has-lines) .field > label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.lead-details .lead-edit .field { position: relative; }
+.lead-edit .field-error a { color: inherit; font-weight: 600; text-decoration: underline; }
+.lead-empty { border-top: 1px solid var(--border); }
+.lead-empty > summary { display: flex; align-items: center; gap: 8px; padding: 13px 20px; font-size: 13.5px; font-weight: 600; cursor: pointer; list-style: none; }
+.lead-empty > summary::-webkit-details-marker { display: none; }
+.lead-empty > summary svg { color: var(--ink-muted); }
+.lead-empty[open] > summary svg { transform: rotate(90deg); }
+.lead-empty > .lead-details { padding-top: 6px; }
+@media (hover: none) { .lead-pencil { opacity: 1; width: 36px; height: 36px; margin: -6px -4px -6px -6px; } .lead-edit .btn { min-height: 40px; } }
 .lead-detail-empty { color: var(--ink-muted); }
 .lead-tag { display: inline-block; padding: 2px 9px; border-radius: 6px; font-weight: 550; background: var(--surface-3); color: var(--ink); }
 .lead-tag.is-brand { background: var(--brand-wash); color: var(--brand-ink); }
@@ -4066,6 +4087,9 @@ button.mkt-tcard:hover, button.mkt-tcard.is-selected { border-color: #073F2A; bo
 @media (max-width: 640px) {
   .lead-details { grid-template-columns: 1fr; gap: 13px; padding: 14px 16px; }
   .lead-details-fold { padding: 0 16px; }
+  .lead-details-title { padding: 14px 16px 0; }
+  .lead-empty > summary { padding: 13px 16px; }
+  .lead-edit { max-width: none; }
 }
 .sales-timeline-item { display: flex; gap: 10px; align-items: flex-start; padding: 6px 0; border-bottom: 1px solid var(--border); }
 .sales-timeline-item:last-child { border-bottom: 0; }

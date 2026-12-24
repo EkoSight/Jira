@@ -7,19 +7,17 @@ import { api } from '../api/client.js';
 import { useAuth, useToast } from '../state/AppState.jsx';
 import { Badge, EmptyState, Field, Icon, Modal, Spinner, Who } from '../components/ui.jsx';
 import {
-  CallStatusBadge, CategoryBadge, DestinationBadge, DueBadge, FollowUpActions, FollowUpDialog, LeadFieldInputs, LeadStatusBadge,
+  CallStatusBadge, CategoryBadge, DestinationBadge, DueBadge, FollowUpActions, FollowUpDialog, LeadStatusBadge,
   Stars, WhatsAppPanel,
 } from '../components/sales/parts.jsx';
 import { CallStatusForm } from '../components/sales/Calling.jsx';
 import { CallAction, ComplaintDialog } from '../components/sales/PhoneCall.jsx';
+import { CallDialog, LeadCalls, LocationSuggestions } from '../components/sales/LeadWork.jsx';
+import { LeadDetails, LeadName, LeadQualification } from '../components/sales/LeadDetails.jsx';
+import { agoWords, changedWords } from '../lib/leadDetails.js';
+import { exactTime, importedAttempts } from '../lib/crmWork.js';
 import {
-  CallDialog, LeadCalls, LocationFields, LocationSuggestions, emptyLocation, locationChanges,
-} from '../components/sales/LeadWork.jsx';
-import { LeadDetails } from '../components/sales/LeadDetails.jsx';
-import { agoWords } from '../lib/leadDetails.js';
-import { exactTime, importedAttempts, pinProblem } from '../lib/crmWork.js';
-import {
-  CATEGORY, CHOOSABLE, FOLLOWUP_KIND, LEAD_STATUS, PRIORITY, ROUTING_STATUS, dayOf, editableFields, fieldValueLabel, handedOut, useSalesMeta, when,
+  CATEGORY, CHOOSABLE, FOLLOWUP_KIND, LEAD_STATUS, ROUTING_STATUS, dayOf, fieldValueLabel, handedOut, useSalesMeta, when,
 } from '../lib/sales.js';
 import { standingWords } from '../lib/broadcasts.js';
 import { useLibraryAccess } from '../lib/useLibraryAccess.js';
@@ -83,89 +81,6 @@ function WhatsAppOptin({ lead, standing, onChanged }) {
         </Modal>
       )}
     </div>
-  );
-}
-
-const EDITABLE = [
-  ['organization_name', 'Organization'], ['contact_name', 'Contact person'], ['designation', 'Designation'], ['email', 'Email'],
-  ['phone', 'Phone'], ['whatsapp_phone', 'WhatsApp number (if not the phone)'], ['website', 'Website'], ['requirement', 'Requirement'],
-];
-
-function EditLead({ lead, meta, onClose, onSaved }) {
-  const toast = useToast();
-  const fields = editableFields(meta);
-  const [custom, setCustom] = useState(() => ({ ...(lead.custom_fields || {}) }));
-  const [loc, setLoc] = useState(() => emptyLocation(lead));
-  const [saving, setSaving] = useState(false);
-  const [form, setForm] = useState(() => Object.fromEntries([...EDITABLE.map(([k]) => [k, lead[k] || '']), ['priority', lead.priority],
-    ['budget_amount', lead.budget_amount ?? ''], ['fit', lead.fit || ''], ['need_clarity', lead.need_clarity || ''], ['timeline', lead.timeline || ''],
-    ['budget_confirmed', lead.budget_confirmed ?? ''], ['decision_maker_engaged', lead.decision_maker_engaged ?? ''],
-    ['source_id', lead.source_id ?? ''], ['campaign_id', lead.campaign_id ?? '']]));
-  // the same phone number and name as another lead cannot be saved (the server refuses it too)
-  const [blocker, setBlocker] = useState(null);
-  const IDENTITY = ['phone', 'whatsapp_phone', 'contact_name', 'organization_name'];
-  const identityChanged = IDENTITY.some((k) => String(form[k] ?? '') !== String(lead[k] ?? ''));
-  useEffect(() => {
-    if (!identityChanged) { setBlocker(null); return undefined; }
-    const probe = { id: lead.id, ...Object.fromEntries(IDENTITY.map((k) => [k, form[k] || null])) };
-    const timer = setTimeout(() => api.sales.post('/leads/duplicates', probe)
-      .then((r) => setBlocker((r.leads || []).find((h) => h.blocking) || null)).catch(() => {}), 450);
-    return () => clearTimeout(timer);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [form.phone, form.whatsapp_phone, form.contact_name, form.organization_name, identityChanged, lead.id]);
-  const save = async () => {
-    if (saving) return undefined;
-    if (blocker) return toast.error(blocker.hidden ? 'A lead with this phone number and name already exists' : `${blocker.ref} already has this phone number and name: open that lead instead`);
-    if (pinProblem(loc.pincode)) return toast.error(pinProblem(loc.pincode));
-    const body = { ...locationChanges(loc, lead) };
-    for (const [k, v] of Object.entries(form)) {
-      const before = lead[k] ?? '';
-      if (String(v) === String(before)) continue;
-      body[k] = v === '' ? null : ['budget_confirmed', 'decision_maker_engaged'].includes(k) ? v === 'true' : ['budget_amount', 'source_id', 'campaign_id'].includes(k) ? Number(v) : v;
-    }
-    const changedFields = Object.fromEntries(fields.map((f) => f.key).filter((k) => JSON.stringify(custom[k] ?? null) !== JSON.stringify(lead.custom_fields?.[k] ?? null))
-      .map((k) => [k, custom[k] === '' || (Array.isArray(custom[k]) && !custom[k].length) ? null : custom[k]]));
-    if (Object.keys(changedFields).length) body.custom_fields = changedFields;
-    if (!Object.keys(body).length) return onClose();
-    setSaving(true);
-    try { await api.sales.patch(`/leads/${lead.id}`, body); toast.success('Saved'); onSaved(); onClose(); } catch (err) { toast.error(err); } finally { setSaving(false); }
-    return undefined;
-  };
-  const yesNo = (k, label) => (
-    <Field label={label}><select className="select" value={String(form[k])} onChange={(e) => setForm({ ...form, [k]: e.target.value })}>
-      <option value="">Not known</option><option value="true">Yes</option><option value="false">No</option></select></Field>
-  );
-  return (
-    <Modal title={`Edit ${lead.ref}`} size="lg" onClose={onClose} footer={<><button type="button" className="btn" onClick={onClose}>Cancel</button><button type="button" className="btn btn-primary" disabled={saving || Boolean(blocker)} title={blocker ? 'Another lead already has this phone number and name' : undefined} onClick={save}>{saving ? 'Saving…' : 'Save'}</button></>}>
-      <div className="stack">
-        <div className="grid-2">{EDITABLE.map(([k, label]) => <Field key={k} label={label}><input className="input" value={form[k]} onChange={(e) => setForm({ ...form, [k]: e.target.value })} /></Field>)}
-          {/* a hidden source or an ended campaign is offered only where it is already the answer */}
-          <Field label="How did they hear about us? (source)"><select className="select" value={form.source_id} onChange={(e) => setForm({ ...form, source_id: e.target.value })}>
-            <option value="">Not known</option>{meta.sources.filter((x) => x.is_active || x.id === lead.source_id).map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}</select></Field>
-          <Field label="Campaign"><select className="select" value={form.campaign_id} onChange={(e) => setForm({ ...form, campaign_id: e.target.value })}>
-            <option value="">None</option>{meta.campaigns.filter((x) => x.status !== 'ENDED' || x.id === lead.campaign_id).map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}</select></Field>
-        </div>
-        {blocker && (
-          <div className="mkt-callout is-critical small" role="alert">
-            <strong>Another lead already has this phone number and name</strong> —{' '}
-            {blocker.hidden ? 'a lead you cannot open; ask a manager' : <Link to={`/sales/leads/${blocker.id}`}>{blocker.ref} {blocker.organization_name || blocker.contact_name}</Link>}.
-            {' '}Change the number or the name to save, or merge the two leads.
-          </div>
-        )}
-        <LocationFields value={loc} onChange={setLoc} legacyState />
-        {fields.length > 0 && <><h3 className="small">Their answers</h3><LeadFieldInputs fields={fields} values={custom} onChange={setCustom} /></>}
-        <h3 className="small">Qualification (feeds the score)</h3>
-        <div className="grid-2">
-          <Field label="Fit"><select className="select" value={form.fit} onChange={(e) => setForm({ ...form, fit: e.target.value })}><option value="">Not known</option><option value="STRONG">Strong</option><option value="PARTIAL">Partial</option><option value="WEAK">Weak</option></select></Field>
-          <Field label="How clear is the need?"><select className="select" value={form.need_clarity} onChange={(e) => setForm({ ...form, need_clarity: e.target.value })}><option value="">Not known</option><option value="CLEAR">Clear</option><option value="PARTIAL">Partly clear</option><option value="VAGUE">Vague</option></select></Field>
-          <Field label="Timeline"><select className="select" value={form.timeline} onChange={(e) => setForm({ ...form, timeline: e.target.value })}><option value="">Not known</option><option value="IMMEDIATE">Now</option><option value="QUARTER">This quarter</option><option value="HALF_YEAR">Within six months</option><option value="YEAR">Within a year</option><option value="UNKNOWN">They do not know</option></select></Field>
-          <Field label="Budget"><input className="input" type="number" min="0" value={form.budget_amount} onChange={(e) => setForm({ ...form, budget_amount: e.target.value })} /></Field>
-          {yesNo('budget_confirmed', 'Budget confirmed?')}
-          {yesNo('decision_maker_engaged', 'Decision maker engaged?')}
-          <Field label="Priority"><select className="select" value={form.priority} onChange={(e) => setForm({ ...form, priority: e.target.value })}>{Object.entries(PRIORITY).map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select></Field>
-        </div>
-      </div>
-    </Modal>
   );
 }
 
@@ -339,6 +254,8 @@ export default function SalesLead() {
   const { lead } = data;
   const inTaskflow = lead.destination === 'TASKFLOW';
   const target = { lead_id: lead.id };
+  // a merged lead is changed on the one it was merged into
+  const canEdit = data.can.edit && !lead.merged_into_id;
   const update = async (body, message) => { try { await api.sales.patch(`/leads/${lead.id}`, body); toast.success(message); load(); } catch (err) { toast.error(err); } };
   const setStatus = (status) => {
     const reason = ['DISQUALIFIED', 'NURTURE'].includes(status) ? window.prompt(status === 'DISQUALIFIED' ? 'Why is it disqualified?' : 'Why nurture, and when to come back?') : null;
@@ -382,7 +299,7 @@ export default function SalesLead() {
       <div className="lead-head">
         <div className="stack-sm">
           <div className="small"><Link to="/sales?tab=leads" className="btn-link crumb-link">Leads</Link> / {lead.ref}</div>
-          <h1>{lead.contact_name || lead.display_name}</h1>
+          <LeadName key={lead.id} lead={lead} canEdit={canEdit} onSaved={load} />
           <div className="row wrap" style={{ gap: 6 }}>
             <CallStatusBadge lead={lead} /><Stars value={lead.rating} /><CategoryBadge category={lead.category} /><LeadStatusBadge status={lead.status} />
             {!inTaskflow && <DestinationBadge destination={lead.destination} />}
@@ -401,7 +318,6 @@ export default function SalesLead() {
         <div className="stack-sm">
           <div className="row wrap" style={{ gap: 6 }}>
             <RemindMe entityType="LEAD" entityId={lead.id} className="btn btn-sm" />
-            {data.can.edit && <button type="button" className="btn btn-sm" onClick={() => setDialog('edit')}>Edit</button>}
             {data.can.edit && inTaskflow && lead.status !== 'CONVERTED' && <button type="button" className="btn btn-sm btn-primary" onClick={() => setDialog('convert')}>Convert to deal</button>}
             {lead.converted_opportunity_id && <Link className="btn btn-sm" to={`/accounts/${lead.converted_account_id}?deal=${lead.converted_opportunity_id}`}>Open the deal</Link>}
             {data.can.edit && (lead.is_archived
@@ -455,7 +371,7 @@ export default function SalesLead() {
         </div>
       )}
 
-      <LeadDetails lead={lead} fields={meta.lead_fields || []} timeline={data.timeline} target={inTaskflow ? target : null} onWhatsApp={() => openTab('whatsapp')} />
+      <LeadDetails key={lead.id} lead={lead} meta={meta} timeline={data.timeline} target={inTaskflow ? target : null} onWhatsApp={() => openTab('whatsapp')} canEdit={canEdit} onSaved={load} />
       <LocationSuggestions lead={lead} canEdit={data.can.edit} onChanged={load} />
 
       {inTaskflow && (
@@ -482,7 +398,7 @@ export default function SalesLead() {
               <Badge tone={a.direction === 'INBOUND' ? 'good' : a.direction === 'OUTBOUND' ? 'brand' : 'neutral'}>{a.type === 'IMPORT_NOTE' ? 'imported' : String(a.type).toLowerCase().replace(/_/g, ' ')}</Badge>
               <div className="grow">
                 <div className="small row wrap" style={{ fontWeight: 600, gap: 6 }}>
-                  {a.call_id ? <button type="button" className="btn-link" onClick={() => setDialog({ call: a.call_id })}>Call #{a.call_id}: {a.subject}</button> : a.subject}
+                  {a.call_id ? <button type="button" className="btn-link" onClick={() => setDialog({ call: a.call_id })}>Call #{a.call_id}: {a.subject}</button> : a.type === 'EDIT' && a.meta?.fields?.length ? `${a.subject}: ${changedWords(a.meta.fields, meta.lead_fields)}` : a.subject}
                   {a.meta?.voided && <Badge tone="warning">Repeat, not counted</Badge>}
                   {a.meta?.edited && <Badge>Edited</Badge>}
                 </div>
@@ -523,6 +439,7 @@ export default function SalesLead() {
       )}
       {tab === 'documents' && <DocumentsCard type="LEAD" id={lead.id} />}
       {tab === 'score' && (
+        <div className="stack">
         <div className="card card-pad stack-sm">
           {score.score === null ? <div className="small muted">Scoring is not used for this category.</div> : (
             <>
@@ -530,7 +447,7 @@ export default function SalesLead() {
               <div className="small muted">How well it fits; not the chance of winning. Each part says what it looked at. Missing information scores nothing and is listed, so a low score can mean “we do not know yet”.</div>
               <div className="table-scroll"><table className="data-table"><thead><tr><th>Criterion</th><th className="num">Points</th><th>Why</th></tr></thead>
                 <tbody>{score.breakdown.map((b) => <tr key={b.key}><td>{b.label}</td><td className="num tnum">{b.points} / {b.weight}</td><td className="small">{b.missing ? <span className="warning-text">Not known yet</span> : b.note}</td></tr>)}</tbody></table></div>
-              {score.missing.length > 0 && <div className="small">Missing: {score.missing.join(', ')}. Fill them in under Edit.</div>}
+              {score.missing.length > 0 && <div className="small">Missing: {score.missing.join(', ')}. Fill them in below.</div>}
               {data.can.assign && (
                 <button type="button" className="btn btn-sm" style={{ alignSelf: 'flex-start' }} onClick={() => {
                   const v = window.prompt('Set the score by hand (0–100), or leave blank to go back to the calculated score');
@@ -542,6 +459,11 @@ export default function SalesLead() {
               )}
             </>
           )}
+        </div>
+        <section className="card" aria-label="Qualification">
+          <h3 className="small lead-details-title">Qualification (feeds the score)</h3>
+          <LeadQualification key={lead.id} lead={lead} canEdit={canEdit} onSaved={load} />
+        </section>
         </div>
       )}
       {tab === 'origin' && (
@@ -577,7 +499,6 @@ export default function SalesLead() {
         <CallOutcomeDialog lead={lead} meta={meta} calling={calling} canEdit={data.can.edit} onClose={closeCall} onSaved={() => { closeCall(); load(); }}
           onDoNotRecord={setDoNotRecord} onComplaint={() => setDialog('complaint')} />
       )}
-      {dialog === 'edit' && <EditLead lead={lead} meta={meta} onClose={() => setDialog(null)} onSaved={load} />}
       {dialog === 'convert' && <ConvertDialog lead={lead} onClose={() => setDialog(null)} />}
       {dialog?.call && <CallDialog callId={dialog.call} onClose={() => setDialog(null)} onChanged={load} />}
       {dialog === 'followup' && <FollowUpDialog target={target} users={meta.users} onClose={() => setDialog(null)} onSaved={load} />}
