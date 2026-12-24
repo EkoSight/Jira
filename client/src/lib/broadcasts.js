@@ -45,7 +45,7 @@ export function filterWords(filters = {}, { categories = {}, users = [], sources
     category: (v) => categories[v]?.label || v,
     owner_id: (v) => (v === 'none' ? 'No owner' : `Owner ${users.find((u) => String(u.id) === String(v))?.full_name || v}`),
     source_id: (v) => `Source ${sources.find((s) => String(s.id) === String(v))?.name || v}`,
-    call_status_id: (v) => (v === 'none' ? 'No calling status yet' : `Calling status ${statuses.find((s) => String(s.id) === String(v))?.label || v}`),
+    call_status_id: (v) => (v === 'none' ? 'No status yet' : `Status ${statuses.find((s) => String(s.id) === String(v))?.label || v}`),
     state: (v) => (v === 'none' ? 'No state' : `State ${v}`),
     district: (v) => (v === 'none' ? 'No district' : `District ${v}`),
     city: (v) => `Place ${v}`, block: (v) => `Block ${v}`, pincode: (v) => `PIN starts ${v}`, tag: (v) => `Tag ${v}`,

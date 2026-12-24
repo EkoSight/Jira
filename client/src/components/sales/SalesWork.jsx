@@ -466,8 +466,8 @@ export function Leads({ meta, onListsChanged }) {
         <select className="select" aria-label="Source" value={filters.source_id} onChange={(e) => setFilters({ ...filters, source_id: e.target.value })}>
           <option value="">Any source</option>{meta.sources.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
         </select>
-        <select className="select" aria-label="Calling status" value={filters.call_status_id} onChange={(e) => { setPage(1); setFilters({ ...filters, call_status_id: e.target.value }); }}>
-          <option value="">Any calling status</option><option value="none">No status yet</option>
+        <select className="select" aria-label="Lead status" value={filters.call_status_id} onChange={(e) => { setPage(1); setFilters({ ...filters, call_status_id: e.target.value }); }}>
+          <option value="">Any status</option><option value="none">No status yet</option>
           {(meta.call_statuses || []).map((s) => <option key={s.id} value={s.id}>{s.label}{s.is_active ? '' : ' (retired)'}</option>)}
         </select>
         {choiceFields.map((f) => (
@@ -510,7 +510,7 @@ export function Leads({ meta, onListsChanged }) {
         <div className="row wrap sales-bulk" role="region" aria-label="Bulk actions">
           <strong className="small">{selected.size} selected</strong>
           {can('crm.assign') && <button type="button" className="btn btn-sm" onClick={() => setBulk('assign')}>Assign…</button>}
-          {can('crm.assign') && <button type="button" className="btn btn-sm" onClick={() => setBulk('call_status')}>Calling status…</button>}
+          {can('crm.assign') && <button type="button" className="btn btn-sm" onClick={() => setBulk('call_status')}>Status…</button>}
           <button type="button" className="btn btn-sm" onClick={() => setBulk('priority')}>Priority…</button>
           <button type="button" className="btn btn-sm" onClick={() => setBulk('tag')}>Tag…</button>
           {routing && <button type="button" className="btn btn-sm" onClick={() => setBulk('category')}>Category…</button>}
@@ -590,7 +590,7 @@ function BulkDialog({ kind, meta, count, onClose, onRun }) {
   const status = kind === 'call_status' ? (meta.call_statuses || []).find((s) => String(s.id) === String(value)) : null;
   const needsReason = ['assign', 'category', 'archive'].includes(kind) || Boolean(status?.needs_reason);
   return (
-    <Modal title={`${{ assign: 'Assign', priority: 'Set priority of', tag: 'Tag', category: 'Reclassify', archive: 'Archive', call_status: 'Set the calling status of' }[kind]} ${count} lead${count === 1 ? '' : 's'}`} onClose={onClose}
+    <Modal title={`${{ assign: 'Assign', priority: 'Set priority of', tag: 'Tag', category: 'Reclassify', archive: 'Archive', call_status: 'Set the status of' }[kind]} ${count} lead${count === 1 ? '' : 's'}`} onClose={onClose}
       footer={<><button type="button" className="btn" onClick={onClose}>Cancel</button><button type="button" className="btn btn-primary" disabled={(kind !== 'archive' && !value) || (needsReason && reason.trim().length < 3)} onClick={() => onRun(kind, kind === 'assign' ? Number(value) : value, reason)}>Apply</button></>}>
       <div className="stack">
         {kind === 'assign' && <select className="select" value={value} onChange={(e) => setValue(e.target.value)}><option value="">Choose…</option>{meta.users.filter((u) => u.is_active).map((u) => <option key={u.id} value={u.id}>{u.full_name}</option>)}</select>}

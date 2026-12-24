@@ -4045,6 +4045,23 @@ button.mkt-tcard:hover, button.mkt-tcard.is-selected { border-color: #073F2A; bo
 .lead-head { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: 12px 24px; }
 .lead-head h1 { overflow-wrap: anywhere; }
 .lead-head-select { width: auto; max-width: 200px; height: 30px; padding-top: 0; padding-bottom: 0; font-size: 12.5px; }
+/* where the lead stands: the status badge, as a dropdown */
+.lead-stage { position: relative; display: inline-flex; align-items: center; max-width: 100%; min-width: 0; }
+.lead-stage .call-status-dot { position: absolute; left: 11px; pointer-events: none; }
+.lead-stage .select {
+  field-sizing: content; width: auto; max-width: 100%; height: 30px; padding-top: 0; padding-bottom: 0; padding-left: 25px;
+  border-radius: 999px; border-color: color-mix(in srgb, var(--status-color) 45%, var(--border)); background-color: color-mix(in srgb, var(--status-color) 12%, var(--surface));
+  font-size: 12.5px; font-weight: 600; text-overflow: ellipsis;
+}
+.lead-stage svg { position: absolute; right: 10px; transform: rotate(90deg); color: var(--ink-muted); pointer-events: none; }
+.lead-stage + .btn-link { align-self: center !important; margin-right: 6px; font-size: 12.5px; }
+.status-choices { margin: 0; padding: 0; list-style: none; border: 1px solid var(--border); border-radius: var(--radius); }
+.status-choices li { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 12px; padding: 8px 12px; }
+.status-choices li + li { border-top: 1px solid var(--border); }
+@media (max-width: 640px) {
+  .lead-stage .select { height: 38px; }
+  .status-choices .grow { flex-basis: 100%; }
+}
 .lead-line { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 24px; }
 .lead-line-title { overflow-wrap: anywhere; }
 .lead-details { display: grid; grid-template-columns: 1fr 1fr; gap: 18px 40px; margin: 0; padding: 18px 20px; }

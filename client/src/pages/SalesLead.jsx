@@ -7,17 +7,18 @@ import { api } from '../api/client.js';
 import { useAuth, useToast } from '../state/AppState.jsx';
 import { Badge, EmptyState, Field, Icon, Modal, Spinner, Who } from '../components/ui.jsx';
 import {
-  CallStatusBadge, CategoryBadge, DestinationBadge, DueBadge, FollowUpActions, FollowUpDialog, LeadStatusBadge,
+  CategoryBadge, DestinationBadge, DueBadge, FollowUpActions, FollowUpDialog,
   Stars, WhatsAppPanel,
 } from '../components/sales/parts.jsx';
 import { CallStatusForm } from '../components/sales/Calling.jsx';
 import { CallAction, ComplaintDialog } from '../components/sales/PhoneCall.jsx';
 import { CallDialog, LeadCalls, LocationSuggestions } from '../components/sales/LeadWork.jsx';
+import { LeadStage } from '../components/sales/LeadStage.jsx';
 import { LeadDetails, LeadName, LeadQualification } from '../components/sales/LeadDetails.jsx';
 import { agoWords, changedWords } from '../lib/leadDetails.js';
 import { exactTime, importedAttempts } from '../lib/crmWork.js';
 import {
-  CATEGORY, CHOOSABLE, FOLLOWUP_KIND, LEAD_STATUS, ROUTING_STATUS, dayOf, fieldValueLabel, handedOut, useSalesMeta, when,
+  CATEGORY, CHOOSABLE, FOLLOWUP_KIND, ROUTING_STATUS, dayOf, fieldValueLabel, forgetSalesMeta, handedOut, useSalesMeta, when,
 } from '../lib/sales.js';
 import { standingWords } from '../lib/broadcasts.js';
 import { useLibraryAccess } from '../lib/useLibraryAccess.js';
@@ -228,10 +229,13 @@ export default function SalesLead() {
   const navigate = useNavigate();
   const { can } = useAuth();
   const toast = useToast();
-  const { meta } = useSalesMeta();
+  const [lists, setLists] = useState(0);
+  const { meta } = useSalesMeta(lists);
   const [data, setData] = useState(null);
   const [dialog, setDialog] = useState(null);
   const [tab, setTab] = useState('timeline');
+  // a status renamed or recoloured shows at once, on the lead and in the lists
+  const refreshLists = () => { forgetSalesMeta(); setLists((v) => v + 1); load(); };
   const load = useCallback(() => api.sales.get(`/leads/${id}`).then(setData).catch((err) => setData({ error: err })), [id]);
   useEffect(() => { load(); }, [load]);
   // "How did it go?" from the call bar (or a link to #call-outcome) opens the outcome form
@@ -257,11 +261,6 @@ export default function SalesLead() {
   // a merged lead is changed on the one it was merged into
   const canEdit = data.can.edit && !lead.merged_into_id;
   const update = async (body, message) => { try { await api.sales.patch(`/leads/${lead.id}`, body); toast.success(message); load(); } catch (err) { toast.error(err); } };
-  const setStatus = (status) => {
-    const reason = ['DISQUALIFIED', 'NURTURE'].includes(status) ? window.prompt(status === 'DISQUALIFIED' ? 'Why is it disqualified?' : 'Why nurture, and when to come back?') : null;
-    if (['DISQUALIFIED', 'NURTURE'].includes(status) && !reason) return;
-    update({ status, disqualify_reason: reason, reason }, `Marked ${LEAD_STATUS[status].label.toLowerCase()}`);
-  };
   const route = async (category) => {
     const reason = window.prompt(`Classify as ${CATEGORY[category].label}. Why?`) || '';
     try { await api.sales.post(`/routing/leads/${lead.id}/route`, { category, reason }); toast.success(handedOut(meta, category) ? 'Queued for TeleCRM' : 'Now worked in TaskFlow'); load(); } catch (err) { toast.error(err); }
@@ -301,18 +300,14 @@ export default function SalesLead() {
           <div className="small"><Link to="/sales?tab=leads" className="btn-link crumb-link">Leads</Link> / {lead.ref}</div>
           <LeadName key={lead.id} lead={lead} canEdit={canEdit} onSaved={load} />
           <div className="row wrap" style={{ gap: 6 }}>
-            <CallStatusBadge lead={lead} /><Stars value={lead.rating} /><CategoryBadge category={lead.category} /><LeadStatusBadge status={lead.status} />
+            <LeadStage lead={lead} meta={meta} canEdit={canEdit && inTaskflow} openFollowUps={nextOpen.length} onChanged={load} onListsChanged={refreshLists} />
+            <Stars value={lead.rating} /><CategoryBadge category={lead.category} />
             {!inTaskflow && <DestinationBadge destination={lead.destination} />}
             {lead.is_archived && <Badge tone="critical">Archived{lead.archive_reason ? `: ${lead.archive_reason}` : ''}</Badge>}
             {lead.merged_into_id && <Link to={`/sales/leads/${lead.merged_into_id}`}><Badge tone="warning">Merged into another lead</Badge></Link>}
             {calling.opted_out && <Badge tone="critical" title={`Since ${when(calling.opted_out.created_at)}`}>{calling.opted_out.complaint ? 'Complained: do not call' : 'Asked not to be called'}</Badge>}
             {calling.no_messages && <Badge tone="warning">No WhatsApp or SMS</Badge>}
             {calling.do_not_record && <Badge>Calls not recorded</Badge>}
-            {inTaskflow && data.can.edit && lead.status !== 'CONVERTED' && (
-              <select className="select lead-head-select" aria-label="Status" value="" onChange={(e) => e.target.value && setStatus(e.target.value)}>
-                <option value="">Set stage…</option>{['CONTACTED', 'QUALIFYING', 'QUALIFIED', 'NURTURE', 'WON', 'DISQUALIFIED'].filter((s) => s !== lead.status).map((s) => <option key={s} value={s}>{LEAD_STATUS[s].label}</option>)}
-              </select>
-            )}
           </div>
         </div>
         <div className="stack-sm">
@@ -395,7 +390,7 @@ export default function SalesLead() {
         <div className="card card-pad stack-sm">
           {data.timeline.length === 0 ? <div className="empty small">Nothing yet.</div> : data.timeline.map((a) => (
             <div key={a.id} className={`sales-timeline-item${a.meta?.voided ? ' is-voided' : ''}`}>
-              <Badge tone={a.direction === 'INBOUND' ? 'good' : a.direction === 'OUTBOUND' ? 'brand' : 'neutral'}>{a.type === 'IMPORT_NOTE' ? 'imported' : String(a.type).toLowerCase().replace(/_/g, ' ')}</Badge>
+              <Badge tone={a.direction === 'INBOUND' ? 'good' : a.direction === 'OUTBOUND' ? 'brand' : 'neutral'}>{a.type === 'IMPORT_NOTE' ? 'imported' : a.type === 'CALL_STATUS' ? 'status' : String(a.type).toLowerCase().replace(/_/g, ' ')}</Badge>
               <div className="grow">
                 <div className="small row wrap" style={{ fontWeight: 600, gap: 6 }}>
                   {a.call_id ? <button type="button" className="btn-link" onClick={() => setDialog({ call: a.call_id })}>Call #{a.call_id}: {a.subject}</button> : a.type === 'EDIT' && a.meta?.fields?.length ? `${a.subject}: ${changedWords(a.meta.fields, meta.lead_fields)}` : a.subject}

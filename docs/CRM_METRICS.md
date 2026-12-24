@@ -95,7 +95,7 @@ visible lead, or to a visible deal when it has no lead.
 
 | Number | Counts |
 |---|---|
-| Leads by calling status | Leads captured in the period, grouped by their calling status today, or "No calling status yet". A cohort figure: it moves as those leads are called. Clicking a status opens those leads. |
+| Leads by status | Leads captured in the period, grouped by their status today. A lead nobody has worked is *Fresh*. A cohort figure: it moves as those leads are called. Clicking a status opens those leads. |
 | Calls | Calls logged in the period, by the person who made them: manual call logs, calls recorded by setting a calling status, and provider calls. Only calls on leads the viewer may see. |
 | Connected | Of those, calls that were answered (status completed, outcome not no-answer, busy or wrong number) |
 | Connect rate | Connected ÷ Calls |

@@ -379,7 +379,7 @@ export async function createLead(input, {
     }
     if (input.call_status_id || input.rating) {
       await client.query(
-        `UPDATE crm_leads SET call_status_id = $2, call_status_at = CASE WHEN $2::int IS NULL THEN NULL ELSE now() END,
+        `UPDATE crm_leads SET call_status_id = COALESCE($2, call_status_id), call_status_at = CASE WHEN $2::int IS NULL THEN NULL ELSE now() END,
                 call_status_by = CASE WHEN $2::int IS NULL THEN NULL ELSE $3::int END, call_status_source = CASE WHEN $2::int IS NULL THEN NULL ELSE $4 END,
                 rating = $5 WHERE id = $1`,
         [lead.id, input.call_status_id ?? null, actor?.id ?? null, channel === 'IMPORT' ? 'IMPORT' : 'USER', input.rating ?? null],
@@ -657,7 +657,8 @@ export async function updateLead(id, data, { actor, client: outer = null, origin
       if (data.status === 'CONVERTED') throw badRequest('Convert the lead to make it an opportunity');
       if (lead.status === 'CONVERTED') throw conflict('This lead is already converted; work the opportunity instead');
       if (data.status === 'DISQUALIFIED' && !cleanText(data.disqualify_reason || data.reason)) throw badRequest('Say why the lead is disqualified');
-      sets.push(`status = ${push(data.status)}`);
+      // the status that stands for the stage comes along (migration 056); a person or a rule set it, so an import leaves it be
+      sets.push(`status = ${push(data.status)}`, 'call_status_at = now()', `call_status_by = ${push(actor?.id ?? null)}`, `call_status_source = 'USER'`);
       if (data.status === 'DISQUALIFIED') sets.push(`disqualify_reason = ${push(cleanText(data.disqualify_reason || data.reason))}`);
       changed.status = data.status;
     }

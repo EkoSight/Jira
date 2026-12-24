@@ -22,7 +22,8 @@ const TOPICS = [
       'If they asked to be called at a time, pick it under Call back (In an hour, This evening, Tomorrow morning…). That replaces the automatic retry and appears in My Day.',
       'An interested lead that does not pick up stays interested: the status shows what happened this time, and nothing they told you earlier is undone.',
       'Write what was said — crops, shop, what they want, objections — and give stars if they are a strong prospect. Save and next takes you to the next lead; Skip for now leaves one for later.',
-      'Calling statuses, lost reasons and the order of the list are in Settings → Calling statuses & lost reasons. They started as TeleCRM’s, with the same names.',
+      'The coloured dropdown at the top of a lead’s page is the same list of statuses. Choosing one there saves it without logging a call; Won, Lost and others that close the lead ask first, because open follow-ups are cancelled.',
+      'To change the list, press Edit choices beside that dropdown (or Settings → Lead statuses & lost reasons): add, rename, reorder or remove statuses, including kinds of lost, and the lost reasons. A removed status stays on the leads that have it.',
     ],
   },
   {

@@ -76,7 +76,7 @@ export function dueState(dueAt, now = Date.now()) {
 /** The difference between the three things people mix up on a call. */
 export const STATUS_EXPLAINED = [
   ['Call outcome', 'What happened on this call: no answer, busy, spoke to them, interested…'],
-  ['Lead stage', 'Where the lead stands overall: new, contacted, qualifying, qualified, won or lost.'],
+  ['Lead status', 'Where the lead stands overall: fresh, interested, hot, won, lost and so on. A call’s outcome sets it; it can also be set on the lead’s page without a call.'],
   ['Deal stage', 'Where a sale stands once the lead becomes a deal: proposal, negotiation, won.'],
 ];
 export const NO_AUTOMATIC_WIN = 'A call never marks a lead won or creates revenue by itself. "Won" is a step someone takes on purpose.';

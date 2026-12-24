@@ -66,7 +66,7 @@ Settings can put retries before new leads.
 
 - **Call** opens the phone's dialler. TaskFlow does not record the call or
   read the phone's call log; that needs a calling provider (see Calls below).
-- **How did it go?** Choose a calling status:
+- **How did it go?** Choose a status:
   - *Didn't connect* (Ringing Not Responding, Busy): the lead comes back after
     3 hours or 1 hour, and stops after 6 tries so the caller can close it or
     book a callback.
@@ -82,7 +82,21 @@ Settings can put retries before new leads.
   now** leaves a lead for later in the session.
 - Managers can open someone else's call list.
 
-The same form is on every lead's page ("How did the call go?"). Several leads'
+The same form is on every lead's page ("How did the call go?"). The status can
+also be set without a call, from the coloured dropdown at the top of the page:
+no call or attempt is counted and the owner stays the same. Closing a lead there
+(Won, Job Seeker, Lost) asks first, because its open follow-ups are cancelled.
+
+**One list of statuses.** TeleCRM's statuses and TaskFlow's own stages are one
+list: Qualifying is *Interested*, Qualified is *Hot*, and *Contacted* and
+*Nurture* were added. **Edit choices** beside the dropdown (or **Settings → Lead
+statuses & lost reasons**) adds, renames, reorders and removes them, for people
+who can change CRM settings. Each status says where it leaves the lead (being
+tried, interested, ready to buy, keep warm, won or lost); lead views, reports
+and scoring go by that, whatever the status is called. A removed status stays on
+the leads that have it and can be brought back.
+
+Several leads'
 statuses can be changed at once from the lead list (no call is claimed for
 them).
 

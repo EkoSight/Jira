@@ -296,7 +296,7 @@ export async function saveLeadField(id, data, actor) {
  */
 export async function setCallStatus(leadId, {
   statusId, note = null, lostReason = null, callbackAt = null, callbackKind = 'CALLBACK', rating, logCall = true, durationSec = null, requestId = null,
-  callId = null, durationSource = 'TYPED', optOut = null,
+  callId = null, durationSource = 'TYPED', optOut = null, takeUnowned = true,
 }, { actor, source = 'USER', client: outer = null }) {
   const run = async (client) => {
     // the same submission twice (a double tap, a retry after a dropped answer,
@@ -316,8 +316,8 @@ export async function setCallStatus(leadId, {
     if (rating !== undefined && rating !== null && !(Number.isInteger(rating) && rating >= 1 && rating <= 5)) throw badRequest('A rating is one to five stars');
     const text = cleanText(note, 5000);
 
-    // whoever calls an unowned lead takes it
-    if (!lead.owner_user_id && actor?.id) {
+    // whoever calls an unowned lead takes it; setting its status is not calling it
+    if (!lead.owner_user_id && actor?.id && takeUnowned) {
       await reassignLead(client, leadId, { toUserId: actor.id, reason: 'Took it from the call queue', actor });
     }
     // a started call on this lead that nobody described yet is the call being described

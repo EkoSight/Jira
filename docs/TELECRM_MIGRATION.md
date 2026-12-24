@@ -25,7 +25,7 @@ account.
 
 | TeleCRM | TaskFlow | State |
 |---|---|---|
-| Leads with a status ("Ringing Not Responding", "Interested", "Lost"…) | **Calling statuses**, with the same 14 names. Each one says what happened on the call and where that leaves the lead. Editable in Settings → Calling statuses & lost reasons. | Ready |
+| Leads with a status ("Ringing Not Responding", "Interested", "Lost"…) | **Calling statuses**, with the same 14 names. Each one says what happened on the call and where that leaves the lead. Editable in Settings → Lead statuses & lost reasons. | Ready |
 | Lost reasons | Offered when *Lost* is chosen, and required. Editable list; a caller can also type their own. | Ready |
 | Rating | One to five stars on each lead. | Ready |
 | Add Lead form | **Leads → New lead** has TeleCRM's fields. Full name and mobile number are required; the rest is optional. Every dropdown can be edited, from the form or in Settings (lead fields; sources & campaigns). | Ready |

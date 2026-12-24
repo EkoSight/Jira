@@ -33,6 +33,24 @@ export const LEAD_STATUS = {
   DISQUALIFIED: { label: 'Lost', tone: 'critical' },
 };
 
+/**
+ * The statuses a lead can have, grouped as they are chosen: the call form
+ * leaves out the first group, since nobody is called without an outcome.
+ */
+export const STAGE_GROUPS = [
+  ['NONE', 'Not called yet'],
+  ['NOT_CONNECTED', 'Didn’t connect'],
+  ['CONNECTED', 'Spoke to them'],
+  ['CLOSE', 'Close the lead'],
+];
+export const closesLead = (status) => ['WON', 'DISQUALIFIED'].includes(status?.lifecycle);
+/** [key, label, statuses] per group; a removed status only where it is the lead's own. */
+export function stageGroups(statuses = [], currentId = null) {
+  const groupOf = (s) => (closesLead(s) ? 'CLOSE' : s.outcome);
+  const offered = statuses.filter((s) => s.is_active || s.id === currentId);
+  return STAGE_GROUPS.map(([key, label]) => [key, label, offered.filter((s) => groupOf(s) === key)]).filter(([, , list]) => list.length);
+}
+
 /** A lead field's answer in words: the choice labels, or the text as given. */
 export function fieldValueLabel(field, value) {
   if (value === null || value === undefined || value === '') return '';

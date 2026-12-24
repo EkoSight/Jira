@@ -81,10 +81,13 @@ router.post('/leads/:id/call-status', asyncHandler(async (req, res) => {
     // "Asked not to be called again", and "and no WhatsApp or SMS"
     opt_out: z.object({ calls: z.literal(true), messages: z.boolean().optional() }).nullable().optional(),
   }).parse(req.body);
+  // the status chosen on the lead page, with no call: for whoever may change the lead
+  if (d.log_call === false && !canWorkLead(req.currentUser, lead)) throw forbidden('Only the lead\'s owner, or someone who can assign leads, can change it');
   res.json(await setCallStatus(lead.id, {
     statusId: d.status_id, note: d.note ?? null, lostReason: d.lost_reason ?? null, callbackAt: d.callback_at || null, callbackKind: d.callback_kind || 'CALLBACK',
     rating: d.rating ?? undefined, logCall: d.log_call !== false, durationSec: d.duration_sec ?? null, requestId: d.request_id ?? null,
     callId: d.call_id ?? null, durationSource: d.duration_source || 'TYPED', optOut: d.opt_out ?? null,
+    takeUnowned: d.log_call !== false,
   }, { actor: req.currentUser }));
 }));
 
