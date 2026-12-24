@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { api } from '../../api/client.js';
 import { useToast } from '../../state/AppState.jsx';
 import { Badge, Field, Modal, Spinner } from '../ui.jsx';
-import { CATEGORY, CHOOSABLE } from '../../lib/sales.js';
+import { CATEGORY, CHOOSABLE, stageGroups } from '../../lib/sales.js';
 
 const LIFECYCLE = {
   NEW: 'New — not called yet', CONTACTED: 'Being tried', QUALIFYING: 'Interested, finding out more', QUALIFIED: 'Ready to buy',
@@ -11,7 +11,7 @@ const LIFECYCLE = {
 const OUTCOME = { NONE: 'No call (a starting status)', NOT_CONNECTED: 'Called, did not connect', CONNECTED: 'Spoke to them' };
 const TYPES = { TEXT: 'Short text', LONG_TEXT: 'Long text', SELECT: 'One choice', MULTI_SELECT: 'Several choices', NUMBER: 'Number', DATE: 'Date', DATETIME: 'Date and time', URL: 'Web address' };
 
-// ---------------------------------------------------------------- calling statuses and lost reasons
+// ---------------------------------------------------------------- lead statuses and lost reasons
 
 function StatusDialog({ status, onClose, onSaved }) {
   const toast = useToast();
@@ -28,7 +28,7 @@ function StatusDialog({ status, onClose, onSaved }) {
     } catch (err) { toast.error(err); }
   };
   return (
-    <Modal title={status ? `Edit “${status.label}”` : 'New calling status'} onClose={onClose}
+    <Modal title={status ? `Edit “${status.label}”` : 'New status'} onClose={onClose}
       footer={<><button type="button" className="btn" onClick={onClose}>Cancel</button><button type="button" className="btn btn-primary" disabled={f.label.trim().length < 2} onClick={save}>Save</button></>}>
       <div className="stack">
         <Field label="Name, as the team says it *"><input className="input" value={f.label} onChange={(e) => setF({ ...f, label: e.target.value })} placeholder="Switched off" /></Field>
@@ -48,61 +48,102 @@ function StatusDialog({ status, onClose, onSaved }) {
   );
 }
 
-export function CallingSettings({ meta, onSaved }) {
+const tries = (s) => (s.retry_after_minutes
+  ? `comes back after ${s.retry_after_minutes >= 120 ? `${Math.round(s.retry_after_minutes / 60)} h` : `${s.retry_after_minutes} min`}${s.max_attempts ? `, up to ${s.max_attempts} tries` : ''}` : null);
+
+/** The statuses a lead can have, grouped as they are offered: add, rename, reorder, remove. */
+export function StatusChoices({ onSaved }) {
   const toast = useToast();
   const [statuses, setStatuses] = useState(null);
   const [editing, setEditing] = useState(null);
-  const [reasons, setReasons] = useState((meta.settings.calling?.lostReasons || []).join('\n'));
-  const [newFirst, setNewFirst] = useState(meta.settings.calling?.newLeadsFirst !== false);
+  const close = useCallback(() => setEditing(null), []);
   const load = useCallback(() => api.sales.get('/call-statuses').then((r) => setStatuses(r.statuses)).catch(toast.error), [toast]);
   useEffect(() => { load(); }, [load]);
-  const move = async (i, d) => {
-    const ids = statuses.map((s) => s.id);
-    [ids[i], ids[i + d]] = [ids[i + d], ids[i]];
+  const swap = async (a, b) => {
+    const ids = statuses.map((s) => (s.id === a.id ? b.id : s.id === b.id ? a.id : s.id));
     try { const r = await api.sales.post('/call-statuses/order', { ids }); setStatuses(r.statuses); onSaved(); } catch (err) { toast.error(err); }
   };
   const flip = async (s) => { try { await api.sales.patch(`/call-statuses/${s.id}`, { is_active: !s.is_active }); load(); onSaved(); } catch (err) { toast.error(err); } };
-  const saveCalling = async () => {
+  if (!statuses) return <Spinner />;
+  const removed = statuses.filter((s) => !s.is_active);
+  const name = (s) => <span className="call-status" style={{ '--status-color': s.color || 'var(--ink-muted)' }}><span className="call-status-dot" aria-hidden="true" />{s.label}</span>;
+  return (
+    <div className="stack">
+      {stageGroups(statuses).map(([key, label, list]) => (
+        <div key={key} className="stack-xs">
+          <h4 className="small muted">{label}</h4>
+          <ul className="status-choices">
+            {list.map((s, i) => (
+              <li key={s.id}>
+                <div className="grow stack-xs">
+                  <div>{name(s)}</div>
+                  <div className="small muted">{[LIFECYCLE[s.lifecycle], tries(s), s.needs_reason && 'asks why', s.implies_category && `says: ${CATEGORY[s.implies_category].label}`].filter(Boolean).join(' · ')}</div>
+                </div>
+                <div className="row" style={{ gap: 4 }}>
+                  <button type="button" className="btn btn-sm btn-ghost" disabled={i === 0} aria-label={`Move ${s.label} up`} onClick={() => swap(s, list[i - 1])}>↑</button>
+                  <button type="button" className="btn btn-sm btn-ghost" disabled={i === list.length - 1} aria-label={`Move ${s.label} down`} onClick={() => swap(s, list[i + 1])}>↓</button>
+                  <button type="button" className="btn btn-sm" aria-label={`Edit ${s.label}`} onClick={() => setEditing(s)}>Edit</button>
+                  <button type="button" className="btn btn-sm btn-ghost" aria-label={`Remove ${s.label}`} onClick={() => flip(s)}>Remove</button>
+                </div>
+              </li>
+            ))}
+          </ul>
+        </div>
+      ))}
+      <div><button type="button" className="btn btn-sm btn-primary" onClick={() => setEditing({})}>Add a status</button></div>
+      {removed.length > 0 && (
+        <div className="stack-xs">
+          <h4 className="small muted">No longer offered</h4>
+          <p className="small muted">Leads that have one of these keep it, here and in reports.</p>
+          <div className="row wrap" style={{ gap: 8 }}>
+            {removed.map((s) => <span key={s.id} className="row" style={{ gap: 4 }}>{name(s)}<button type="button" className="btn btn-sm btn-ghost" aria-label={`Bring back ${s.label}`} onClick={() => flip(s)}>Bring back</button></span>)}
+          </div>
+        </div>
+      )}
+      {editing && <StatusDialog status={editing.id ? editing : null} onClose={close} onSaved={() => { load(); onSaved(); }} />}
+    </div>
+  );
+}
+
+/** The reasons offered when a lead is lost. */
+export function LostReasons({ meta, onSaved }) {
+  const toast = useToast();
+  const [reasons, setReasons] = useState((meta.settings.calling?.lostReasons || []).join('\n'));
+  const save = async () => {
     try {
-      await api.sales.put('/settings', { calling: { lostReasons: reasons.split('\n').map((r) => r.trim()).filter(Boolean), newLeadsFirst: newFirst } });
+      await api.sales.put('/settings', { calling: { lostReasons: reasons.split('\n').map((r) => r.trim()).filter(Boolean) } });
       toast.success('Saved'); onSaved();
     } catch (err) { toast.error(err); }
   };
-  if (!statuses) return <Spinner />;
+  return (
+    <div className="stack-sm">
+      <Field label="Reasons offered when a lead is lost" hint="One per line. People can also type their own."><textarea className="textarea" rows={7} value={reasons} onChange={(e) => setReasons(e.target.value)} /></Field>
+      <div><button type="button" className="btn btn-sm" onClick={save}>Save reasons</button></div>
+    </div>
+  );
+}
+
+export function CallingSettings({ meta, onSaved }) {
+  const toast = useToast();
+  const [newFirst, setNewFirst] = useState(meta.settings.calling?.newLeadsFirst !== false);
+  const saveOrder = async (value) => {
+    setNewFirst(value);
+    try { await api.sales.put('/settings', { calling: { newLeadsFirst: value } }); toast.success('Saved'); onSaved(); } catch (err) { setNewFirst(!value); toast.error(err); }
+  };
   return (
     <div className="stack">
       <section className="card">
-        <div className="card-head"><h3>Calling statuses</h3><button type="button" className="btn btn-sm btn-primary" onClick={() => setEditing({})}>New status</button></div>
+        <div className="card-head"><h3>Lead statuses</h3></div>
         <div className="card-pad stack-sm">
-          <p className="small muted">What a caller chooses after each call. Each status says what happened on the call and where that leaves the lead; the names are your team’s own (these started as TeleCRM’s). A status in use can be retired but not deleted, so old leads keep theirs.</p>
-          <div className="table-scroll">
-            <table className="data-table">
-              <thead><tr><th>Status</th><th>On the call</th><th>Leaves the lead</th><th>Retry</th><th /></tr></thead>
-              <tbody>{statuses.map((s, i) => (
-                <tr key={s.id} className={s.is_active ? '' : 'muted'}>
-                  <td><span className="call-status" style={{ '--status-color': s.color || 'var(--ink-muted)' }}><span className="call-status-dot" />{s.label}</span>{!s.is_active && <> <Badge>retired</Badge></>}{s.needs_reason && <div className="small muted">asks why</div>}{s.implies_category && <div className="small muted">says: {CATEGORY[s.implies_category].label}</div>}</td>
-                  <td className="small">{OUTCOME[s.outcome]}</td>
-                  <td className="small">{LIFECYCLE[s.lifecycle]}</td>
-                  <td className="small">{s.retry_after_minutes ? `after ${s.retry_after_minutes >= 120 ? `${Math.round(s.retry_after_minutes / 60)} h` : `${s.retry_after_minutes} min`}${s.max_attempts ? `, up to ${s.max_attempts} tries` : ''}` : '—'}</td>
-                  <td className="row" style={{ gap: 4, justifyContent: 'flex-end' }}>
-                    <button type="button" className="btn btn-sm btn-ghost" disabled={i === 0} aria-label={`Move ${s.label} up`} onClick={() => move(i, -1)}>↑</button>
-                    <button type="button" className="btn btn-sm btn-ghost" disabled={i === statuses.length - 1} aria-label={`Move ${s.label} down`} onClick={() => move(i, 1)}>↓</button>
-                    <button type="button" className="btn btn-sm" onClick={() => setEditing(s)}>Edit</button>
-                    <button type="button" className="btn btn-sm btn-ghost" onClick={() => flip(s)}>{s.is_active ? 'Retire' : 'Bring back'}</button>
-                  </td>
-                </tr>
-              ))}</tbody>
-            </table>
-          </div>
+          <p className="small muted">Where a lead stands, chosen after a call or on the lead’s page. The names are your team’s own (these started as TeleCRM’s); each says what happened and where that leaves the lead, which is what reports and the call list go by.</p>
+          <StatusChoices onSaved={onSaved} />
         </div>
       </section>
       <section className="card card-pad stack">
         <h3>Lost reasons and the call list</h3>
-        <Field label="Reasons offered when a lead is lost" hint="One per line. A caller can also type their own."><textarea className="textarea" rows={7} value={reasons} onChange={(e) => setReasons(e.target.value)} /></Field>
-        <label className="row small" style={{ gap: 6 }}><input type="checkbox" checked={newFirst} onChange={(e) => setNewFirst(e.target.checked)} /> In the call list, new leads come before retries (callbacks that are due always come first)</label>
-        <div><button type="button" className="btn btn-primary btn-sm" onClick={saveCalling}>Save</button></div>
+        <LostReasons meta={meta} onSaved={onSaved} />
+        <label className="row small" style={{ gap: 6 }}><input type="checkbox" checked={newFirst} onChange={(e) => saveOrder(e.target.checked)} /> In the call list, new leads come before retries (callbacks that are due always come first)</label>
       </section>
-      {editing && <StatusDialog status={editing.id ? editing : null} onClose={() => setEditing(null)} onSaved={() => { load(); onSaved(); }} />}
     </div>
   );
 }

@@ -11,12 +11,13 @@ import { CallingSettings, LeadFieldsSettings } from './SalesCallingSettings.jsx'
 import { Campaigns, Sources } from './SalesSources.jsx';
 import PhoneSettings from './PhoneSettings.jsx';
 import WaChatAdmin from './WaChatAdmin.jsx';
+import SheetLinks from './SheetLinks.jsx';
 
 const SECTIONS = [
-  ['setup', 'Setup checklist'], ['general', 'Visibility, routing & calendar'], ['calling', 'Calling statuses & lost reasons'],
+  ['setup', 'Setup checklist'], ['general', 'Visibility, routing & calendar'], ['calling', 'Lead statuses & lost reasons'],
   ['phones', 'Calls from company phones'], ['fields', 'Lead fields'],
   ['pipelines', 'Pipelines & stages'], ['assignment', 'Assignment'],
-  ['scoring', 'Scoring'], ['sources', 'Sources & campaigns'], ['capture', 'Website forms & API keys'], ['catalogue', 'Catalogue, approvals & rates'],
+  ['scoring', 'Scoring'], ['sources', 'Sources & campaigns'], ['capture', 'Website forms & API keys'], ['sheets', 'Google Sheets'], ['catalogue', 'Catalogue, approvals & rates'],
   ['integrations', 'Calls, WhatsApp & TeleCRM'], ['wa_chat', 'WhatsApp chat sync'], ['followups', 'Follow-up reminders & daily summary'], ['locations', 'Lead locations to review'],
   ['call_review', 'Repeated calls to review'], ['automation', 'Automation'], ['remediation', 'Existing records to classify'], ['targets', 'Targets'], ['audit', 'Audit log'],
 ];
@@ -39,8 +40,8 @@ function Setup({ meta, goTo }) {
   const s = meta.settings;
   const items = [
     ['general', 'Decide who sees what', s.visibility?.enforced ? `Sales agents see ${s.visibility?.agents === 'ALL' ? 'everything' : s.visibility?.agents === 'TEAM' ? 'their department’s records' : 'their own and shared records'}; managers see their departments.` : 'Record-level access is off: everyone with CRM access sees every record, as before. Recommended: agents see their own and shared records.', s.visibility?.enforced === true],
-    ['general', 'Work retailers, FPOs and farmers in TaskFlow', meta.tele_sales_here ? 'They are worked here: the retail pipeline, calling statuses and the call list. Import your TeleCRM leads from Sales CRM → Imports.' : 'They still go to TeleCRM. Switch on the day you stop using it (the subscription ends in January 2027).', meta.tele_sales_here],
-    ['calling', 'Check the calling statuses and lost reasons', `${(meta.call_statuses || []).filter((x) => x.is_active).length} statuses, as TeleCRM had them; rename, add or retire to match how the team works.`, true],
+    ['general', 'Work retailers, FPOs and farmers in TaskFlow', meta.tele_sales_here ? 'They are worked here: the retail pipeline, lead statuses and the call list. Import your TeleCRM leads from Sales CRM → Imports.' : 'They still go to TeleCRM. Switch on the day you stop using it (the subscription ends in January 2027).', meta.tele_sales_here],
+    ['calling', 'Check the lead statuses and lost reasons', `${(meta.call_statuses || []).filter((x) => x.is_active).length} statuses, TeleCRM’s and TaskFlow’s in one list; rename, add or remove to match how the team works.`, true],
     ['general', 'Confirm the calendar', s.calendar?.confirmed ? `${s.calendar.timezone}, ${s.calendar.currency}, working ${s.calendar.workStart}–${s.calendar.workEnd}` : 'Time zone, currency, financial year and working hours are proposed defaults until you confirm them.', Boolean(s.calendar?.confirmed)],
     ['remediation', 'Classify existing organizations', state.remediation.organizations.length ? `${state.remediation.organizations.length} existing organization(s) have no confirmed category yet (${state.remediation.organizations.filter((o) => o.flagged).length} look like retailers or FPOs).` : 'Every organization has a confirmed category.', state.remediation.organizations.length === 0],
     ['pipelines', 'Review the two pipelines', 'Stage names, probabilities, required fields and approval gates.', true],
@@ -729,7 +730,7 @@ function Audit() {
 // ---------------------------------------------------------------- imports
 
 const IMPORT_FIELD_LABEL = {
-  call_status: 'Calling status', lost_reason: 'Lost reason', rating: 'Rating (1–5)', notes: 'Notes (go on the timeline)', modified_at: 'Last modified',
+  call_status: 'Lead status', lost_reason: 'Lost reason', rating: 'Rating (1–5)', notes: 'Notes (go on the timeline)', modified_at: 'Last modified',
   whatsapp_optin: 'WhatsApp opt-in (yes records one)',
   owner_email: 'Owner email', captured_at: 'Captured on', external_id: 'Id in the other system', source_system: 'Other system', tags: 'Tags or lists',
 };
@@ -797,7 +798,7 @@ export function Imports({ meta }) {
           {preset && (
             <div className="mkt-callout small stack-xs">
               <strong>This is a {PRESET_NAME[preset]} export.</strong>
-              <span>It is read as {PRESET_NAME[preset]} writes it: “-” and “_” mean blank, dates are day/month/year in India time, its statuses become calling statuses, the form’s questions become lead fields (Hindi and English answers alike), the agent’s notes go on each lead’s timeline, and its lead id lets a later export update the same leads instead of adding them again.</span>
+              <span>It is read as {PRESET_NAME[preset]} writes it: “-” and “_” mean blank, dates are day/month/year in India time, its statuses become lead statuses, the form’s questions become lead fields (Hindi and English answers alike), the agent’s notes go on each lead’s timeline, and its lead id lets a later export update the same leads instead of adding them again.</span>
               {upload?.preset_ignored?.length > 0 && <span className="muted">Left out on purpose: {upload.preset_ignored.join(', ')} (the assignee is matched by email; the manager columns are empty).</span>}
             </div>
           )}
@@ -878,6 +879,7 @@ export function SalesSettings({ meta, onSaved, initial }) {
         {current === 'scoring' && <Scoring />}
         {current === 'sources' && <div className="grid-2"><Sources meta={meta} onSaved={onSaved} /><Campaigns meta={meta} onSaved={onSaved} /></div>}
         {current === 'capture' && <Capture meta={meta} />}
+        {current === 'sheets' && <SheetLinks meta={meta} />}
         {current === 'catalogue' && <Catalogue meta={meta} />}
         {current === 'integrations' && <><Integrations /><BroadcastSettings meta={meta} onSaved={onSaved} /></>}
         {current === 'wa_chat' && <WaChatAdmin meta={meta} onSaved={onSaved} goTo={(sec, tab) => { setPhonesTab(tab || null); setSection(sec); }} />}

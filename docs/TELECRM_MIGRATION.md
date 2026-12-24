@@ -25,7 +25,7 @@ account.
 
 | TeleCRM | TaskFlow | State |
 |---|---|---|
-| Leads with a status ("Ringing Not Responding", "Interested", "Lost"…) | **Calling statuses**, with the same 14 names. Each one says what happened on the call and where that leaves the lead. Editable in Settings → Calling statuses & lost reasons. | Ready |
+| Leads with a status ("Ringing Not Responding", "Interested", "Lost"…) | **Calling statuses**, with the same 14 names. Each one says what happened on the call and where that leaves the lead. Editable in Settings → Lead statuses & lost reasons. | Ready |
 | Lost reasons | Offered when *Lost* is chosen, and required. Editable list; a caller can also type their own. | Ready |
 | Rating | One to five stars on each lead. | Ready |
 | Add Lead form | **Leads → New lead** has TeleCRM's fields. Full name and mobile number are required; the rest is optional. Every dropdown can be edited, from the form or in Settings (lead fields; sources & campaigns). | Ready |
@@ -44,7 +44,8 @@ account.
 | WhatsApp messages and templates | WhatsApp Business Platform (Meta Cloud API): templates, the 24-hour window, opt-outs, and automation sends. | Built; **needs Meta credentials** (Q2) |
 | WhatsApp chat sync (salespeople's own WhatsApp chats with leads) | Chats come in by chat file (WhatsApp's "Export chat", shared to TaskFlow or added on the lead) or, on numbers connected through the WhatsApp Business Platform with coexistence, automatically. Chips, filters by salesperson and number, a report, and privacy rules. TeleCRM's Chrome extension route is **not** built (it needs a written yes). See `docs/WHATSAPP_CHAT_SYNC.md`. | Chat file: built, **off until switched on**. Automatic: built to Meta's documentation, **needs Meta or a partner**; not tried with a real number |
 | Bulk WhatsApp / SMS campaigns to a list | Not built. Automation can send a template to each lead that meets a condition. Email campaigns exist in Email marketing. | **Not built** |
-| Direct connectors (Facebook Lead Ads, IndiaMART, JustDial, Google Sheets) | No direct connectors. Point the platform's webhook, or a Zapier/Make step, at the capture API. | Ready through the API |
+| Leads from a Google Sheet | A script pasted into the sheet sends each new row (`docs/CRM_GUIDE.md`, "Google Sheets"). | Built; not yet tried on a real sheet |
+| Direct connectors (Facebook Lead Ads, IndiaMART, JustDial) | No direct connectors. Point the platform's webhook, or a Zapier/Make step, at the capture API. | Ready through the API |
 
 ## 2. What changed in TaskFlow
 

@@ -3,19 +3,12 @@ import { Link } from 'react-router-dom';
 import { api } from '../../api/client.js';
 import { useAuth, useToast } from '../../state/AppState.jsx';
 import { EmptyState, Field, Icon, Spinner } from '../ui.jsx';
-import { fieldValueLabel, phoneLabel, toIso, when } from '../../lib/sales.js';
+import { closesLead, fieldValueLabel, phoneLabel, stageGroups, toIso, when } from '../../lib/sales.js';
 import { newRequestId } from '../../lib/attendance.js';
 import { NO_AUTOMATIC_WIN, STATUS_EXPLAINED, exactTime } from '../../lib/crmWork.js';
 import { CategoryBadge, CallStatusBadge, Stars } from './parts.jsx';
 import { CallAction, useCallSession } from './PhoneCall.jsx';
 import { estimateMinutes, lengthWords } from '../../lib/phoneCalls.js';
-
-const GROUPS = [
-  ['NOT_CONNECTED', 'Didn’t connect'],
-  ['CONNECTED', 'Spoke to them'],
-  ['CLOSE', 'Close the lead'],
-];
-const groupOf = (s) => (['WON', 'DISQUALIFIED'].includes(s.lifecycle) ? 'CLOSE' : s.outcome === 'NONE' ? null : s.outcome);
 
 /** Times a callback is usually booked for, in the person's own clock. */
 function callbackChoices() {
@@ -41,16 +34,32 @@ export function useUnsavedWarning(dirty) {
   }, [dirty]);
 }
 
-/** What a call outcome, a lead stage and a deal stage each mean. */
+/** What a call outcome, a lead's status and a deal's stage each mean. */
 export function StatusExplainer() {
   return (
     <details className="small explainer">
-      <summary>Call outcome, lead stage, deal stage: what is the difference?</summary>
+      <summary>Call outcome, lead status, deal stage: what is the difference?</summary>
       <dl className="explainer-list">
         {STATUS_EXPLAINED.map(([term, text]) => <div key={term}><dt>{term}</dt><dd>{text}</dd></div>)}
       </dl>
       <p className="muted">{NO_AUTOMATIC_WIN}</p>
     </details>
+  );
+}
+
+/** Why a lead is lost: one of the team's reasons, or typed. `onChange` gets the words. */
+export function LostReason({ meta, onChange }) {
+  const [reason, setReason] = useState('');
+  const [other, setOther] = useState('');
+  // asked afresh each time it comes up, so a reason picked before is never sent unseen
+  useEffect(() => { onChange(''); }, [onChange]);
+  return (
+    <Field label="Why? *">
+      <select className="select" value={reason} onChange={(e) => { setReason(e.target.value); onChange(e.target.value === '__other' ? other.trim() : e.target.value); }}>
+        <option value="">Choose a reason</option>{(meta.settings?.calling?.lostReasons || []).map((r) => <option key={r} value={r}>{r}</option>)}<option value="__other">Something else…</option>
+      </select>
+      {reason === '__other' && <input className="input" style={{ marginTop: 6 }} aria-label="What happened" value={other} onChange={(e) => { setOther(e.target.value); onChange(e.target.value.trim()); }} placeholder="What happened" />}
+    </Field>
   );
 }
 
@@ -69,11 +78,11 @@ export function StatusExplainer() {
  */
 export function CallStatusForm({ lead, meta, onDone, onDirty, submitLabel = 'Save', frame }) {
   const toast = useToast();
-  const statuses = (meta.call_statuses || []).filter((s) => s.is_active && groupOf(s));
+  const groups = stageGroups(meta.call_statuses).filter(([g]) => g !== 'NONE');
+  const statuses = groups.flatMap(([, , list]) => list);
   const [statusId, setStatusId] = useState(null);
   const [note, setNote] = useState('');
-  const [reason, setReason] = useState('');
-  const [otherReason, setOtherReason] = useState('');
+  const [lostReason, setLostReason] = useState('');
   const [callback, setCallback] = useState('');
   const [rating, setRating] = useState(lead.rating || null);
   const [saving, setSaving] = useState(false);
@@ -93,11 +102,9 @@ export function CallStatusForm({ lead, meta, onDone, onDirty, submitLabel = 'Sav
     if (!minutesTyped && active?.estimate && measured === null) setMinutes(String(estimateMinutes(active.estimate)));
   }, [active?.estimate, measured, minutesTyped]);
   const status = statuses.find((s) => s.id === statusId);
-  const reasons = meta.settings?.calling?.lostReasons || [];
-  const lostReason = reason === '__other' ? otherReason.trim() : reason;
-  const closes = status && ['WON', 'DISQUALIFIED'].includes(status.lifecycle);
+  const closes = closesLead(status);
   const clear = () => {
-    setStatusId(null); setNote(''); setReason(''); setOtherReason(''); setCallback('');
+    setStatusId(null); setNote(''); setLostReason(''); setCallback('');
     setMinutes(''); setMinutesTyped(false); setStopCalls(false); setStopMessages(false);
   };
   useEffect(() => { clear(); setSaved(null); setRating(lead.rating || null); requestId.current = newRequestId(); }, [lead.id]);
@@ -157,30 +164,19 @@ export function CallStatusForm({ lead, meta, onDone, onDirty, submitLabel = 'Sav
           </span>
         </div>
       )}
-      {GROUPS.map(([g, label]) => {
-        const list = statuses.filter((s) => groupOf(s) === g);
-        if (!list.length) return null;
-        return (
-          <div key={g} className="stack-xs">
-            <span className="small muted" id={`call-group-${g}`}>{label}</span>
-            <div className="row wrap" style={{ gap: 6 }} role="radiogroup" aria-labelledby={`call-group-${g}`}>
-              {list.map((s) => (
-                <button key={s.id} type="button" role="radio" aria-checked={statusId === s.id}
-                  className={`kind-chip call-chip${statusId === s.id ? ' is-active' : ''}`} style={{ '--status-color': s.color || 'var(--brand)' }}
-                  onClick={() => { setStatusId(s.id); setSaved(null); }}>{s.label}</button>
-              ))}
-            </div>
+      {groups.map(([g, label, list]) => (
+        <div key={g} className="stack-xs">
+          <span className="small muted" id={`call-group-${g}`}>{label}</span>
+          <div className="row wrap" style={{ gap: 6 }} role="radiogroup" aria-labelledby={`call-group-${g}`}>
+            {list.map((s) => (
+              <button key={s.id} type="button" role="radio" aria-checked={statusId === s.id}
+                className={`kind-chip call-chip${statusId === s.id ? ' is-active' : ''}`} style={{ '--status-color': s.color || 'var(--brand)' }}
+                onClick={() => { setStatusId(s.id); setSaved(null); }}>{s.label}</button>
+            ))}
           </div>
-        );
-      })}
-      {status?.needs_reason && (
-        <Field label="Why? *">
-          <select className="select" value={reason} onChange={(e) => setReason(e.target.value)}>
-            <option value="">Choose a reason</option>{reasons.map((r) => <option key={r} value={r}>{r}</option>)}<option value="__other">Something else…</option>
-          </select>
-          {reason === '__other' && <input className="input" style={{ marginTop: 6 }} value={otherReason} onChange={(e) => setOtherReason(e.target.value)} placeholder="What happened" />}
-        </Field>
-      )}
+        </div>
+      ))}
+      {status?.needs_reason && <LostReason meta={meta} onChange={setLostReason} />}
       {active && (
         <div className="call-for small" role="status">
           For the call started <span className="tnum">{exactTime(active.dialledAt)}</span>

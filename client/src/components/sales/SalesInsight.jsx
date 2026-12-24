@@ -328,7 +328,7 @@ export function Reports({ meta }) {
                   </div>
                 </section>
               )}
-              <h3 className="small">Leads captured in the period, by calling status now</h3>
+              <h3 className="small">Leads captured in the period, by status now</h3>
               <div className="call-bars">
                 {(() => {
                   const max = Math.max(1, ...data.statuses.map((s) => s.leads));

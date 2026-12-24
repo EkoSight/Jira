@@ -100,7 +100,7 @@ export const IMPORT_FIELDS = {
 const norm = (h) => String(h || '').trim().toLowerCase().replace(/[_\s]+/g, ' ');
 
 /** TeleCRM's export columns, and what each fills. A "cf:" field is a lead field. */
-const TELECRM_COLUMNS = {
+export const TELECRM_COLUMNS = {
   'status': 'call_status', 'lost reason': 'lost_reason', 'rating': 'rating', 'assignee emailid': 'owner_email', 'full name': 'contact_name',
   'mobile number': 'phone', 'first call descripton': 'notes', 'first call description': 'notes',
   'you are associated with agriculture as': 'cf:agri_role', 'service needed': 'cf:service_needed', 'state lead belongs to': 'state',
@@ -210,7 +210,7 @@ const pick = (raw, mapping, field, options = {}) => {
   return t;
 };
 
-async function lookups() {
+export async function lookups() {
   const [{ rows: users }, { rows: sources }, { rows: campaigns }, statuses, fields, settings] = await Promise.all([
     query('SELECT id, lower(email) AS email, is_active FROM users'),
     query('SELECT id, key, lower(name) AS name FROM crm_sources'),
@@ -235,7 +235,7 @@ async function lookups() {
 // a district or city typed all in lower case is given capitals; anything else is kept as typed
 const tidyPlace = (v) => (v && v === v.toLowerCase() ? v.replace(/\b([a-z])/g, (c) => c.toUpperCase()) : v);
 
-function leadRow(raw, mapping, options, look) {
+export function leadRow(raw, mapping, options, look) {
   const errors = [];
   const warnings = [];
   const notes = [];

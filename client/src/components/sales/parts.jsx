@@ -86,14 +86,6 @@ export function LeadFieldInput({ field: f, value: v, onChange, onEditChoices }) 
   );
 }
 
-/** Inputs for all the lead's own questions. */
-export function LeadFieldInputs({ fields, values, onChange }) {
-  return (
-    <div className="grid-2">
-      {fields.map((f) => <LeadFieldInput key={f.key} field={f} value={values?.[f.key]} onChange={(v) => onChange({ ...values, [f.key]: v })} />)}
-    </div>
-  );
-}
 export function LeadStatusBadge({ status }) {
   const s = LEAD_STATUS[status] || { label: status, tone: 'neutral' };
   return <Badge tone={s.tone}>{s.label}</Badge>;

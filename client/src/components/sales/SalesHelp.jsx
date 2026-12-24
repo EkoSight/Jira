@@ -22,7 +22,8 @@ const TOPICS = [
       'If they asked to be called at a time, pick it under Call back (In an hour, This evening, Tomorrow morning…). That replaces the automatic retry and appears in My Day.',
       'An interested lead that does not pick up stays interested: the status shows what happened this time, and nothing they told you earlier is undone.',
       'Write what was said — crops, shop, what they want, objections — and give stars if they are a strong prospect. Save and next takes you to the next lead; Skip for now leaves one for later.',
-      'Calling statuses, lost reasons and the order of the list are in Settings → Calling statuses & lost reasons. They started as TeleCRM’s, with the same names.',
+      'The coloured dropdown at the top of a lead’s page is the same list of statuses. Choosing one there saves it without logging a call; Won, Lost and others that close the lead ask first, because open follow-ups are cancelled.',
+      'To change the list, press Edit choices beside that dropdown (or Settings → Lead statuses & lost reasons): add, rename, reorder or remove statuses, including kinds of lost, and the lost reasons. A removed status stays on the leads that have it.',
     ],
   },
   {
@@ -137,6 +138,7 @@ const TOPICS = [
       'A message stuck at “Accepted, waiting for status” means Meta has it but has not reported back; check the webhook subscription. “Failed” shows Meta’s reason. Retry only resends messages Meta never accepted.',
       'Calls: manual logging always works. Exotel click-to-call needs EXOTEL_* variables and your phone number on your profile. Any other phone system can post signed events to the call webhook.',
       'Website forms and ad platforms: use the hosted form, or POST JSON to the capture API with a key from Settings → Website forms & API keys. Send an idempotency_key or external_id so retries do not duplicate.',
+      'Google Sheets: Settings → Google Sheets gives a script to paste into the sheet once. After that every new row becomes a lead, or a note on the lead that already has that mobile number. The sheet’s TaskFlow column says what happened to each row; “Check” rows need putting right, then clear that cell to send them again. Older rows are brought in by date from the sheet’s TaskFlow menu.',
       'TeleCRM: export the leads from TeleCRM (all columns) and upload the file in Sales CRM → Imports. TaskFlow recognises it and reads it as TeleCRM writes it. Import again later (for example the last export before the subscription ends): leads already brought over are updated by their TeleCRM id, never duplicated, and a status someone has changed in TaskFlow since is kept.',
     ],
   },

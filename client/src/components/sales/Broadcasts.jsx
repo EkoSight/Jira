@@ -157,9 +157,9 @@ function ListEditor({ meta, filters, onChange, disabled }) {
             <option value="">Any source</option>{meta.sources.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
           </select>
         </label>
-        <label className="field"><span className="field-label">Calling status</span>
+        <label className="field"><span className="field-label">Lead status</span>
           <select className="select" value={filters.call_status_id || ''} onChange={set('call_status_id')} disabled={disabled}>
-            <option value="">Any calling status</option><option value="none">No status yet</option>
+            <option value="">Any status</option><option value="none">No status yet</option>
             {(meta.call_statuses || []).map((s) => <option key={s.id} value={s.id}>{s.label}</option>)}
           </select>
         </label>

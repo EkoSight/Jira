@@ -1,5 +1,6 @@
 import crypto from 'node:crypto';
 import express, { Router } from 'express';
+import { z } from 'zod';
 import { config } from '../config.js';
 import { asyncHandler } from '../lib/errors.js';
 import { escapeHtml as e } from '../lib/emailRender.js';
@@ -13,6 +14,7 @@ import { sendRecording } from '../services/sales/callRecordings.js';
 import { sendApp } from '../services/sales/phoneDevices.js';
 import { salesSettings } from '../services/sales/core.js';
 import { chatSyncNotice } from '../services/sales/waChatSync.js';
+import { SHEET_BATCH, checkSheet, receiveSheetRows, sheetAllowed } from '../services/sales/sheetLeads.js';
 import { partnerSecretMatches } from '../services/sales/waChatSyncWebhook.js';
 
 /**
@@ -58,6 +60,30 @@ router.post('/hooks/:key', json, form, async (req, res) => {
     fail(res, err);
   }
 });
+
+// ---------------------------------------------------------------- a linked Google Sheet
+
+const headings = z.array(z.string().max(2000)).min(1).max(200);
+const sheetRows = z.object({
+  header: headings,
+  rows: z.array(z.object({ row: z.number().int().positive(), values: z.array(z.string().max(5000)).max(200) })).min(1).max(SHEET_BATCH),
+  old: z.boolean().default(false),
+});
+
+/** What the sheet's script reaches, with the sheet's own key in the header. */
+const fromSheet = (schema, run) => async (req, res) => {
+  try {
+    const key = await keyFromRequest(req.get('authorization'), { sheet: true });
+    sheetAllowed(key);
+    const read = schema.safeParse(req.body);
+    if (!read.success) return res.status(400).json({ error: `The sheet's rows could not be read (at most ${SHEET_BATCH} at a time)` });
+    return res.json(await run(key, read.data));
+  } catch (err) {
+    return fail(res, err);
+  }
+};
+router.post('/sheet/check', fromSheet(z.object({ header: headings }), (key, body) => checkSheet(body.header)));
+router.post('/sheet', fromSheet(sheetRows, receiveSheetRows));
 
 // ---------------------------------------------------------------- provider webhooks
 

@@ -379,7 +379,7 @@ export async function createLead(input, {
     }
     if (input.call_status_id || input.rating) {
       await client.query(
-        `UPDATE crm_leads SET call_status_id = $2, call_status_at = CASE WHEN $2::int IS NULL THEN NULL ELSE now() END,
+        `UPDATE crm_leads SET call_status_id = COALESCE($2, call_status_id), call_status_at = CASE WHEN $2::int IS NULL THEN NULL ELSE now() END,
                 call_status_by = CASE WHEN $2::int IS NULL THEN NULL ELSE $3::int END, call_status_source = CASE WHEN $2::int IS NULL THEN NULL ELSE $4 END,
                 rating = $5 WHERE id = $1`,
         [lead.id, input.call_status_id ?? null, actor?.id ?? null, channel === 'IMPORT' ? 'IMPORT' : 'USER', input.rating ?? null],
@@ -600,6 +600,22 @@ const EDITABLE = ['organization_name', 'contact_name', 'designation', 'email', '
   'whatsapp_phone'];
 
 /**
+ * "Details updated" on the timeline. Details are saved one at a time on the
+ * lead page, so a person's next change within 15 minutes, with nothing recorded
+ * in between, goes on the same line.
+ */
+async function logLeadEdit(client, leadId, names, actor) {
+  const { rows } = await client.query('SELECT id, type, actor_id, meta, occurred_at > now() - interval \'15 minutes\' AS recent FROM crm_lead_activities WHERE lead_id = $1 ORDER BY id DESC LIMIT 1', [leadId]);
+  const last = rows[0];
+  if (!actor?.id || last?.type !== 'EDIT' || last.actor_id !== actor.id || !last.recent) {
+    await logLeadActivity(client, leadId, { type: 'EDIT', subject: 'Details updated', actorId: actor?.id ?? null, meta: { fields: names } });
+    return;
+  }
+  await client.query('UPDATE crm_lead_activities SET occurred_at = now(), meta = $2 WHERE id = $1', [last.id, { ...last.meta, fields: [...new Set([...(last.meta?.fields || []), ...names])] }]);
+  await client.query('UPDATE crm_leads SET last_activity_at = GREATEST(COALESCE(last_activity_at, now()), now()) WHERE id = $1', [leadId]);
+}
+
+/**
  * Edits a lead. A category change goes through the boundary; an owner change
  * is a recorded reassignment; status changes keep their rules (disqualifying
  * needs a reason; "converted" only happens through conversion).
@@ -641,7 +657,8 @@ export async function updateLead(id, data, { actor, client: outer = null, origin
       if (data.status === 'CONVERTED') throw badRequest('Convert the lead to make it an opportunity');
       if (lead.status === 'CONVERTED') throw conflict('This lead is already converted; work the opportunity instead');
       if (data.status === 'DISQUALIFIED' && !cleanText(data.disqualify_reason || data.reason)) throw badRequest('Say why the lead is disqualified');
-      sets.push(`status = ${push(data.status)}`);
+      // the status that stands for the stage comes along (migration 056); a person or a rule set it, so an import leaves it be
+      sets.push(`status = ${push(data.status)}`, 'call_status_at = now()', `call_status_by = ${push(actor?.id ?? null)}`, `call_status_source = 'USER'`);
       if (data.status === 'DISQUALIFIED') sets.push(`disqualify_reason = ${push(cleanText(data.disqualify_reason || data.reason))}`);
       changed.status = data.status;
     }
@@ -655,13 +672,15 @@ export async function updateLead(id, data, { actor, client: outer = null, origin
       sets.push('updated_at = now()', `updated_by = ${push(actor?.id ?? null)}`);
       await client.query(`UPDATE crm_leads SET ${sets.join(', ')} WHERE id = $1`, params);
     }
-    if (Object.keys(changed).length) {
+    // what changed, an answer to one of the lead's own questions by its key
+    const names = Object.keys(changed).flatMap((k) => (k === 'custom_fields' ? Object.keys(changed[k] || {}).map((f) => `custom_fields.${f}`) : k));
+    if (changed.status) {
       await logLeadActivity(client, id, {
-        type: changed.status ? 'STATUS' : 'EDIT', subject: changed.status ? `Status: ${changed.status.toLowerCase()}` : 'Details updated',
+        type: 'STATUS', subject: `Status: ${changed.status.toLowerCase()}`,
         body: changed.status === 'DISQUALIFIED' ? cleanText(data.disqualify_reason || data.reason) : null,
-        actorId: actor?.id ?? null, meta: { fields: Object.keys(changed) },
+        actorId: actor?.id ?? null, meta: { fields: names },
       });
-    }
+    } else if (names.length) await logLeadEdit(client, id, names, actor);
     if (data.category !== undefined && data.category !== lead.category) {
       const fresh = (await client.query('SELECT * FROM crm_leads WHERE id = $1', [id])).rows[0];
       await routeLead(client, fresh, { category: data.category, actor, channel: 'EDIT', reason: cleanText(data.reason) });

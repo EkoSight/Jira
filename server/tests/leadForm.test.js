@@ -9,6 +9,8 @@
  *       retired and can come back
  *   N4  event names typed as text become the event list, losing none
  *   N5  a TeleCRM file naming a new event adds it to the list
+ *   N7  the lead page saves one detail at a time: the others stay as they are,
+ *       and the timeline names what changed on one line per sitting
  */
 import test, { before, after } from 'node:test';
 import assert from 'node:assert/strict';
@@ -203,4 +205,47 @@ test('N6: the source and campaign can be changed on the lead, and the timeline n
   ok(await edit({ source_id: null, campaign_id: null }));
   const cleared = ok(await call('GET', `/sales/leads/${lead.id}`, { token: tokens.isha })).lead;
   assert.deepEqual([cleared.source_id, cleared.campaign_id], [null, null]);
+});
+
+test('N7: one detail at a time: the others stay, and the timeline keeps one line per sitting', async (t) => {
+  if (skip(t)) return;
+  const made = ok(await call('POST', '/sales/leads', { token: tokens.admin, body: { contact_name: 'Kamla Devi', phone: '9811122233', state: 'Bihar', owner_user_id: ids.isha } }), 201).lead;
+  const save = (token, body) => call('PATCH', `/sales/leads/${made.id}`, { token, body });
+  const edits = async () => (await query(`SELECT id, actor_id, meta->'fields' AS fields, occurred_at FROM crm_lead_activities WHERE lead_id = $1 AND type = 'EDIT' ORDER BY id`, [made.id])).rows;
+
+  // two people save different details, neither having seen the other's change
+  ok(await save(tokens.isha, { custom_fields: { shop_duration: '4 years' } }));
+  ok(await save(tokens.isha, { custom_fields: { lead_date: '2026-12-20T15:05' } }));
+  ok(await save(tokens.isha, { district: 'Patna' }));
+  const after = await lead('id = $1', [made.id]);
+  assert.deepEqual([after.custom_fields.shop_duration, after.custom_fields.lead_date, after.district, after.state, after.contact_name], ['4 years', '2026-12-20T15:05', 'Patna', 'Bihar', 'Kamla Devi']);
+  let lines = await edits();
+  assert.equal(lines.length, 1);
+  assert.deepEqual(lines[0].fields, ['custom_fields.shop_duration', 'custom_fields.lead_date', 'district']);
+  assert.equal(lines[0].occurred_at.getTime(), after.updated_at.getTime(), 'so "Last changed" can name who it was');
+
+  // someone else, then the first person again: a line each
+  ok(await save(tokens.admin, { email: 'kamla@example.com' }));
+  ok(await save(tokens.isha, { block: 'Danapur' }));
+  assert.deepEqual((await edits()).map((l) => l.fields.join()), ['custom_fields.shop_duration,custom_fields.lead_date,district', 'email', 'block']);
+  // after a note, and after a while
+  ok(await call('POST', `/sales/leads/${made.id}/activities`, { token: tokens.isha, body: { type: 'NOTE', subject: 'First call', body: 'Wants a price' } }), 201);
+  ok(await save(tokens.isha, { city: 'Patna' }));
+  await query(`UPDATE crm_lead_activities SET occurred_at = now() - interval '16 minutes' WHERE id = (SELECT max(id) FROM crm_lead_activities WHERE lead_id = $1)`, [made.id]);
+  ok(await save(tokens.isha, { pincode: '800001' }));
+  lines = await edits();
+  assert.deepEqual(lines.slice(3).map((l) => l.fields.join()), ['city', 'pincode']);
+
+  // clearing one; and what is refused leaves the lead and the timeline alone
+  ok(await save(tokens.isha, { district: null, custom_fields: { shop_duration: null } }));
+  assert.equal((await lead('id = $1', [made.id])).district, null);
+  assert.equal((await save(tokens.isha, { email: 'not an address' })).status, 400);
+  assert.ok([403, 404].includes((await save(tokens.ravi, { city: 'Gaya' })).status), 'not his lead');
+  const other = ok(await call('POST', '/sales/leads', { token: tokens.admin, body: { contact_name: 'Sita Devi', phone: '9811122244' } }), 201).lead;
+  ok(await save(tokens.isha, { phone: '9811122244' }));
+  const twin = await save(tokens.isha, { contact_name: 'Sita Devi' });
+  assert.equal(twin.status, 409);
+  assert.deepEqual([twin.body.details.duplicate.id, twin.body.details.duplicate.ref], [other.id, other.ref], 'the page links to it');
+  assert.equal((await lead('id = $1', [made.id])).contact_name, 'Kamla Devi');
+  assert.equal((await edits()).length, 5);
 });

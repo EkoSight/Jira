@@ -26,6 +26,8 @@ import {
   FOLLOWUP_SELECT, completeFollowUp, createFollowUp, handOffFollowUp, myDay, rescheduleFollowUp, snoozeFollowUp,
 } from '../services/sales/followups.js';
 import { createCaptureKey } from '../services/sales/capture.js';
+import { sheetKeys } from '../services/sales/sheetLeads.js';
+import { sheetScript } from '../services/sales/sheetScript.js';
 import { mergeRecords, previewMerge } from '../services/sales/merge.js';
 import { cleanLocation } from '../services/sales/location.js';
 import { chipsFor, endExtSessions, nextChatSyncSettings, readerContext } from '../services/sales/waChatSync.js';
@@ -706,7 +708,8 @@ router.patch('/campaigns/:id', requirePermission('crm.settings'), asyncHandler(a
 router.get('/capture/keys', settingsOnly, asyncHandler(async (req, res) => {
   const { rows } = await query(
     `SELECT k.id, k.name, k.prefix, k.entry_channel, k.is_active, k.last_used_at, k.created_at, k.revoked_at, s.name AS source_name, c.name AS campaign_name
-       FROM crm_capture_keys k LEFT JOIN crm_sources s ON s.id = k.source_id LEFT JOIN crm_campaigns c ON c.id = k.campaign_id ORDER BY k.created_at DESC`,
+       FROM crm_capture_keys k LEFT JOIN crm_sources s ON s.id = k.source_id LEFT JOIN crm_campaigns c ON c.id = k.campaign_id
+      WHERE k.entry_channel <> 'SHEET' ORDER BY k.created_at DESC`,
   );
   res.json({ keys: rows });
 }));
@@ -716,6 +719,15 @@ router.post('/capture/keys', settingsOnly, asyncHandler(async (req, res) => {
   const key = await createCaptureKey(data, req.currentUser);
   await recordAuditEvent(null, { action: 'CAPTURE_KEY_CREATED', entityType: 'CAPTURE_KEY', entityId: key.id, actorId: req.currentUser.id, summary: `${key.name} (${key.prefix}…)` });
   res.status(201).json({ key });
+}));
+// a linked Google Sheet: its key goes out once, inside the script to paste there
+router.get('/capture/sheets', settingsOnly, asyncHandler(async (req, res) => res.json({ sheets: await sheetKeys() })));
+router.post('/capture/sheets', settingsOnly, asyncHandler(async (req, res) => {
+  const data = z.object({ name: z.string().trim().min(2).max(80), campaign_id: z.number().int().positive().nullable().optional() }).parse(req.body);
+  const { key, ...sheet } = await createCaptureKey({ ...data, entry_channel: 'SHEET' }, req.currentUser);
+  await recordAuditEvent(null, { action: 'CAPTURE_KEY_CREATED', entityType: 'CAPTURE_KEY', entityId: sheet.id, actorId: req.currentUser.id, summary: `Google Sheet ${sheet.name} (${sheet.prefix}…)` });
+  const settings = await salesSettings();
+  res.status(201).json({ sheet, script: sheetScript({ key, timeZone: settings.calendar?.timezone || 'Asia/Kolkata' }) });
 }));
 router.post('/capture/keys/:id/revoke', settingsOnly, asyncHandler(async (req, res) => {
   await query('UPDATE crm_capture_keys SET is_active = FALSE, revoked_at = now(), revoked_by = $2 WHERE id = $1', [id(req.params.id), req.currentUser.id]);

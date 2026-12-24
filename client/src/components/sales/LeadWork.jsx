@@ -13,28 +13,14 @@ import { AttachRecording, ComplaintDialog, RecordingPlayer } from './PhoneCall.j
 
 export const emptyLocation = (lead = {}) => Object.fromEntries(LOCATION_FIELDS.map(([k]) => [k, lead?.[k] || '']));
 
-/** The location fields that changed, blank meaning "remove it". */
-export function locationChanges(form, lead = {}) {
-  const out = {};
-  for (const [k] of LOCATION_FIELDS) {
-    const v = String(form[k] ?? '').trim();
-    if (v !== String(lead?.[k] ?? '')) out[k] = v || null;
-  }
-  return out;
-}
-
 /** The state, chosen from the list or left blank. */
-export function StateField({ value, onChange, legacyState }) {
-  // a state saved before the list existed, and not in it, stays visible until changed
-  const unknownState = value.state && !INDIAN_STATES.includes(value.state);
+export function StateField({ value, onChange }) {
   return (
     <Field label="State or union territory">
       <select className="select" value={value.state} onChange={(e) => onChange({ ...value, state: e.target.value })}>
         <option value="">Not known</option>
-        {unknownState && <option value={value.state}>{value.state} (as recorded)</option>}
         {INDIAN_STATES.map((s) => <option key={s} value={s}>{s}</option>)}
       </select>
-      {legacyState && unknownState && <span className="small warning-text">“{value.state}” is not on the list of states; choose the right one.</span>}
     </Field>
   );
 }
@@ -60,20 +46,15 @@ export function DistrictField({ value, onChange }) {
   );
 }
 
-/**
- * Where the lead is; a PIN code is checked for shape only. With `addressOnly`,
- * the state and district are asked elsewhere on the form.
- */
-export function LocationFields({ value, onChange, legacyState, addressOnly = false }) {
+/** The address on the New lead form, which asks the state and district elsewhere; a PIN code is checked for shape only. */
+export function LocationFields({ value, onChange }) {
   const set = (k, v) => onChange({ ...value, [k]: v });
   const pin = pinProblem(value.pincode);
   return (
     <fieldset className="location-fields stack-sm">
-      <legend className="h3-like">{addressOnly ? 'Address' : 'Location'}</legend>
+      <legend className="h3-like">Address</legend>
       <p className="small muted">Fill in what they told you. Leave anything you do not know blank.</p>
       <div className="grid-2">
-        {!addressOnly && <StateField value={value} onChange={onChange} legacyState={legacyState} />}
-        {!addressOnly && <DistrictField value={value} onChange={onChange} />}
         <Field label="City, town or village"><input className="input" value={value.city} onChange={(e) => set('city', e.target.value)} /></Field>
         <Field label="Block or tehsil"><input className="input" value={value.block} onChange={(e) => set('block', e.target.value)} /></Field>
         <Field label="Address"><input className="input" value={value.address_line1} autoComplete="address-line1" onChange={(e) => set('address_line1', e.target.value)} placeholder="House, street, landmark" /></Field>

@@ -66,7 +66,7 @@ Settings can put retries before new leads.
 
 - **Call** opens the phone's dialler. TaskFlow does not record the call or
   read the phone's call log; that needs a calling provider (see Calls below).
-- **How did it go?** Choose a calling status:
+- **How did it go?** Choose a status:
   - *Didn't connect* (Ringing Not Responding, Busy): the lead comes back after
     3 hours or 1 hour, and stops after 6 tries so the caller can close it or
     book a callback.
@@ -82,7 +82,21 @@ Settings can put retries before new leads.
   now** leaves a lead for later in the session.
 - Managers can open someone else's call list.
 
-The same form is on every lead's page ("How did the call go?"). Several leads'
+The same form is on every lead's page ("How did the call go?"). The status can
+also be set without a call, from the coloured dropdown at the top of the page:
+no call or attempt is counted and the owner stays the same. Closing a lead there
+(Won, Job Seeker, Lost) asks first, because its open follow-ups are cancelled.
+
+**One list of statuses.** TeleCRM's statuses and TaskFlow's own stages are one
+list: Qualifying is *Interested*, Qualified is *Hot*, and *Contacted* and
+*Nurture* were added. **Edit choices** beside the dropdown (or **Settings → Lead
+statuses & lost reasons**) adds, renames, reorders and removes them, for people
+who can change CRM settings. Each status says where it leaves the lead (being
+tried, interested, ready to buy, keep warm, won or lost); lead views, reports
+and scoring go by that, whatever the status is called. A removed status stays on
+the leads that have it and can be brought back.
+
+Several leads'
 statuses can be changed at once from the lead list (no call is claimed for
 them).
 
@@ -110,7 +124,8 @@ lead. To record a quotation, payment or delivery, **Convert to deal**:
 | Move a follow-up | **Reschedule** asks for the new time and a reason; the reason stays on its history. **Snooze** hides it until a time you choose. |
 | Give a follow-up to someone | **Hand over** → person → reason (needs assign permission). They are told. |
 | Add a lead | **Leads → New lead**. Only the full name and mobile number are needed, whoever the lead is; every other field can be left blank. The agriculture answer (retailer, farmer, FPO…) says who it is, or choose it under More details. People who can change CRM settings have an **Edit choices** link under each dropdown to add, rename or remove its choices: a removed choice that leads still have stays on them and is no longer offered. Possible duplicates are shown before you save; nothing is merged without a person choosing to. |
-| Read a lead | Open it: every detail is on the page at once, in the order of the New lead form, with blank ones marked *Empty*. **Show less** folds the later ones and **Hide empty fields** leaves the blanks out; both are remembered on your device. Change details with **Edit**. The owner, stage and next follow-up are at the top; where it came from and who has owned it are under **Source & owners**. |
+| Read a lead | Open it: every detail is on the page at once, in the order of the New lead form. **Show less** folds the later ones away, and the blank ones are together under **Empty fields**; both are remembered on your device. The owner, stage and next follow-up are at the top; where it came from and who has owned it are under **Source & owners**. |
+| Change a lead's details | Click the detail (or its pencil), change it there and press **Save**; Enter saves and Esc cancels. The name is changed at the top of the page. A blank one is under **Empty fields** and moves up once filled in. Only that detail is saved, so two people can change different ones at the same time. The full name and mobile number cannot be blanked, and a number and name another lead already has are refused. Changing **First call description** adds a new note; the earlier one stays in the timeline. Fit, need, timeline, budget confirmed and decision maker are on the **Score** tab. The timeline says which details were changed, by whom. |
 | Say how a call went | Open the lead → **How did the call go?** The form opens over the page; closing it with something written asks first. Past calls are in the **Calls** tab. |
 | Qualify | Open the lead → **Convert to deal**. The organization, contact and deal are created, or linked to an existing organization. The lead keeps its source, history and follow-ups. |
 | Work a deal | The deal's **Sales** section holds CSR details, linked organizations, quotations, payments, delivery and renewal. A live deal always has a next action: what, who and by when. |
@@ -492,6 +507,56 @@ Create a form in **Settings → Website forms & API keys**, then link to
 `https://<your host>/api/taskflow/s/f/<form id>` or embed that page in an
 iframe. If the form has consent text, ticking it is required, and the text and
 time are stored with the lead.
+
+### Google Sheets
+
+Every new row in a linked sheet becomes a lead. TaskFlow never opens the
+sheet: a script inside it sends the rows, so TaskFlow does no work for a sheet
+nobody adds to.
+
+**Link a sheet:** **Settings → Google Sheets → Create link**, copy the script,
+and follow the steps shown there (Extensions → Apps Script → paste → Save →
+reload → **TaskFlow → Link this tab**). It lists the columns it recognised
+before you agree, and refuses a tab with no name or mobile number column.
+
+**What happens to a row**
+
+- A Google Form answer is sent at once. A typed or pasted row is found by a
+  check every 5 minutes and sent at the one after, once it has a name and a
+  number, so a half-typed row does not go.
+- A new mobile number makes a lead: dated by **Timestamp**, assigned by your
+  rules, category and source from the answers (Hindi or English).
+- A number a lead already has (as its mobile or its WhatsApp number, however it
+  is written) adds the note "Enquired again from …" and changes nothing else.
+- An answer that fits none of the choices is kept as a note.
+- Brackets, "Optional" and punctuation in a heading are ignored. Columns such as
+  Status, Owner or Rating are not read: they are the team's own.
+
+**The sheet's TaskFlow column** says what happened. Do not rename or remove it.
+
+| It says | Meaning |
+|---|---|
+| `Added L-00123` | A new lead |
+| `Already L-00045` | That number was already a lead |
+| `Check: …` | Not sent, with the reason. Put the row right and clear this cell |
+| `Waiting…` | Goes at the next check, or its name or number is missing |
+| `Before linking` | Was there when the tab was linked; not sent |
+| `Queued` | An old row on its way |
+
+**Older rows:** **TaskFlow → Import old rows…** in the sheet, then a From and a
+To date (both included). Numbers TaskFlow has are only marked, with no note.
+New leads keep the sheet's date; automations do not run for them, but owners
+get the usual "New lead" notification.
+
+**Good to know**
+
+- One way only: changing or deleting a row later does not change the lead.
+- The script runs under the Google account that linked the tab. If that person
+  loses access, someone else must choose **Link this tab** again.
+- Anyone who can edit the sheet can see its key. It can only add leads. **Stop**
+  in Settings ends it.
+- If TaskFlow cannot be reached, rows stay unmarked and go at a later check.
+  Google emails the person who linked the tab about failed runs.
 
 ### Capture API (websites, ad platforms, other systems)
 
