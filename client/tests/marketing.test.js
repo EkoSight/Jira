@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   BLOCKS, NUMBERS_BLOCKS, blockSummary, designHasHindi, fileSlug, insertAt, insertNode, monthGrid, moveItem, needsValue, newBlock, newCondition,
-  newItem, nodeSummary, pathTree, percent, pick, removeNode, setLang, skipWords, sourceWords, templateSource, triggerSummary, withIds, withoutExample,
+  newItem, nodeSummary, pathTree, percent, pick, removeNode, setLang, skipWords, sourceWords, stateChoices, stateReach, templateSource, triggerSummary, withIds, withoutExample,
 } from '../src/lib/marketing.js';
 
 test('blocks move to where they are dropped', () => {
@@ -47,6 +47,16 @@ test('the outline names each section by its own words', () => {
   assert.equal(blockSummary({ type: 'details', items: [{ label: 'Date', value: '14 Nov' }] }), 'Date: 14 Nov');
   assert.equal(blockSummary({ type: 'text', text: 'Hello **there**, [book](https://x.in)' }), 'Hello there, book');
   assert.equal(blockSummary({ type: 'pulse' }), '');
+});
+
+test('ticked states add up to who gets a campaign', () => {
+  const counts = { total: 100, not_recorded: 30, states: [{ state: 'Bihar', contacts: 50 }, { state: 'Goa', contacts: 20 }] };
+  assert.deepEqual(stateReach(counts), { reached: 100, leftOut: 0 }, 'none ticked is everyone');
+  assert.deepEqual(stateReach(counts, ['Goa']), { reached: 20, leftOut: 30 });
+  assert.deepEqual(stateReach(counts, ['Goa', 'Bihar'], true), { reached: 100, leftOut: 0 });
+  assert.deepEqual(stateReach(counts, ['Kerala']), { reached: 0, leftOut: 30 });
+  assert.deepEqual(stateChoices(counts, ['Kerala', 'Goa']).map((s) => s.state), ['Bihar', 'Goa', 'Kerala'], 'a ticked state never disappears');
+  assert.deepEqual(stateChoices(counts, ['Kerala'], ['Assam', 'Bihar', 'Kerala']).map((s) => s.state), ['Bihar', 'Goa', 'Kerala', 'Assam']);
 });
 
 test('templates are named for files and by where they came from', () => {

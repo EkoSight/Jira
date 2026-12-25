@@ -1152,6 +1152,89 @@ test('contacts, segments and the overview answer from the same database', async 
   assert.ok(exported.text.includes('ravi@greenvalley.in'));
 });
 
+test('a campaign can be limited to people in some states, however their state was typed', async (t) => {
+  if (skipIfUnavailable(t)) return;
+  const audience = (await call('POST', '/marketing/audiences', { token: tokens.mgr1, body: { name: 'State test list', double_opt_in: false } })).body.audience.id;
+  const add = async (name, state) => {
+    const r = await call('POST', '/marketing/contacts', {
+      token: tokens.mgr1, body: { email: `${name}@states.in`, first_name: name, state, audience_ids: [audience], basis: 'Signed up at the Krishi Mela stall' },
+    });
+    assert.equal(r.status, 201, JSON.stringify(r.body));
+    return r.body.contact.id;
+  };
+  await add('full', 'Madhya Pradesh');
+  await add('short', 'MP');
+  await add('lower', ' madhya  pradesh ');
+  await add('gujarat', 'Gujrat');
+  await add('bihar', 'Bihar');
+  await add('abroad', 'Terai');
+  await add('blank', '');
+  const spaces = await add('spaces', null);
+  await query(`UPDATE mkt_contacts SET state = '  ' WHERE id = $1`, [spaces]);
+  const stopped = await add('stopped', 'Madhya Pradesh');
+  await call('POST', `/marketing/contacts/${stopped}/unsubscribe`, { token: tokens.mgr1, body: { all: true, reason: 'Asked' } });
+  const blocked = await add('blocked', 'Gujarat');
+  await query(`INSERT INTO mkt_suppressions (email_normalized, reason, source) VALUES ('blocked@states.in', 'MANUAL', 'MANUAL')`);
+  assert.ok(blocked);
+
+  // the counts beside each state
+  assert.equal((await call('GET', '/marketing/recipient-states', { token: tokens.member })).status, 403);
+  const counts = (await call('GET', `/marketing/recipient-states?audience_id=${audience}`, { token: tokens.mgr1 })).body;
+  assert.deepEqual(counts, {
+    total: 8, not_recorded: 2,
+    states: [{ state: 'Madhya Pradesh', contacts: 3 }, { state: 'Bihar', contacts: 1 }, { state: 'Gujarat', contacts: 1 }, { state: 'Terai', contacts: 1 }],
+  }, 'one line per state whatever the spelling; nobody who cannot be emailed is counted');
+
+  const created = await call('POST', '/marketing/campaigns', {
+    token: tokens.mgr1,
+    body: { name: 'State offer', audience_id: audience, subject: 'Soil camp near you', design: { blocks: [{ type: 'text', text: { en: 'Come along.' } }] }, states: ['UP', 'gujarat', 'mp', 'Madhya Pradesh'] },
+  });
+  assert.equal(created.status, 201, JSON.stringify(created.body));
+  const id = created.body.campaign.id;
+  assert.deepEqual(created.body.campaign.states, ['Gujarat', 'Madhya Pradesh', 'Uttar Pradesh'], 'standard names, once each');
+  const change = async (body) => (await call('PATCH', `/marketing/campaigns/${id}`, { token: tokens.mgr1, body })).body.campaign;
+  const checks = async () => (await call('GET', `/marketing/campaigns/${id}/checks`, { token: tokens.mgr1 })).body;
+
+  let now = await checks();
+  assert.equal(now.recipients, 4);
+  assert.ok(now.warnings.some((w) => /^2 people have no state recorded/.test(w)), 'says who is left out');
+  await change({ include_no_state: true });
+  now = await checks();
+  assert.equal(now.recipients, 6, 'a blank state is one not recorded');
+  assert.ok(!now.warnings.some((w) => /no state recorded/.test(w)));
+  await change({ states: ['terai'], include_no_state: false });
+  assert.equal((await checks()).recipients, 1, 'a value that is not a state can still be chosen');
+  await change({ states: ['Kerala'] });
+  now = await checks();
+  assert.equal(now.recipients, 0, 'a state nobody is in reaches nobody, not everybody');
+  assert.ok(now.problems.some((p) => /Nobody would receive it/.test(p)));
+  await change({ states: [] });
+  assert.equal((await checks()).recipients, 8, 'no states chosen is everyone');
+
+  // states alone say who it is for; without them an audience or segment is needed
+  await change({ audience_id: null });
+  assert.ok((await checks()).problems.some((p) => /Choose an audience/.test(p)));
+  await change({ states: ['Bihar'] });
+  assert.ok(!(await checks()).problems.some((p) => /Choose an audience/.test(p)));
+
+  // the states are part of what is approved
+  await change({ audience_id: audience, states: ['Madhya Pradesh', 'Gujarat'] });
+  assert.equal((await call('POST', `/marketing/campaigns/${id}/submit`, { token: tokens.mgr1, body: {} })).status, 200);
+  assert.equal((await call('POST', `/marketing/campaigns/${id}/approve`, { token: tokens.mgr2, body: {} })).body.campaign.status, 'APPROVED');
+  assert.equal((await change({ states: ['Gujarat', 'Madhya Pradesh'] })).status, 'APPROVED', 'the same states in another order are not a change');
+  assert.equal((await change({ states: ['Gujarat'] })).status, 'DRAFT');
+  await change({ states: ['Madhya Pradesh', 'Gujarat'] });
+
+  const copy = await call('POST', `/marketing/campaigns/${id}/duplicate`, { token: tokens.mgr1, body: {} });
+  assert.deepEqual(copy.body.campaign.states, ['Gujarat', 'Madhya Pradesh']);
+
+  const sent = await approveAndSend(id);
+  assert.equal(sent.recipient_count, 4);
+  const { rows: queued } = await query(`SELECT email FROM mkt_messages WHERE campaign_id = $1 AND kind = 'CAMPAIGN' ORDER BY email`, [id]);
+  assert.deepEqual(queued.map((m) => m.email), ['full@states.in', 'gujarat@states.in', 'lower@states.in', 'short@states.in'], 'it goes to exactly the people counted');
+  assert.equal((await call('PATCH', `/marketing/campaigns/${id}`, { token: tokens.mgr1, body: { states: [] } })).status, 409, 'and cannot change once sending');
+});
+
 test('switching the module off hides the staff API but keeps unsubscribe links working', async (t) => {
   if (skipIfUnavailable(t)) return;
   await call('PUT', '/marketing/settings', { token: tokens.admin, body: { enabled: false } });

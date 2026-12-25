@@ -34,6 +34,7 @@ the gap named. **Not built** = not in this release.
 | Custom (merge) fields | Text, number, date, choice, yes/no; seeded district, crops, land, FPO name, college, course, graduation year, interest, dealer code, birthday | Built |
 | Import / export | CSV import with column mapping, consent basis, de-duplication, problem report; CSV export of contacts, recipients, events, consents, suppressions | Built |
 | Segments, advanced segmentation | Nested AND/OR rules over contact fields, tags, custom fields, location, engagement, campaign activity, audience, topic, and the CRM (pipeline type, organization tag, segment, owner, open deal); live count | Built |
+| Send by location | Tick states on a campaign's Setup tab, with how many people are in each (see "Choosing recipients by state"); city, district and country through segments | Built |
 | Signup forms (hosted, embedded) | Hosted page + embed HTML; consent tick box; double opt-in per audience; topics; honeypot and rate limits | Built |
 | Pop-up forms, landing pages, websites | — | Not built |
 | Preference centre (groups) | Topics people can opt out of, list-by-list unsubscribe, language choice | Built |
@@ -137,6 +138,17 @@ contact ─► audience(s) ─► campaign or automation ─► queue ─► pro
 and each person is checked again at the moment their own email is handed to the
 provider: anyone who unsubscribed, bounced, complained, was blocked or opted out
 of the topic in between is skipped, with the reason recorded.
+
+**Choosing recipients by state.** A campaign's Setup tab lists the states its
+audience, segment and topic reach, with the number of people in each. Tick some
+and it goes only to people in them; tick none and it goes to every state, as
+before. Only the contact's **own** state counts, not their organization's. The
+pipeline sync does not fill it in, so people from the pipeline count as "no
+state recorded" until someone fills it in on the contact or with an import.
+They are left out, with the number shown, unless "Also people with no state
+recorded" is ticked. Spellings are matched ("MP", "madhya pradesh"), without
+changing the contact. The states are part of what is approved. Data: migration
+057, two defaulted columns on `mkt_campaigns`.
 
 **Nobody is put back after saying stop.** An import, the CRM sync, a colleague
 or an automation can never re-subscribe someone who unsubscribed, bounced or

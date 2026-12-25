@@ -21,6 +21,7 @@ import { checkPlain } from '../../lib/emailPlain.js';
 import { notify, logActivity as logTaskActivity } from '../activity.js';
 import { instantAtLocal, localParts, marketingSettings, newReplyCode, newToken } from './core.js';
 import { compileRules } from './segments.js';
+import { normalizeState } from '../sales/core.js';
 import { providerStatus } from './providers.js';
 import { senderAllowed, senderFor } from './queue.js';
 import { MAX_ATTACHMENT_BYTES, copyAttachments, listAttachments } from './attachments.js';
@@ -29,6 +30,8 @@ const CONTENT_FIELDS = ['subject', 'subject_hi', 'preheader', 'preheader_hi', 'f
   'audience_id', 'segment_id', 'topic_id', 'ab_test', 'track_opens', 'track_clicks'];
 // a normal email (format PLAIN) instead of a block design; part of what is approved
 const PLAIN_FIELDS = ['format', 'plain_body', 'plain_body_hi'];
+// who it goes to by state, when it is limited to some; part of what is approved
+const STATE_FIELDS = ['states', 'include_no_state'];
 const OTHER_FIELDS = ['name', 'owner_user_id', 'task_id', 'deadline', 'follow_up', 'conversion_window_days', 'send_strategy'];
 const VARIANT_KEYS = ['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H'];
 
@@ -55,9 +58,8 @@ export async function getCampaign(id) {
 
 /**
  * A hash of everything the approver approves: content, sender, recipients, and
- * any attached files. A designed campaign without files hashes exactly as it
- * did before normal emails and attachments existed, so approvals given then
- * stay valid.
+ * any attached files. A designed campaign without files or chosen states hashes
+ * exactly as it did before those existed, so approvals given then stay valid.
  */
 export function fingerprint(campaign, variants = campaign.variants || [], attachments = campaign.attachments || []) {
   const essence = {
@@ -68,6 +70,10 @@ export function fingerprint(campaign, variants = campaign.variants || [], attach
     essence.format = 'PLAIN';
     essence.plain_body = campaign.plain_body ?? null;
     essence.plain_body_hi = campaign.plain_body_hi ?? null;
+  }
+  if (campaign.states?.length) {
+    essence.states = campaign.states;
+    essence.include_no_state = Boolean(campaign.include_no_state);
   }
   if (attachments.length) essence.attachments = attachments.map((a) => ({ filename: a.filename, sha256: a.sha256 }));
   return crypto.createHash('sha256').update(JSON.stringify(essence)).digest('hex');
@@ -150,7 +156,8 @@ async function saveVariants(client, campaignId, variants) {
 export async function saveCampaign(id, input, actor) {
   return withTransaction(async (client) => {
     const values = {};
-    for (const f of [...CONTENT_FIELDS, ...PLAIN_FIELDS, ...OTHER_FIELDS]) if (input[f] !== undefined) values[f] = input[f];
+    for (const f of [...CONTENT_FIELDS, ...PLAIN_FIELDS, ...STATE_FIELDS, ...OTHER_FIELDS]) if (input[f] !== undefined) values[f] = input[f];
+    if (values.states !== undefined) values.states = cleanStates(values.states);
     if (values.format !== undefined && !['DESIGNED', 'PLAIN'].includes(values.format)) throw badRequest('Choose a designed email or a normal email');
     if (values.ab_test !== undefined) values.ab_test = cleanAbTest(values.ab_test);
     if (values.send_strategy && !['NOW', 'SCHEDULED', 'OPTIMIZED'].includes(values.send_strategy)) throw badRequest('Unknown way of sending');
@@ -182,7 +189,7 @@ export async function saveCampaign(id, input, actor) {
     const current = currentRows[0];
     if (!current) throw notFound('Campaign not found');
     const { rows: oldVariants } = await client.query('SELECT * FROM mkt_campaign_variants WHERE campaign_id = $1 ORDER BY key', [id]);
-    const touchesContent = [...CONTENT_FIELDS, ...PLAIN_FIELDS].some((f) => values[f] !== undefined) || input.variants !== undefined;
+    const touchesContent = [...CONTENT_FIELDS, ...PLAIN_FIELDS, ...STATE_FIELDS].some((f) => values[f] !== undefined) || input.variants !== undefined;
     if (touchesContent && ['SENDING', 'TESTING', 'SENT', 'CANCELLED', 'PAUSED'].includes(current.status)) {
       throw conflict('This campaign has started sending; its content and recipients can no longer change. Duplicate it to send a new version.');
     }
@@ -215,8 +222,27 @@ export async function saveCampaign(id, input, actor) {
 
 // ---------------------------------------------------------------- recipients
 
-/** The WHERE clause for who a campaign goes to, as it stands now. */
-export function recipientWhere(campaign, segmentRules, params) {
+/**
+ * One name for a state however a contact's was typed: "MP" and "madhya pradesh"
+ * are Madhya Pradesh. Anything not recognised keeps its own spelling.
+ */
+export function stateName(value) {
+  const raw = String(value ?? '').replace(/\s+/g, ' ').trim();
+  return raw ? normalizeState(raw) || raw : null;
+}
+const stateKey = (value) => stateName(value)?.toLowerCase() ?? null;
+
+/** The chosen states by standard name, once each, in a fixed order (so ticking them in another order is not a change). */
+function cleanStates(states) {
+  const byKey = new Map((states || []).map((s) => [stateKey(s), stateName(s)]).filter(([key]) => key));
+  return [...byKey.values()].sort();
+}
+
+/**
+ * The WHERE clause for who a campaign goes to, as it stands now. `stateValues`
+ * are the chosen states as contacts have them recorded; null means every state.
+ */
+function recipientWhere(campaign, { segmentRules = null, stateValues = null }, params) {
   const conds = [
     'c.is_archived = FALSE', "c.email_status = 'ACTIVE'", 'c.unsubscribed_all_at IS NULL',
     'NOT EXISTS (SELECT 1 FROM mkt_suppressions s WHERE s.email_normalized = c.email_normalized)',
@@ -232,20 +258,58 @@ export function recipientWhere(campaign, segmentRules, params) {
     conds.push(`NOT EXISTS (SELECT 1 FROM mkt_contact_topics t WHERE t.contact_id = c.id AND t.topic_id = $${params.length} AND t.opted_in = FALSE)`);
   }
   if (segmentRules) conds.push(`(${compileRules(segmentRules, params)})`);
+  if (stateValues) {
+    // states nobody is recorded in leave an empty list, which matches nobody
+    params.push(stateValues);
+    conds.push(`(c.state = ANY($${params.length}::text[])${campaign.include_no_state ? ' OR c.state IS NULL' : ''})`);
+  }
   return conds.join(' AND ');
 }
 
-async function segmentRulesFor(campaign) {
-  if (!campaign.segment_id) return null;
-  const { rows } = await query('SELECT rules FROM mkt_segments WHERE id = $1', [campaign.segment_id]);
-  return rows[0]?.rules || null;
+/**
+ * Who a campaign goes to: { where, params } over contacts aliased `c`. The
+ * count on screen and the sending itself both ask here, so they agree.
+ */
+async function recipientQuery(runner, campaign) {
+  const segmentRules = campaign.segment_id
+    ? (await runner.query('SELECT rules FROM mkt_segments WHERE id = $1', [campaign.segment_id])).rows[0]?.rules || null
+    : null;
+  let stateValues = null;
+  if (campaign.states?.length) {
+    const chosen = new Set(campaign.states.map(stateKey));
+    const { rows } = await runner.query('SELECT DISTINCT state FROM mkt_contacts WHERE state IS NOT NULL');
+    // a blank one is the same as none recorded
+    stateValues = rows.map((r) => r.state).filter((s) => (stateKey(s) ? chosen.has(stateKey(s)) : campaign.include_no_state));
+  }
+  const params = [];
+  return { where: recipientWhere(campaign, { segmentRules, stateValues }, params), params };
 }
 
 export async function countRecipients(campaign) {
-  const params = [];
-  const where = recipientWhere(campaign, await segmentRulesFor(campaign), params);
+  const { where, params } = await recipientQuery({ query }, campaign);
   const { rows } = await query(`SELECT COUNT(*)::int AS n FROM mkt_contacts c WHERE ${where}`, params);
   return rows[0].n;
+}
+
+/**
+ * How many people a campaign would reach in each state, before any state is
+ * chosen: { total, not_recorded, states: [{ state, contacts }] }, largest first.
+ */
+export async function recipientStates({ audience_id: audienceId = null, segment_id: segmentId = null, topic_id: topicId = null } = {}) {
+  const { where, params } = await recipientQuery({ query }, { audience_id: audienceId, segment_id: segmentId, topic_id: topicId });
+  const { rows } = await query(`SELECT c.state, COUNT(*)::int AS n FROM mkt_contacts c WHERE ${where} GROUP BY c.state`, params);
+  const states = new Map();
+  let notRecorded = 0;
+  for (const r of rows) {
+    const key = stateKey(r.state);
+    if (!key) notRecorded += r.n;
+    else states.set(key, { state: states.get(key)?.state || stateName(r.state), contacts: (states.get(key)?.contacts || 0) + r.n });
+  }
+  return {
+    total: rows.reduce((n, r) => n + r.n, 0),
+    not_recorded: notRecorded,
+    states: [...states.values()].sort((a, b) => b.contacts - a.contacts || a.state.localeCompare(b.state)),
+  };
 }
 
 /** Everything to fix, and to think about, before this campaign can go. */
@@ -271,7 +335,8 @@ export async function reviewChecks(campaign) {
       problems.push(...c.problems.map((p) => `Version ${v.key}: ${p}`));
     }
   }
-  if (!campaign.audience_id && !campaign.segment_id) problems.push('Choose an audience or a segment to send to');
+  const states = campaign.states || [];
+  if (!campaign.audience_id && !campaign.segment_id && !states.length) problems.push('Choose an audience, a segment or states to send to');
   const audience = campaign.audience_id ? (await query('SELECT * FROM mkt_audiences WHERE id = $1', [campaign.audience_id])).rows[0] : null;
   const sender = senderFor({ campaign, audience, settings });
   if (!sender.from) problems.push('No sender address: set one on the campaign, its audience or in Settings');
@@ -282,7 +347,15 @@ export async function reviewChecks(campaign) {
     if ((campaign.variants || []).length < 2) problems.push('An A/B test needs at least two versions');
   }
   const recipients = await countRecipients(campaign);
-  if (!recipients) problems.push('Nobody would receive it: the audience or segment has no subscribed contacts');
+  if (!recipients) {
+    problems.push(states.length
+      ? 'Nobody would receive it: nobody subscribed who matches is recorded in the states chosen'
+      : 'Nobody would receive it: the audience or segment has no subscribed contacts');
+  }
+  if (states.length && !campaign.include_no_state) {
+    const { not_recorded: leftOut } = await recipientStates(campaign);
+    if (leftOut) warnings.push(`${leftOut} ${leftOut === 1 ? 'person has' : 'people have'} no state recorded, so this does not go to them`);
+  }
   const status = providerStatus();
   if (!status.configured) warnings.push(`Sending is not set up on the server yet (${status.missing.join(', ')})`);
   else if (!status.delivers) warnings.push('The server is set to the outbox only: emails are recorded, not delivered');
@@ -413,9 +486,7 @@ export async function startCampaign(id) {
       await client.query(`UPDATE mkt_campaigns SET status = 'DRAFT', review_note = 'Changed after approval, so it was not sent' WHERE id = $1`, [id]);
       return { started: false, reason: 'changed' };
     }
-    const segment = campaign.segment_id ? (await client.query('SELECT rules FROM mkt_segments WHERE id = $1', [campaign.segment_id])).rows[0]?.rules : null;
-    const params = [];
-    const where = recipientWhere(campaign, segment, params);
+    const { where, params } = await recipientQuery(client, campaign);
     params.push(String(id));
     // a fixed shuffle, so the A/B split is random but the same if it is ever recomputed
     const { rows: people } = await client.query(
@@ -570,7 +641,7 @@ export async function duplicateCampaign(id, actor) {
   const campaign = await getCampaign(id);
   const copy = {
     name: `Copy of ${campaign.name}`.slice(0, 200),
-    ...Object.fromEntries([...CONTENT_FIELDS, ...PLAIN_FIELDS].map((f) => [f, campaign[f]])),
+    ...Object.fromEntries([...CONTENT_FIELDS, ...PLAIN_FIELDS, ...STATE_FIELDS].map((f) => [f, campaign[f]])),
     ab_test: campaign.ab_test ? { ...cleanAbTest(campaign.ab_test), winner: null, decided_at: null } : null,
     follow_up: campaign.follow_up,
     conversion_window_days: campaign.conversion_window_days,

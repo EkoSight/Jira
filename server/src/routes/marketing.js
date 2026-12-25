@@ -30,7 +30,7 @@ import {
 } from '../services/marketing/templates.js';
 import {
   approveCampaign, calendar, cancelCampaign, duplicateCampaign, finishTest, getCampaign, listCampaigns, pauseCampaign,
-  requestChanges, resumeCampaign, reviewChecks, saveCampaign, scheduleCampaign, submitForReview, unscheduleCampaign,
+  recipientStates, requestChanges, resumeCampaign, reviewChecks, saveCampaign, scheduleCampaign, submitForReview, unscheduleCampaign,
 } from '../services/marketing/campaigns.js';
 import {
   ACTIONS, CONDITIONS, ENROLL_LIMIT, NODE_TYPES, TASKFLOW_EVENTS, TRIGGERS, approveWorkflow, enrollGroup, enrollmentsFor, previewEnroll, getWorkflow,
@@ -517,6 +517,8 @@ const campaignInput = z.object({
   audience_id: z.number().int().positive().nullable().optional(),
   segment_id: z.number().int().positive().nullable().optional(),
   topic_id: z.number().int().positive().nullable().optional(),
+  states: z.array(z.string().max(200)).max(100).optional(),
+  include_no_state: z.boolean().optional(),
   subject: z.string().max(500).nullable().optional(),
   subject_hi: z.string().max(500).nullable().optional(),
   preheader: z.string().max(500).nullable().optional(),
@@ -553,6 +555,11 @@ const campaignInput = z.object({
 
 router.post('/campaigns', manage, asyncHandler(async (req, res) => {
   res.status(201).json({ campaign: await saveCampaign(null, campaignInput.parse(req.body), req.currentUser) });
+}));
+/** How many people each state would add, for an audience, segment and topic: the counts beside the state choice. */
+router.get('/recipient-states', asyncHandler(async (req, res) => {
+  const given = (key) => (req.query[key] ? id(req.query[key]) : null);
+  res.json(await recipientStates({ audience_id: given('audience_id'), segment_id: given('segment_id'), topic_id: given('topic_id') }));
 }));
 router.get('/campaigns/:id', asyncHandler(async (req, res) => res.json({ campaign: await getCampaign(id(req.params.id)) })));
 router.patch('/campaigns/:id', manage, asyncHandler(async (req, res) => {
