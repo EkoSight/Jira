@@ -592,10 +592,11 @@ export function useAwayOn(atIso) {
  *
  * It never blocks the save — a manager may know something the calendar does not
  * — but it offers the two obvious ways out: give it to someone who is in, or move
- * the deadline to the day they are back.
+ * the deadline to the day they are back. Approved whole-day leave moves it there
+ * anyway, and the warning says so.
  */
 export function AvailabilityWarning({
-  assigneeId, dueIso, dueLocal, departmentId, away, canReassign, canEdit, onReassign, onMoveDeadline,
+  assigneeId, dueIso, dueLocal, departmentId, away, canReassign, canEdit, onReassign, onMoveDeadline, taskId,
 }) {
   const { users } = useRefData();
   const [conflict, setConflict] = useState(null);
@@ -606,11 +607,11 @@ export function AvailabilityWarning({
       return undefined;
     }
     let cancelled = false;
-    api.checkAvailability(assigneeId, dueIso)
+    api.checkAvailability(assigneeId, dueIso, taskId)
       .then((r) => !cancelled && setConflict(r.conflict))
       .catch(() => !cancelled && setConflict(null));
     return () => { cancelled = true; };
-  }, [assigneeId, dueIso]);
+  }, [assigneeId, dueIso, taskId]);
 
   const message = describeConflict(conflict);
   if (!message) return null;
@@ -648,7 +649,11 @@ export function AvailabilityWarning({
               Move the deadline to {dayLabel(conflict.suggested_due_date)}, when they are back
             </button>
           )}
-          <span className="small muted">Or keep it — saving is not blocked.</span>
+          <span className="small muted">
+            {conflict.moves_by_itself
+              ? `If you keep this date, TaskFlow moves it to ${dayLabel(conflict.suggested_due_date)} within about 15 minutes, because of their leave.`
+              : 'Or keep it — saving is not blocked.'}
+          </span>
         </div>
       </div>
     </div>

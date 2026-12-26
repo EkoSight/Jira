@@ -14,6 +14,11 @@
  *   - is told to whoever handed the work over, so nothing is missed;
  *   - happens once per deadline, however often it is triggered.
  *
+ * Full-day leave always does this: when it is approved (emergency leave when
+ * it is sent), and every few minutes for work given to someone afterwards
+ * (shiftLeaveTasks). Lead follow-ups are the exception: they keep their date
+ * during leave, so that someone else sees the customer is waiting.
+ *
  * Black marks already recorded for a moved deadline are waived only by a
  * reviewer's decision (approving the leave, or a field-duty correction) and
  * only if that reviewer holds the right to waive black marks. Nothing here
@@ -82,7 +87,7 @@ export async function tasksDueBetween(userId, from, to, { now = new Date(), clie
   const { config } = await currentPolicy(now);
   const runner = client || { query };
   const { rows } = await runner.query(
-    `SELECT t.id, t.ref, t.title, t.due_date, t.priority, t.reporter_id, t.created_by
+    `SELECT t.id, t.ref, t.title, t.due_date, t.priority, t.reporter_id, t.created_by, t.followup_kind
        FROM tasks t JOIN workflow_statuses s ON s.id = t.status_id
       WHERE t.assignee_id = $1 AND t.is_archived = FALSE AND s.stage NOT IN ('done', 'cancelled')
         AND t.due_date IS NOT NULL AND (t.due_date AT TIME ZONE $4)::date BETWEEN $2::date AND $3::date
@@ -95,7 +100,8 @@ export async function tasksDueBetween(userId, from, to, { now = new Date(), clie
 /**
  * Moves this person's open deadlines on [from, to] to the first working day
  * after `to` (and never into the past), keeping each one's time of day.
- * Runs inside the caller's transaction. Returns what moved, and where to.
+ * Leave does not move lead follow-ups. Runs inside the caller's transaction.
+ * Returns what moved, and where to.
  */
 export async function moveDeadlines(client, {
   user, from, to, reason, sessionId = null, leaveRequestId = null, actorId, now = new Date(), why,
@@ -108,9 +114,10 @@ export async function moveDeadlines(client, {
        FROM tasks t JOIN workflow_statuses s ON s.id = t.status_id
       WHERE t.assignee_id = $1 AND t.is_archived = FALSE AND s.stage NOT IN ('done', 'cancelled')
         AND t.due_date IS NOT NULL AND (t.due_date AT TIME ZONE $4)::date BETWEEN $2::date AND $3::date
+        AND ($5::boolean OR t.followup_kind IS NULL)
       ORDER BY t.due_date
       FOR UPDATE OF t`,
-    [user.id, from, to, tz],
+    [user.id, from, to, tz, reason !== 'LEAVE'],
   );
   if (!tasks.length) return { moved: [], target: null };
 
@@ -179,6 +186,42 @@ export async function moveDeadlines(client, {
     });
   }
   return { moved, target: moved.length ? target : null };
+}
+
+/**
+ * Work given to someone, or re-dated, onto a day they are already on approved
+ * full-day leave: moved like the rest. Looks only at leave that has not ended,
+ * and passes over a deadline moved before, so a date someone puts back on
+ * purpose stays.
+ */
+export async function shiftLeaveTasks(now = new Date()) {
+  const { config } = await currentPolicy(now);
+  const { rows: leaves } = await query(
+    `SELECT l.id, l.user_id, l.start_date::text AS start_date, l.end_date::text AS end_date, u.full_name, u.department_id
+       FROM leave_requests l JOIN users u ON u.id = l.user_id AND u.is_active
+      WHERE l.status IN ('APPROVED_PAID', 'APPROVED_UNPAID') AND l.day_part = 'FULL' AND l.end_date >= $1::date
+        AND EXISTS (
+          SELECT 1 FROM tasks t JOIN workflow_statuses s ON s.id = t.status_id
+           WHERE t.assignee_id = l.user_id AND t.is_archived = FALSE AND s.stage NOT IN ('done', 'cancelled')
+             AND t.followup_kind IS NULL AND (t.due_date AT TIME ZONE $2)::date BETWEEN l.start_date AND l.end_date
+             AND NOT EXISTS (SELECT 1 FROM task_deadline_moves m WHERE m.task_id = t.id AND m.from_due = t.due_date))
+      ORDER BY l.start_date, l.id`,
+    [dateIn(config.timezone, now), config.timezone],
+  );
+  const moved = [];
+  for (const l of leaves) {
+    try {
+      const result = await withTransaction((client) => moveDeadlines(client, {
+        user: { id: l.user_id, full_name: l.full_name, department_id: l.department_id },
+        from: l.start_date, to: l.end_date, reason: 'LEAVE', leaveRequestId: l.id, actorId: null, now,
+        why: 'is on approved leave',
+      }));
+      moved.push(...result.moved);
+    } catch (err) {
+      console.error(`[taskflow] moving work during leave #${l.id} failed:`, err.message);
+    }
+  }
+  return { moved };
 }
 
 /**

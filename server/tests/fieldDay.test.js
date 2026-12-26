@@ -10,6 +10,9 @@
  *   - a field-duty correction, once approved, does the same for a day gone,
  *     and waives that day's deadline marks if the reviewer may waive marks;
  *   - emergency leave moves the work at once; planned leave on approval;
+ *     whole days always, without being asked; work given to someone for a day
+ *     they are already on leave follows at the next scan, once;
+ *   - lead follow-ups keep their date during leave;
  *     approval waives the marks for moved deadlines, or leaves them for
  *     someone who may waive them.
  */
@@ -23,7 +26,7 @@ import { query, closePool } from '../src/db/pool.js';
 import { hashPassword } from '../src/lib/password.js';
 import { addDays, dateIn } from '../src/services/attendance.js';
 import { runBlackMarkScan } from '../src/services/blackmarks.js';
-import { nextWorkingDay } from '../src/services/dayProtection.js';
+import { nextWorkingDay, shiftLeaveTasks } from '../src/services/dayProtection.js';
 
 const TZ = 'Asia/Kolkata';
 let server;
@@ -53,7 +56,7 @@ async function task(assignee, due, { title = 'Synthetic task', status = 'todo', 
   const { rows } = await query(
     `INSERT INTO tasks (ref, title, department_id, status_id, assignee_id, reporter_id, created_by, due_date)
      VALUES ($1, $2, $3, $4, $5, $6, $6, $7) RETURNING id`,
-    [`FLD-${seq}`, `${title} ${seq}`, ids.dept, ids[status], assignee, reporter, due],
+    [`SYN-${seq}`, `${title} ${seq}`, ids.dept, ids[status], assignee, reporter, due],
   );
   return rows[0].id;
 }
@@ -84,6 +87,8 @@ before(async () => {
     ['agent', 'member', []],
     ['rep', 'member', []],
     ['sales', 'member', []],
+    ['asha', 'member', []],
+    ['ravi', 'member', []],
   ]) {
     const { rows } = await query(
       `INSERT INTO users (full_name, email, password_hash, role, department_id, must_change_password, revoked_permissions)
@@ -99,7 +104,7 @@ before(async () => {
     `INSERT INTO blackmark_rules (name, trigger_type, points, grace_hours, is_active) VALUES ('Missed deadline', 'deadline_missed', 1, 0, TRUE)`,
   );
   await new Promise((resolve) => { server = createApp().listen(0, () => { baseUrl = `http://127.0.0.1:${server.address().port}`; resolve(); }); });
-  for (const key of ['admin', 'manager', 'lead', 'agent', 'rep', 'sales']) {
+  for (const key of ['admin', 'manager', 'lead', 'agent', 'rep', 'sales', 'asha', 'ravi']) {
     tokens[key] = (await call('POST', '/auth/login', { body: { email: `field-${key}@test.local`, password: 'Password123!' } })).body.token;
   }
 });
@@ -302,7 +307,7 @@ test('planned leave moves its deadlines when approved, and approval by someone w
   assert.ok(dateIn(TZ, new Date((await taskRow(due)).due_date)) > start);
 });
 
-test('a half day does not move deadlines, and leave without the option moves nothing', async (t) => {
+test('a half day does not move deadlines', async (t) => {
   if (skip(t)) return;
   let start = addDays(today(), 21);
   while (new Date(`${start}T00:00:00Z`).getUTCDay() === 0) start = addDays(start, 1);
@@ -315,4 +320,146 @@ test('a half day does not move deadlines, and leave without the option moves not
   assert.equal(half.body.request.move_tasks, false, 'the other half is worked');
   await call('POST', `/leave/${half.body.request.id}/decide`, { token: tokens.manager, body: { decision: 'APPROVED_UNPAID', note: 'ok' } });
   assert.equal(dateIn(TZ, new Date((await taskRow(due)).due_date)), start);
+});
+
+// ---------------------------------------------------------------- leave always moves the work
+
+/** The first Monday at least this many days out. */
+const monday = (days) => {
+  let d = addDays(today(), days);
+  while (new Date(`${d}T00:00:00Z`).getUTCDay() !== 1) d = addDays(d, 1);
+  return d;
+};
+const dueDay = async (id) => dateIn(TZ, new Date((await taskRow(id)).due_date));
+const askLeave = async (who, start, end = start, extra = {}) => {
+  const asked = await call('POST', '/leave', { token: tokens[who], body: { category: 'CASUAL', start_date: start, end_date: end, reason: 'Family function', ...extra } });
+  assert.equal(asked.status, 201, JSON.stringify(asked.body));
+  return asked.body.request;
+};
+const decide = async (id, decision = 'APPROVED_UNPAID') => {
+  const res = await call('POST', `/leave/${id}/decide`, { token: tokens.manager, body: { decision, note: 'ok' } });
+  assert.equal(res.status, 200, JSON.stringify(res.body));
+  return res.body;
+};
+const followUp = async (assignee, due) => {
+  const id = await task(assignee, due, { title: 'Call a farmer' });
+  await query(`UPDATE tasks SET followup_kind = 'CALL' WHERE id = $1`, [id]);
+  return id;
+};
+const noticesTo = async (userId, taskId) => (await query(
+  `SELECT type, title FROM notifications WHERE user_id = $1 AND task_id = $2 ORDER BY id`, [userId, taskId],
+)).rows;
+
+test('approved leave of several days moves every task to the day they are back, without being asked', async (t) => {
+  if (skip(t)) return;
+  // Thursday to Saturday; Sunday is a day off and Monday a holiday, so back on Tuesday
+  const start = addDays(monday(28), 3);
+  const end = addDays(start, 2);
+  const back = addDays(start, 5);
+  await query(`INSERT INTO work_holidays (holiday_date, name) VALUES ($1, 'Test holiday')`, [addDays(start, 4)]);
+  const first = await task(ids.asha, at(start, '11:00'));
+  const last = await task(ids.asha, at(end, '18:00'));
+  const after = await task(ids.asha, at(back, '10:00'));
+  const lead = await followUp(ids.asha, at(start, '12:00'));
+
+  const preview = (await call('GET', `/leave/preview?start=${start}&end=${end}`, { token: tokens.asha })).body;
+  assert.deepEqual(preview.tasks_due.map((x) => x.id), [first, last]);
+  assert.equal(preview.followups_due, 1);
+  assert.equal(preview.back_on, back);
+
+  // an old copy of the app that still sends an unticked box changes nothing
+  const request = await askLeave('asha', start, end, { move_tasks: false });
+  assert.equal(await dueDay(first), start, 'nothing moves before approval');
+  const decided = await decide(request.id);
+  assert.deepEqual(decided.moved_tasks.map((m) => m.task_id), [first, last]);
+  assert.equal(decided.moved_to, back);
+  assert.equal(new Date((await taskRow(first)).due_date).getTime(), at(back, '11:00').getTime(), 'the time of day is kept');
+  assert.equal(new Date((await taskRow(last)).due_date).getTime(), at(back, '18:00').getTime());
+  assert.equal((await taskRow(first)).due_date_changes, 0, 'not the person pushing a deadline');
+  assert.equal(await dueDay(after), back);
+  assert.equal(await dueDay(lead), start, 'a lead follow-up keeps its date');
+  assert.deepEqual(decided.tasks_due_during.map((x) => x.id), [lead], 'only what is still due while they are away');
+
+  const told = (await query(`SELECT type, title FROM notifications WHERE user_id = $1 AND title LIKE 'Field asha%on%leave%' ORDER BY id`, [ids.manager])).rows
+    .filter((n) => n.type !== 'leave_request');
+  assert.deepEqual(told.map((n) => n.type).sort(), ['availability', 'deadline_moved'], 'one message for what moved, one for the follow-up');
+  assert.match(told.find((n) => n.type === 'deadline_moved').title, /2 tasks you assigned moved/);
+});
+
+test('work given to someone for a day they are on leave follows at the next scan, once', async (t) => {
+  if (skip(t)) return;
+  const day = monday(42);
+  const back = addDays(day, 1);
+  const request = await askLeave('ravi', day);
+  await decide(request.id);
+
+  const due = at(day, '15:00');
+  const created = await call('POST', '/tasks', {
+    token: tokens.manager, body: { title: 'Stock count', department_id: ids.dept, assignee_id: ids.ravi, due_date: due.toISOString() },
+  });
+  assert.equal(created.status, 201, JSON.stringify(created.body));
+  const { id } = created.body.task;
+  const lead = await followUp(ids.ravi, at(day, '12:00'));
+  const finished = await task(ids.ravi, at(day, '12:00'), { status: 'done' });
+
+  const check = (taskId) => call('GET', `/availability/check?user_id=${ids.ravi}&due=${encodeURIComponent(due.toISOString())}${taskId ? `&task_id=${taskId}` : ''}`, { token: tokens.manager })
+    .then((r) => r.body.conflict);
+  assert.equal((await check(id)).moves_by_itself, true);
+  assert.equal((await check(id)).suggested_due_date, back);
+  assert.equal((await check()).moves_by_itself, true, 'a task not saved yet');
+  assert.equal((await check(lead)).moves_by_itself, false, 'a follow-up stays');
+
+  const first = await shiftLeaveTasks();
+  assert.deepEqual(first.moved.map((m) => m.task_id), [id]);
+  assert.equal(new Date((await taskRow(id)).due_date).getTime(), at(back, '15:00').getTime());
+  assert.equal(await dueDay(lead), day);
+  assert.equal(await dueDay(finished), day);
+  assert.equal((await noticesTo(ids.manager, id)).filter((n) => n.type === 'deadline_moved').length, 1);
+  assert.equal((await shiftLeaveTasks()).moved.length, 0, 'a second scan moves nothing');
+
+  // put back on purpose: it stays, and the warning no longer says it will move
+  await query('UPDATE tasks SET due_date = $2 WHERE id = $1', [id, due]);
+  assert.equal((await shiftLeaveTasks()).moved.length, 0);
+  assert.equal(await dueDay(id), day);
+  assert.equal((await check(id)).moves_by_itself, false);
+});
+
+test('leave asked for, refused, cancelled or over, a half day and "unavailable" move nothing', async (t) => {
+  if (skip(t)) return;
+  const start = monday(56);
+  const kept = [];
+  const add = async (day) => { const id = await task(ids.ravi, at(day, '16:00')); kept.push([id, day]); return id; };
+
+  await add(start);
+  await askLeave('ravi', start); // waiting
+  const tue = addDays(start, 1);
+  await add(tue);
+  await decide((await askLeave('ravi', tue)).id, 'REJECTED');
+  const wed = addDays(start, 2);
+  await decide((await askLeave('ravi', wed, wed, { day_part: 'SECOND_HALF' })).id);
+  await add(wed);
+  const thu = addDays(start, 3);
+  await add(thu);
+  assert.equal((await call('POST', '/availability', { token: tokens.ravi, body: { status: 'UNAVAILABLE', start_date: thu } })).status, 201);
+
+  // cancelled: what already moved stays moved, and nothing more follows
+  const fri = addDays(start, 4);
+  const moved = await task(ids.ravi, at(fri, '16:00'));
+  const cancelled = await askLeave('ravi', fri);
+  await decide(cancelled.id);
+  assert.equal(await dueDay(moved), addDays(fri, 1));
+  assert.equal((await call('POST', `/leave/${cancelled.id}/cancel`, { token: tokens.ravi, body: {} })).status, 200);
+  await add(fri);
+
+  // over: approved leave that ended before today
+  const past = addDays(today(), -3);
+  await query(
+    `INSERT INTO leave_requests (user_id, category, start_date, end_date, day_part, reason, status, created_by)
+     VALUES ($1, 'CASUAL', $2, $2, 'FULL', 'Past', 'APPROVED_UNPAID', $1)`, [ids.ravi, past],
+  );
+  await add(past);
+
+  assert.equal((await shiftLeaveTasks()).moved.length, 0);
+  for (const [id, day] of kept) assert.equal(await dueDay(id), day);
+  assert.equal(await dueDay(moved), addDays(fri, 1), 'cancelling moves nothing back');
 });

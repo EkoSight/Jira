@@ -12,6 +12,7 @@
  */
 
 import { query } from '../db/pool.js';
+import { nextWorkingDay as firstDayBack } from './dayProtection.js';
 import { getSettings } from './settings.js';
 
 export const AVAILABILITY_STATUSES = ['ON_LEAVE', 'HALF_DAY', 'UNAVAILABLE'];
@@ -174,8 +175,9 @@ export async function statusOn(date, userIds = null) {
  * they will miss. The warning a manager sees before assigning.
  *
  * `due` is an instant; it is turned into the organisation's calendar date first.
+ * `taskId` is the task being edited, if there is one.
  */
-export async function checkAssignment(userId, due, { now = new Date() } = {}) {
+export async function checkAssignment(userId, due, { now = new Date(), taskId = null } = {}) {
   if (!userId || !due) return null;
   const { timezone, workingDays } = await orgCalendar();
   const today = dateIn(timezone, now);
@@ -197,6 +199,22 @@ export async function checkAssignment(userId, due, { now = new Date() } = {}) {
     if (hit) away += hit.status === 'HALF_DAY' ? 0.5 : 1;
   }
 
+  // approved whole-day leave moves its deadlines by itself (dayProtection.js), to this day
+  const onLeave = onDue?.source === 'LEAVE_REQUEST' && onDue.status === 'ON_LEAVE';
+  let back = null;
+  if (onLeave) back = await firstDayBack(userId, onDue.department_id, onDue.end_date);
+  else if (onDue && onDue.status !== 'HALF_DAY') back = onDue.back_on;
+
+  // except a lead follow-up, and a deadline moved once and then put back on purpose
+  let moves = onLeave;
+  if (moves && taskId) {
+    const { rows } = await query(
+      `SELECT 1 FROM tasks t WHERE t.id = $1 AND (t.followup_kind IS NOT NULL
+          OR EXISTS (SELECT 1 FROM task_deadline_moves m WHERE m.task_id = t.id AND m.from_due = $2))`, [taskId, new Date(due)],
+    );
+    moves = rows.length === 0;
+  }
+
   return {
     user_id: userId,
     full_name: entries[0].full_name,
@@ -206,7 +224,8 @@ export async function checkAssignment(userId, due, { now = new Date() } = {}) {
     working_days_away: away,
     entries,
     // the earliest working day they are back after the absence covering the due date
-    suggested_due_date: onDue && onDue.status !== 'HALF_DAY' ? onDue.back_on : null,
+    suggested_due_date: back,
+    moves_by_itself: moves,
   };
 }
 

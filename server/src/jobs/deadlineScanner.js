@@ -1,6 +1,7 @@
 import { config } from '../config.js';
 import { query } from '../db/pool.js';
 import { runBlackMarkScan } from '../services/blackmarks.js';
+import { shiftLeaveTasks } from '../services/dayProtection.js';
 import { runOkrScan } from './okrScanner.js';
 import { runAccountScan } from './accountScanner.js';
 import { runAttendanceScan } from './attendanceScanner.js';
@@ -43,6 +44,14 @@ async function sendDueSoonReminders() {
 }
 
 export async function runScanOnce() {
+  // first, so nothing below judges or announces a deadline that is about to move
+  try {
+    const leave = await shiftLeaveTasks();
+    if (leave.moved.length) console.log(`[taskflow] moved ${leave.moved.length} deadline(s) that fell on approved leave`);
+  } catch (err) {
+    console.error('[taskflow] moving work due during leave failed:', err.message);
+  }
+
   const result = await runBlackMarkScan();
   await sendDueSoonReminders();
   if (result.created.length) {

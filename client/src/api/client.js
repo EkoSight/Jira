@@ -473,8 +473,8 @@ export const api = {
   availability: (params) => request('GET', `/availability${qs(params)}`),
   availabilitySummary: (params) => request('GET', `/availability/summary${qs(params)}`),
   availabilityOn: (params) => request('GET', `/availability/on${qs(params)}`),
-  checkAvailability: (userId, due) =>
-    request('GET', `/availability/check${qs({ user_id: userId, due })}`),
+  checkAvailability: (userId, due, taskId) =>
+    request('GET', `/availability/check${qs({ user_id: userId, due, task_id: taskId })}`),
   addAvailability: (data) => request('POST', '/availability', data),
   updateAvailability: (id, data) => request('PATCH', `/availability/${id}`, data),
   cancelAvailability: (id) => request('DELETE', `/availability/${id}`),

@@ -4,7 +4,7 @@ import { z } from 'zod';
 import { asyncHandler, forbidden } from '../lib/errors.js';
 import { hasPermission } from '../lib/permissions.js';
 import { requirePermission } from '../middleware/auth.js';
-import { canSee, dateIn, visibleUserIds, assertReviewer } from '../services/attendance.js';
+import { addDays, canSee, dateIn, visibleUserIds, assertReviewer } from '../services/attendance.js';
 import { currentPolicy } from '../services/attendancePolicy.js';
 import {
   CATEGORY_LABEL, EMAIL_NOTE, LEAVE_CATEGORIES, STATUS_LABEL, balance, cancelRequest, createRequest,
@@ -80,13 +80,18 @@ router.get(
       if (rows[0]) subject = rows[0];
     }
     const { days } = await leaveDays(subject.id, subject.department_id, start, end, dayPart);
-    // open work due in the range: what "move my tasks" would move
-    const tasks = end >= start ? await tasksDueBetween(subject.id, start, end) : [];
-    const backOn = end >= start ? await nextWorkingDay(subject.id, subject.department_id, end) : null;
+    // open work due in the range: whole days of leave move it; lead follow-ups keep their date
+    const due = end >= start ? await tasksDueBetween(subject.id, start, end) : [];
+    const tasks = due.filter((t) => !t.followup_kind);
+    // for leave already over, the next working day from now
+    const { config } = await currentPolicy();
+    const today = dateIn(config.timezone);
+    const backOn = end >= start ? await nextWorkingDay(subject.id, subject.department_id, end >= today ? end : addDays(today, -1)) : null;
     res.json({
       days,
       working_days: days.reduce((s, d) => s + d.portion, 0),
       tasks_due: tasks.map((t) => ({ id: t.id, ref: t.ref, title: t.title, due_date: t.due_date, priority: t.priority })),
+      followups_due: due.length - tasks.length,
       back_on: backOn,
     });
   }),
@@ -125,7 +130,7 @@ router.post(
       email_reference: z.string().max(300).optional().nullable(),
       claimed_notified_at: z.string().datetime({ offset: true }).optional().nullable(),
       draft: z.boolean().optional(),
-      // move the deadlines that fall during the leave to the day they are back
+      // accepted from older copies of the app and ignored: whole days always move their deadlines
       move_tasks: z.boolean().optional(),
     }).parse(req.body);
     const subject = body.user_id ?? req.currentUser.id;
