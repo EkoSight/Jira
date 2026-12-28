@@ -33,10 +33,11 @@ import { currentPolicy, policyOn, policyTimeline } from './attendancePolicy.js';
 import {
   addDays, audit, dateIn, getProfile, holidaysBetween, instantAt, scheduleOn, secondsInto, sessionOn,
 } from './attendance.js';
+import { dateFormat } from '../../../shared/dateFormat.js';
 
 const MAX_LOOKAHEAD_DAYS = 60;
 
-const dayWords = (date) => new Intl.DateTimeFormat('en-GB', { timeZone: 'UTC', weekday: 'short', day: 'numeric', month: 'short' })
+const dayWords = (date) => dateFormat('en-GB', { timeZone: 'UTC', weekday: 'short', day: 'numeric', month: 'short' })
   .format(new Date(`${date}T00:00:00Z`));
 
 /**

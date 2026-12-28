@@ -34,6 +34,7 @@ import { fallbackPeople, managedDepartmentIds, waitingForDecision } from './task
 import { channelPrefs, emailChannel, summaryChannels, summaryEmailUsable } from './reminderChannels.js';
 
 import { planSummaryLine } from './todos/chat.js';
+import { dateFormat } from '../../../shared/dateFormat.js';
 const app = (path = '/') => `${config.publicUrl}${path}`;
 const MAX = 6;
 
@@ -171,7 +172,7 @@ export async function personalSummary(userId, { now = new Date(), c = null, cove
   if (!force && !ownedAll.length && !supporting.length && !covering.length && !unowned.length && !decisions && !checkIn) return null;
 
   const first = user.full_name.split(' ')[0];
-  const lines = [`*Good morning, ${chatText(first)}* — ${new Intl.DateTimeFormat('en-GB', { timeZone: tz, weekday: 'long', day: 'numeric', month: 'long' }).format(now)}`];
+  const lines = [`*Good morning, ${chatText(first)}* — ${dateFormat('en-GB', { timeZone: tz, weekday: 'long', day: 'numeric', month: 'long' }).format(now)}`];
   if (checkIn) lines.push(`\n⏱ Remember to *Check In / Start Work*: ${app('/')}`);
   lines.push(
     ...section('Overdue', owned.overdue, clock),
@@ -243,9 +244,9 @@ export async function departmentSummary(departmentId, { now = new Date(), c = nu
   );
   const awayText = (a) => (a.status === 'HALF_DAY'
     ? `${chatText(a.full_name)} (half day, ${a.day_part === 'MORNING' ? 'morning' : 'afternoon'})`
-    : `${chatText(a.full_name)}${a.end_date > today ? ` (back after ${new Intl.DateTimeFormat('en-GB', { timeZone: 'UTC', day: 'numeric', month: 'short' }).format(new Date(`${a.end_date}T00:00:00Z`))})` : ''}`);
+    : `${chatText(a.full_name)}${a.end_date > today ? ` (back after ${dateFormat('en-GB', { timeZone: 'UTC', day: 'numeric', month: 'short' }).format(new Date(`${a.end_date}T00:00:00Z`))})` : ''}`);
 
-  const lines = [`*${chatText(dept[0].name)} — ${new Intl.DateTimeFormat('en-GB', { timeZone: clock.timezone, weekday: 'long', day: 'numeric', month: 'long' }).format(now)}*`];
+  const lines = [`*${chatText(dept[0].name)} — ${dateFormat('en-GB', { timeZone: clock.timezone, weekday: 'long', day: 'numeric', month: 'long' }).format(now)}*`];
   lines.push(away.length ? `\n*Away today:* ${away.map(awayText).join(', ')}` : '\nEveryone is in today.');
   if (overdue.length) {
     lines.push(`\n*Overdue (${overdue.length})*`);
@@ -470,7 +471,7 @@ export async function backlogReview(userId, { now = new Date(), c = null } = {})
   if (!mine.length && !unowned.length && !team.length) return null;
   const reviewDue = (list) => list.filter((t) => healthOf(t, clock).reviewDue || healthOf(t, clock).code === 'REVIEW_DUE');
   const noReview = (list) => list.filter((t) => !t.review_date && !t.due_date);
-  const lines = [`*Backlog review — week of ${new Intl.DateTimeFormat('en-GB', { timeZone: clock.timezone, day: 'numeric', month: 'long' }).format(now)}*`];
+  const lines = [`*Backlog review — week of ${dateFormat('en-GB', { timeZone: clock.timezone, day: 'numeric', month: 'long' }).format(now)}*`];
   lines.push(...section('Your review dates that have come', reviewDue(mine), clock));
   lines.push(...section('Your Backlog with no review date', noReview(mine), clock));
   if (mine.length) lines.push(`You have ${mine.length} item(s) in Backlog or deferred: ${app(`/board?stage=backlog&assignee_id=${userId}`)}`);

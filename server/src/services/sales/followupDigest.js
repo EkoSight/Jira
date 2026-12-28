@@ -26,12 +26,13 @@ import { getSettings, updateSetting } from '../settings.js';
 import { policyOn, policyTimeline } from '../attendancePolicy.js';
 import { holidaysBetween, scheduleOn } from '../attendance.js';
 import { crmScope, scopeCondition, salesSettings } from './core.js';
+import { dateFormat } from '../../../../shared/dateFormat.js';
 
 const TIME = /^([01][0-9]|2[0-3]):[0-5][0-9]$/;
 const DAY = { Mon: 1, Tue: 2, Wed: 3, Thu: 4, Fri: 5, Sat: 6, Sun: 7 };
 
 function localNow(tz, now = new Date()) {
-  const p = Object.fromEntries(new Intl.DateTimeFormat('en-GB', {
+  const p = Object.fromEntries(dateFormat('en-GB', {
     timeZone: tz, weekday: 'short', hour: '2-digit', minute: '2-digit', hour12: false, year: 'numeric', month: '2-digit', day: '2-digit',
   }).formatToParts(now).map((x) => [x.type, x.value]));
   return { date: `${p.year}-${p.month}-${p.day}`, time: `${p.hour === '24' ? '00' : p.hour}:${p.minute}`, weekday: DAY[p.weekday] };
@@ -117,8 +118,8 @@ export async function buildDigest(userId, { now = new Date() } = {}) {
       ORDER BY t.due_date ASC, t.id ASC`,
     params,
   );
-  const fmt = (d) => new Intl.DateTimeFormat('en-IN', { timeZone: tz, hour: 'numeric', minute: '2-digit', hour12: true }).format(new Date(d));
-  const day = (d) => new Intl.DateTimeFormat('en-IN', { timeZone: tz, day: 'numeric', month: 'short' }).format(new Date(d));
+  const fmt = (d) => dateFormat('en-IN', { timeZone: tz, hour: 'numeric', minute: '2-digit', hour12: true }).format(new Date(d));
+  const day = (d) => dateFormat('en-IN', { timeZone: tz, day: 'numeric', month: 'short' }).format(new Date(d));
   const items = rows.map((t) => ({
     id: t.id, title: t.title, kind: t.followup_kind, due_at: t.due_date,
     overdue: new Date(t.due_date) < now,

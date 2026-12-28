@@ -18,13 +18,14 @@ import { query } from '../db/pool.js';
 import { badRequest } from '../lib/errors.js';
 import { addDays, orgCalendar } from './availability.js';
 import { getSettings } from './settings.js';
+import { dateFormat } from '../../../shared/dateFormat.js';
 
 const TIME = /^([01][0-9]|2[0-3]):[0-5][0-9]$/;
 const WEEKDAY = { Mon: 1, Tue: 2, Wed: 3, Thu: 4, Fri: 5, Sat: 6, Sun: 7 };
 
 /** The weekday (Monday 1 … Sunday 7), HH:MM and date in India at an instant. */
 export function indiaNow(now = new Date()) {
-  const parts = Object.fromEntries(new Intl.DateTimeFormat('en-GB', {
+  const parts = Object.fromEntries(dateFormat('en-GB', {
     timeZone: 'Asia/Kolkata', weekday: 'short', hour: '2-digit', minute: '2-digit', hour12: false,
     year: 'numeric', month: '2-digit', day: '2-digit',
   }).formatToParts(now).map((p) => [p.type, p.value]));

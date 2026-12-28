@@ -27,6 +27,7 @@ import { addContributor } from './attention.js';
 import { addWaitingSource } from './waiting.js';
 import { replanRecord } from './reminders.js';
 import { validTimeZone } from './access.js';
+import { dateFormat } from '../../../../shared/dateFormat.js';
 
 export const APPLICATION_TYPES = {
   GRANT: 'Grant', INCUBATION: 'Incubation', ACCELERATION: 'Acceleration', CHALLENGE: 'Challenge',
@@ -58,7 +59,7 @@ export const deadlineDay = (dl, tz) => (dl.dateOnly ? dl.date : localDate(dl.at,
 /** The moment a deadline is over for someone in `tz` (the end of a date-only day). */
 export const deadlineEnds = (dl, tz) => (dl.dateOnly ? zonedInstant(addDays(dl.date, 1), '00:00', tz) : dl.at);
 
-const partsOf = (date, timeZone, withTime) => Object.fromEntries(new Intl.DateTimeFormat('en-GB', {
+const partsOf = (date, timeZone, withTime) => Object.fromEntries(dateFormat('en-GB', {
   timeZone, weekday: 'short', day: 'numeric', month: 'short', year: 'numeric',
   ...(withTime ? { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' } : {}),
 }).formatToParts(date).map((p) => [p.type, p.value]));

@@ -18,6 +18,7 @@ import { logLeadActivity } from './leads.js';
 import { recordManualCall } from './comms.js';
 import { cancelReminders, planReminders } from './followupReminders.js';
 import { FOLLOWUP_KINDS, cleanText, emitEvent, salesSettings, scopeCondition, workCalendar } from './core.js';
+import { dateFormat, dateTimeFormat } from '../../../../shared/dateFormat.js';
 
 const PRIORITY = { LOW: 'low', MEDIUM: 'medium', HIGH: 'high', URGENT: 'critical' };
 const OPEN = `t.is_archived = FALSE AND t.completed_at IS NULL AND t.crm_cancel_reason IS NULL`;
@@ -116,11 +117,11 @@ export async function createFollowUp(client, {
     await refreshLeadNextFollowUp(client, leadId);
     // the due time in the CRM's own time zone, as people read it
     const tz = (await salesSettings()).calendar?.timezone || 'Asia/Kolkata';
-    const dueText = due.toLocaleString('en-IN', { timeZone: tz, day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' });
+    const dueText = dateFormat('en-IN', { timeZone: tz, day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' }).format(due);
     await logLeadActivity(client, leadId, { type: 'FOLLOWUP', subject: `${task.title} — due ${dueText}`, actorId: actor?.id ?? null, taskId: task.id, meta: { kind, due_at: due.toISOString() } });
   }
   if (ownerId && ownerId !== actor?.id) {
-    await notify(client, { userId: ownerId, type: 'crm_followup', title: `Follow-up: ${task.title}`, body: `Due ${due.toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' })}`, taskId: task.id, leadId, accountId });
+    await notify(client, { userId: ownerId, type: 'crm_followup', title: `Follow-up: ${task.title}`, body: `Due ${dateTimeFormat('en-IN', 'Asia/Kolkata').format(due)}`, taskId: task.id, leadId, accountId });
   }
   await emitEvent(client, { type: 'followup.created', entityType: 'TASK', entityId: task.id, origin, depth, ruleId: causeRuleId, actorId: actor?.id ?? null, payload: { lead_id: leadId, account_id: accountId, opportunity_id: opportunityId, kind } });
   return task;
@@ -294,8 +295,8 @@ export async function myDay(user, { userId = null, scope = null, teamUserIds = n
     [people, tz],
   );
   const now = Date.now();
-  const startOfTomorrow = new Date(new Date(new Date().toLocaleString('en-US', { timeZone: tz })).setHours(24, 0, 0, 0));
-  const offset = new Date().getTime() - new Date(new Date().toLocaleString('en-US', { timeZone: tz })).getTime();
+  const startOfTomorrow = new Date(new Date(dateTimeFormat('en-US', tz).format(new Date())).setHours(24, 0, 0, 0));
+  const offset = new Date().getTime() - new Date(dateTimeFormat('en-US', tz).format(new Date())).getTime();
   const tomorrow = startOfTomorrow.getTime() + offset;
   const escalateMs = (Number(settings.followUps?.overdueEscalateHours) || 24) * 3600 * 1000;
   const buckets = { overdue: [], missed: [], today: [], upcoming: [], done_today: [], snoozed: [] };

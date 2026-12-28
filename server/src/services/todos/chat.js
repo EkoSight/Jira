@@ -15,6 +15,7 @@ import { query } from '../../db/pool.js';
 import { config } from '../../config.js';
 import { getSettings } from '../settings.js';
 import { createTodo, removeTodo, todayPlan, updateMyStep, updateTodo } from './index.js';
+import { dateFormat } from '../../../../shared/dateFormat.js';
 
 const appUrl = (path) => `${config.publicUrl}${path}`;
 
@@ -49,7 +50,7 @@ function openLines(plan) {
 function lineWords(item) {
   const extra = [];
   if (item.planned_time) extra.push(item.planned_time);
-  if (item.carried_from) extra.push(`from ${new Intl.DateTimeFormat('en-GB', { timeZone: 'UTC', weekday: 'short', day: 'numeric', month: 'short' }).format(new Date(`${item.carried_from}T00:00:00Z`))}`);
+  if (item.carried_from) extra.push(`from ${dateFormat('en-GB', { timeZone: 'UTC', weekday: 'short', day: 'numeric', month: 'short' }).format(new Date(`${item.carried_from}T00:00:00Z`))}`);
   if (item.source === 'STEP') extra.push(`step on ${item.task.ref}`);
   if (item.source === 'PIN') extra.push(`task ${item.task.ref}, pinned`);
   return `${item.title}${extra.length ? ` (${extra.join(', ')})` : ''}`;

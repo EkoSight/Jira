@@ -22,6 +22,7 @@ import { registerPlanner } from './reminders.js';
 import {
   APPLICATION_SELECT, deadlineDay, deadlineEnds, deadlineOf, deadlineWords, statusCheck,
 } from './applications.js';
+import { dateFormat } from '../../../../shared/dateFormat.js';
 
 const dayOf = (v) => (v ? String(v instanceof Date ? v.toISOString() : v).slice(0, 10) : null);
 const COMPANY_TZ = 'Asia/Kolkata';
@@ -33,7 +34,7 @@ async function personTz(runner, userId) {
   return rows[0]?.timezone || rows[0]?.company || COMPANY_TZ;
 }
 const endOfDay = (date, tz) => zonedInstant(addDays(date, 1), '00:00', tz);
-const fmtAt = (at, tz) => `${new Intl.DateTimeFormat('en-GB', { timeZone: tz, weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(at)} ${tz === 'Asia/Kolkata' ? 'IST' : tz}`;
+const fmtAt = (at, tz) => `${dateFormat('en-GB', { timeZone: tz, weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(at)} ${tz === 'Asia/Kolkata' ? 'IST' : tz}`;
 
 // ---------------------------------------------------------------- applications
 

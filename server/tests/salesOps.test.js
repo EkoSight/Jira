@@ -347,6 +347,10 @@ test('F: overdue follow-ups and stale leads are different, each escalated once',
   const second = await scanTimers(new Date());
   assert.equal(second.overdue, 0, 'escalated once');
   assert.equal(second.stale_leads, 0, 'flagged once per quiet spell');
+  assert.ok(first.first_response >= 1);
+  assert.equal(second.first_response, 0, 'a missed first response is flagged once');
+  const { rows: sla } = await query(`SELECT 1 FROM notifications WHERE type = 'crm_sla' AND crm_lead_id = $1`, [lead.id]);
+  assert.equal(sla.length, 1);
   const { rows: notes } = await query(`SELECT type, user_id FROM notifications WHERE type IN ('crm_escalation','crm_stale') AND (task_id = $1 OR crm_lead_id = $2)`, [task.id, lead.id]);
   assert.ok(notes.some((n) => n.type === 'crm_escalation' && n.user_id === ids.manager), 'the manager hears about the overdue follow-up');
   assert.ok(notes.some((n) => n.type === 'crm_stale' && n.user_id === ids.rupendra), 'the owner hears the lead went quiet');

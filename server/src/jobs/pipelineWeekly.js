@@ -4,6 +4,7 @@ import { getSettings } from '../services/settings.js';
 import { dateIn, statusOn } from '../services/availability.js';
 import { previousWeek, storeWeek, weekOf } from '../services/weekly.js';
 import { runMailboxSync } from '../services/mailboxSync.js';
+import { dateFormat } from '../../../shared/dateFormat.js';
 
 /**
  * The pipeline's weekly rhythm, run on the scanner's interval:
@@ -23,7 +24,7 @@ const WEEKDAY = { Mon: 1, Tue: 2, Wed: 3, Thu: 4, Fri: 5, Sat: 6, Sun: 7 };
 
 /** The weekday (Monday 1 … Sunday 7) and HH:MM in India. */
 export function indiaClock(now = new Date()) {
-  const parts = Object.fromEntries(new Intl.DateTimeFormat('en-GB', {
+  const parts = Object.fromEntries(dateFormat('en-GB', {
     timeZone: TZ, weekday: 'short', hour: '2-digit', minute: '2-digit', hour12: false,
   }).formatToParts(now).map((p) => [p.type, p.value]));
   return { weekday: WEEKDAY[parts.weekday], time: `${parts.hour === '24' ? '00' : parts.hour}:${parts.minute}` };

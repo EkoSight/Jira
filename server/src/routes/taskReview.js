@@ -23,6 +23,7 @@ import {
 } from '../services/deadlineChanges.js';
 import { canAccess } from './tasks.js';
 import { maskProjects } from '../services/projects/index.js';
+import { dateFormat } from '../../../shared/dateFormat.js';
 
 const router = Router();
 const id = (v) => Number(v);
@@ -195,7 +196,7 @@ const item = z.object({
 });
 const batch = z.object({ items: z.array(item).min(1).max(100) });
 
-const fmt = (d) => (d ? new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Kolkata', weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(new Date(d)) : 'none');
+const fmt = (d) => (d ? dateFormat('en-GB', { timeZone: 'Asia/Kolkata', weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(new Date(d)) : 'none');
 
 /** What one item would do, without writing anything. */
 async function previewItem(it, user) {

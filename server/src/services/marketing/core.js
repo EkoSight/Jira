@@ -8,6 +8,7 @@ import { config } from '../../config.js';
 import { query } from '../../db/pool.js';
 import { badRequest } from '../../lib/errors.js';
 import { getSettings } from '../settings.js';
+import { dateFormat } from '../../../../shared/dateFormat.js';
 
 export async function marketingSettings() {
   const all = await getSettings();
@@ -91,7 +92,7 @@ export const STATUS_WORDS = {
 
 /** India time, as the organisation counts days. */
 export function localParts(date = new Date(), timeZone = 'Asia/Kolkata') {
-  const parts = Object.fromEntries(new Intl.DateTimeFormat('en-CA', {
+  const parts = Object.fromEntries(dateFormat('en-CA', {
     timeZone, year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23',
   }).formatToParts(date).map((p) => [p.type, p.value]));
   return { date: `${parts.year}-${parts.month}-${parts.day}`, hour: Number(parts.hour), minute: Number(parts.minute) };

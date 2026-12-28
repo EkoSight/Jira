@@ -26,6 +26,7 @@ import { badRequest, conflict, forbidden, notFound } from '../lib/errors.js';
 import { canManageAccount, hasAnyPermission, hasPermission } from '../lib/permissions.js';
 import { audit } from './attendance.js';
 import { getSettings, updateSetting } from './settings.js';
+import { dateFormat } from '../../../shared/dateFormat.js';
 
 export const VISIBILITY = ['EVERYONE', 'ME_ONLY', 'NONE'];
 export const VISIBILITY_WORDS = {
@@ -158,7 +159,7 @@ async function allCodes(runner) {
   return rows.map((r) => r.employee_code);
 }
 
-const todayIst = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata' }).format(new Date());
+const todayIst = () => dateFormat('en-CA', { timeZone: 'Asia/Kolkata' }).format(new Date());
 
 async function idSettings() {
   const s = (await getSettings()).employeeIds || {};

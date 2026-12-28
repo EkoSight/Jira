@@ -16,6 +16,7 @@ import {
   acceptSuggestion, districtSuggestions, generateLocationSuggestions, leadSuggestions, listLocationSuggestions, rejectSuggestion,
 } from '../services/sales/location.js';
 import { canWorkLead, visibleLead } from './sales.js';
+import { dateFormat } from '../../../shared/dateFormat.js';
 
 /**
  * Calls as records, follow-up reminders, the daily Chat summary, the work
@@ -141,7 +142,7 @@ router.post('/followup-digest/test', settingsOnly, asyncHandler(async (req, res)
   res.json(await sendTestDigest(req.currentUser.id, d.user_id || req.currentUser.id));
 }));
 router.get('/followup-digest/log', settingsOnly, asyncHandler(async (req, res) => {
-  const date = /^\d{4}-\d{2}-\d{2}$/.test(req.query.date || '') ? req.query.date : new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata' }).format(new Date());
+  const date = /^\d{4}-\d{2}-\d{2}$/.test(req.query.date || '') ? req.query.date : dateFormat('en-CA', { timeZone: 'Asia/Kolkata' }).format(new Date());
   res.json({ date, log: await digestLog(date) });
 }));
 router.put('/followup-digest/exceptions/:userId', settingsOnly, asyncHandler(async (req, res) => {

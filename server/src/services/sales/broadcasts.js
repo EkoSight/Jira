@@ -29,6 +29,7 @@ import { recordAuditEvent } from '../audit.js';
 import { crmScope, normalizePhone, salesSettings } from './core.js';
 import { leadListConditions } from './leads.js';
 import { fillTemplate, retryWhatsApp, sendWhatsApp, whatsappStatus } from './comms.js';
+import { dateFormat } from '../../../../shared/dateFormat.js';
 
 export const STATUSES = ['DRAFT', 'IN_REVIEW', 'APPROVED', 'SCHEDULED', 'SENDING', 'PAUSED', 'SENT', 'CANCELLED'];
 
@@ -578,7 +579,7 @@ export async function testBroadcast(id, user) {
 
 // ---------------------------------------------------------------- the sender (sales worker)
 
-const hhmm = (date, tz) => new Intl.DateTimeFormat('en-GB', { hour: '2-digit', minute: '2-digit', hour12: false, timeZone: tz }).format(date);
+const hhmm = (date, tz) => dateFormat('en-GB', { hour: '2-digit', minute: '2-digit', hour12: false, timeZone: tz }).format(date);
 
 /** Where sending stands right now: inside the hours, and how many may still go in this 24 hours. */
 export async function sendingRoom(now = new Date(), all = null) {

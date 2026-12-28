@@ -423,12 +423,15 @@ export async function scanTimers(now = new Date()) {
       for (const m of mgr) await notify(client, { userId: m.id, type: 'crm_escalation', title: `Overdue follow-up: ${t.title}`, taskId: t.id, leadId: t.crm_lead_id, accountId: t.account_id });
       out.overdue += 1;
     }
-    // new leads nobody has contacted within the first-response time (working hours)
+    // new leads nobody has contacted within the first-response time (working hours);
+    // ones already flagged are left out here, as working out a deadline is not cheap
     const cal = await workCalendar();
     const { rows: fresh } = await client.query(
-      `SELECT id, ref, owner_user_id, captured_at FROM crm_leads
-        WHERE destination = 'TASKFLOW' AND status = 'NEW' AND first_response_at IS NULL AND is_archived = FALSE AND captured_at > $1::timestamptz - interval '30 days'
-          AND entry_channel <> 'IMPORT'`, [now],
+      `SELECT l.id, l.ref, l.owner_user_id, l.captured_at FROM crm_leads l
+        WHERE l.destination = 'TASKFLOW' AND l.status = 'NEW' AND l.first_response_at IS NULL AND l.is_archived = FALSE
+          AND l.captured_at > $1::timestamptz - interval '30 days' AND l.entry_channel <> 'IMPORT'
+          AND NOT EXISTS (SELECT 1 FROM crm_events e WHERE e.type = 'lead.first_response_overdue' AND e.entity_type = 'LEAD'
+                             AND e.entity_id = l.id AND e.payload->>'key' = 'first')`, [now],
     );
     for (const l of fresh) {
       const deadline = cal.addWorkingHours(new Date(l.captured_at), Number(f.firstResponseHours) || 4);
