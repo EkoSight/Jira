@@ -15,6 +15,7 @@ import { badRequest, conflict, forbidden, HttpError, notFound } from '../lib/err
 import { hasPermission, tracksAttendance } from '../lib/permissions.js';
 import { clock, creditableIntervals } from '../lib/attendanceCalc.js';
 import { currentPolicy, policyAt, policyOn, policyTimeline } from './attendancePolicy.js';
+import { dateFormat } from '../../../shared/dateFormat.js';
 
 const DAY = 86_400_000;
 
@@ -22,7 +23,7 @@ const DAY = 86_400_000;
 
 /** Calendar date (YYYY-MM-DD) of an instant in a timezone. */
 export function dateIn(timezone, value = new Date()) {
-  return new Intl.DateTimeFormat('en-CA', {
+  return dateFormat('en-CA', {
     timeZone: timezone, year: 'numeric', month: '2-digit', day: '2-digit',
   }).format(value instanceof Date ? value : new Date(value));
 }
@@ -35,7 +36,7 @@ export const weekday = (date) => new Date(`${date}T00:00:00Z`).getUTCDay();
 
 /** Milliseconds the timezone is ahead of UTC at an instant. */
 function offsetAt(timezone, instantMs) {
-  const parts = new Intl.DateTimeFormat('en-US', {
+  const parts = dateFormat('en-US', {
     timeZone: timezone, hourCycle: 'h23',
     year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit',
   }).formatToParts(new Date(instantMs));

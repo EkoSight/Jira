@@ -16,6 +16,7 @@ import { pool } from '../../db/pool.js';
 import { orgCalendar } from '../availability.js';
 import { canManageSpace, canSeePlace, folderChain, HIDDEN_PLACE } from './access.js';
 import { assertNoAddress, logActivity } from './activity.js';
+import { dateFormat } from '../../../../shared/dateFormat.js';
 
 const runner = (c) => c || pool;
 
@@ -120,7 +121,7 @@ const factsOf = (note) => {
   try { return JSON.parse(note); } catch { return {}; }
 };
 
-const dayWords = (value, timeZone) => new Intl.DateTimeFormat('en-GB', { timeZone, day: 'numeric', month: 'short' }).format(new Date(value));
+const dayWords = (value, timeZone) => dateFormat('en-GB', { timeZone, day: 'numeric', month: 'short' }).format(new Date(value));
 
 function placeWords(scope, item) {
   if (!item) return HIDDEN_PLACE;

@@ -21,6 +21,7 @@
 
 import { query } from '../db/pool.js';
 import { clock } from '../lib/attendanceCalc.js';
+import { dateFormat } from '../../../shared/dateFormat.js';
 
 export const DEFAULT_POLICY = {
   timezone: 'Asia/Kolkata',
@@ -156,7 +157,7 @@ export async function getPolicyFor(date) {
 }
 
 /** The calendar date (YYYY-MM-DD) of an instant in a timezone. */
-const businessDate = (timezone, now) => new Intl.DateTimeFormat('en-CA', {
+const businessDate = (timezone, now) => dateFormat('en-CA', {
   timeZone: timezone || 'Asia/Kolkata', year: 'numeric', month: '2-digit', day: '2-digit',
 }).format(now);
 

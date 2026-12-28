@@ -20,6 +20,7 @@ import { plainLinks, renderPlainEmail } from '../../lib/emailPlain.js';
 import { attachmentsToSend } from './attachments.js';
 import { domainOf, isSuppressed, localParts, marketingSettings, newReplyCode, newToken, normalizeEmail, publicBase } from './core.js';
 import { SendError, activeProvider, providerName, providerStatus } from './providers.js';
+import { dateFormat } from '../../../../shared/dateFormat.js';
 
 const RETRY_MINUTES = [1, 5, 30, 120];
 export const MAX_ATTEMPTS = RETRY_MINUTES.length + 1;
@@ -215,7 +216,7 @@ export async function renderMessage(client, message, { campaign = null, workflow
   const data = {
     campaign: campaign?.name || workflow?.name || '',
     festival: enrollment?.context?.festival || '',
-    today: new Intl.DateTimeFormat(lang === 'hi' ? 'hi-IN' : 'en-IN', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' }).format(new Date(`${today}T00:00:00Z`)),
+    today: dateFormat(lang === 'hi' ? 'hi-IN' : 'en-IN', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' }).format(new Date(`${today}T00:00:00Z`)),
     year: today.slice(0, 4),
     unsubscribe_url: unsubscribeUrl,
     preferences_url: unsubscribeUrl,

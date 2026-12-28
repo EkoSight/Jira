@@ -25,6 +25,7 @@ import { dateIn, orgCalendar } from '../availability.js';
 import { canManageSpace, itemVisibleSql } from './access.js';
 import { audienceIn, folderContext } from './privacy.js';
 import { sharingAgainst } from './rows.js';
+import { dateFormat } from '../../../../shared/dateFormat.js';
 
 const runner = (c) => c || pool;
 
@@ -40,7 +41,7 @@ const SHARING_WORDS = { RESTRICTED: 'Restricted', DOMAIN: 'Anyone at the company
 const EXPECTED_WORDS = { RESTRICTED: 'Restricted', DOMAIN: 'Within the company', ANYONE_WITH_LINK: 'Anyone with the link' };
 const ROLE_WORDS = { VIEW: 'Can view', ADD: 'Can add', MANAGE: 'Manages' };
 
-const dayWords = (day) => new Intl.DateTimeFormat('en-GB', { timeZone: 'UTC', day: 'numeric', month: 'short', year: 'numeric' }).format(new Date(`${day}T00:00:00Z`));
+const dayWords = (day) => dateFormat('en-GB', { timeZone: 'UTC', day: 'numeric', month: 'short', year: 'numeric' }).format(new Date(`${day}T00:00:00Z`));
 const daysBetween = (from, to) => Math.round((Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`)) / 86400000);
 
 /**

@@ -31,6 +31,7 @@ import { getSettings } from './settings.js';
 import { getPolicyFor } from './attendancePolicy.js';
 import { addDays, dateIn, holidaysBetween, instantAt, scheduleOn, secondsInto } from './attendance.js';
 import { notify } from './activity.js';
+import { dateFormat } from '../../../shared/dateFormat.js';
 
 
 const app = (path = '/') => `${config.publicUrl}${path}`;
@@ -171,7 +172,7 @@ async function addNote(dayId, note) {
   );
 }
 
-const dateLabel = (date) => new Intl.DateTimeFormat('en-GB', { timeZone: 'UTC', weekday: 'long', day: 'numeric', month: 'long' })
+const dateLabel = (date) => dateFormat('en-GB', { timeZone: 'UTC', weekday: 'long', day: 'numeric', month: 'long' })
   .format(new Date(`${date}T00:00:00Z`));
 
 /** The one reminder: only between its time and the deadline. Too late is recorded, not sent. */
@@ -526,7 +527,7 @@ export async function submitFromChat({ source, text, sender = {}, message = {}, 
   if (result.duplicate) return { text: 'Already recorded.', handled: true, duplicate: true };
   if (source === 'CHAT_DM') await postToSpace(result.submissionId, result.version);
   await afterSubmission(result.submissionId, now);
-  const at = new Intl.DateTimeFormat('en-GB', { timeZone: s.timezone, hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(now);
+  const at = dateFormat('en-GB', { timeZone: s.timezone, hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(now);
   return {
     text: `Got it, ${chatText(firstName(match.member.full_name))} — ${result.version > 1 ? `correction (version ${result.version})` : 'standup'} recorded at ${at}.`,
     handled: true, submissionId: result.submissionId,

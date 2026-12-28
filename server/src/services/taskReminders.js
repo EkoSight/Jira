@@ -33,6 +33,7 @@ import { addDays, healthLabel, localDate } from '../../../shared/deadlineHealth.
 import { markCalendar, pickRule } from './blackmarks.js';
 import { fallbackPeople } from './taskPeople.js';
 import { channelPref, channelPrefs, emailChannel, plannedChannels, queueReminderEmail } from './reminderChannels.js';
+import { dateFormat } from '../../../shared/dateFormat.js';
 
 const HOUR = 3_600_000;
 const TIME = /^([01][0-9]|2[0-3]):[0-5][0-9]$/;
@@ -75,7 +76,7 @@ async function channelsFor(runner, userIds, s) {
   };
 }
 
-export const hhmm = (instant, timezone) => new Intl.DateTimeFormat('en-GB', {
+export const hhmm = (instant, timezone) => dateFormat('en-GB', {
   timeZone: timezone, hour: '2-digit', minute: '2-digit', hourCycle: 'h23',
 }).format(instant);
 
@@ -142,7 +143,7 @@ export async function chatRoute(userId, runner = { query }, settings = null) {
 
 const app = (path = '/') => `${config.publicUrl}${path}`;
 export const taskUrl = (taskId) => app(`/?task=${taskId}`);
-const dueWords = (due, timezone) => `${new Intl.DateTimeFormat('en-GB', {
+const dueWords = (due, timezone) => `${dateFormat('en-GB', {
   timeZone: timezone, weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', hourCycle: 'h23',
 }).format(due)} ${timezone === 'Asia/Kolkata' ? 'IST' : timezone}`;
 

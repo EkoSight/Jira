@@ -9,6 +9,7 @@
  * (a task everyone on it can read, a Chat message, an email) carries a
  * general title instead of the document's: "Renewal due: see Library".
  */
+import { dateFormat } from './dateFormat.js';
 
 /** The kinds of key date a patent or trademark can carry, each with its own reminder. */
 export const KEY_DATE_KINDS = Object.freeze(['FILING', 'EXAMINATION', 'REPLY_DUE', 'HEARING', 'RENEWAL', 'FEE_DUE', 'OTHER']);
@@ -99,7 +100,7 @@ export function whenWords(inDays) {
 export function dayWords(date) {
   const d = isoDay(date);
   if (!d) return '';
-  return new Intl.DateTimeFormat('en-GB', { timeZone: 'UTC', day: 'numeric', month: 'short', year: 'numeric' }).format(new Date(`${d}T00:00:00Z`));
+  return dateFormat('en-GB', { timeZone: 'UTC', day: 'numeric', month: 'short', year: 'numeric' }).format(new Date(`${d}T00:00:00Z`));
 }
 
 const KEY_PHRASES = {

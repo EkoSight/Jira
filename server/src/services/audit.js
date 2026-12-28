@@ -10,6 +10,7 @@
  */
 
 import { query } from '../db/pool.js';
+import { dateTimeFormat } from '../../../shared/dateFormat.js';
 
 /** The kinds of change people ask about, and the history fields behind each. */
 export const AUDIT_GROUPS = {
@@ -166,7 +167,7 @@ export async function recordAuditEvent(client, { action, entityType = null, enti
 /** The trail as spreadsheet rows. */
 export function auditRows(entries) {
   return entries.map((e) => [
-    new Date(e.at).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' }),
+    dateTimeFormat('en-IN', 'Asia/Kolkata').format(new Date(e.at)),
     e.actor_name || '',
     e.account_name || '',
     e.opportunity_name || '',

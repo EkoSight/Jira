@@ -18,6 +18,7 @@
  * paused and its review date is what counts. Exactly one code per task, so
  * groups built from codes never overlap and their counts add up.
  */
+import { dateFormat } from './dateFormat.js';
 
 export const DEFAULT_TIMEZONE = 'Asia/Kolkata';
 export const DEFAULT_WORKING_DAYS = [1, 2, 3, 4, 5, 6];
@@ -29,7 +30,7 @@ const DAY_MS = 86_400_000;
 
 /** The calendar date (YYYY-MM-DD) of an instant in a time zone. */
 export function localDate(instant, timezone = DEFAULT_TIMEZONE) {
-  return new Intl.DateTimeFormat('en-CA', {
+  return dateFormat('en-CA', {
     timeZone: timezone, year: 'numeric', month: '2-digit', day: '2-digit',
   }).format(instant instanceof Date ? instant : new Date(instant));
 }
@@ -42,7 +43,7 @@ export function addDays(date, days) {
 export const weekdayOf = (date) => new Date(`${date}T00:00:00Z`).getUTCDay();
 
 function offsetAt(timezone, ms) {
-  const parts = new Intl.DateTimeFormat('en-US', {
+  const parts = dateFormat('en-US', {
     timeZone: timezone, hourCycle: 'h23',
     year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit',
   }).formatToParts(new Date(ms));
@@ -130,9 +131,9 @@ export function overdueWords(ms) {
   return plural(Math.floor(hours / 24), 'day');
 }
 
-const timeFmt = (timezone) => new Intl.DateTimeFormat('en-GB', { timeZone: timezone, hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
-const dayFmt = (timezone) => new Intl.DateTimeFormat('en-GB', { timeZone: timezone, weekday: 'short', day: 'numeric', month: 'short' });
-const reviewFmt = new Intl.DateTimeFormat('en-GB', { timeZone: 'UTC', day: 'numeric', month: 'short' });
+const timeFmt = (timezone) => dateFormat('en-GB', { timeZone: timezone, hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
+const dayFmt = (timezone) => dateFormat('en-GB', { timeZone: timezone, weekday: 'short', day: 'numeric', month: 'short' });
+const reviewFmt = dateFormat('en-GB', { timeZone: 'UTC', day: 'numeric', month: 'short' });
 
 export const HEALTH_TONE = {
   OVERDUE: 'critical', DUE_TODAY: 'warning', DUE_SOON: 'serious', UPCOMING: 'neutral',

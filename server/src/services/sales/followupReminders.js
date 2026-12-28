@@ -25,6 +25,7 @@ import { salesSettings } from './core.js';
 import { getSettings } from '../settings.js';
 import { inQuietHours, reminderSettings } from '../taskReminders.js';
 import { channelPref, queueReminderEmail } from '../reminderChannels.js';
+import { dateFormat } from '../../../../shared/dateFormat.js';
 
 export const REMINDER_OFFSETS = [30, 15, 10, 5];
 export const REMINDER_CHANNELS = ['APP', 'CHAT', 'EMAIL'];
@@ -130,7 +131,7 @@ export async function remindersFor(taskId) {
   return rows;
 }
 
-const timeWords = (date, tz) => new Intl.DateTimeFormat('en-IN', { timeZone: tz, hour: 'numeric', minute: '2-digit', hour12: true, day: 'numeric', month: 'short' }).format(date);
+const timeWords = (date, tz) => dateFormat('en-IN', { timeZone: tz, hour: 'numeric', minute: '2-digit', hour12: true, day: 'numeric', month: 'short' }).format(date);
 
 /**
  * Sends the reminders that are due. Each is claimed first (SKIP LOCKED), then

@@ -24,6 +24,7 @@ import {
 import { computePayroll } from '../services/attendanceLedger.js';
 import holidayRoutes from './holidays.js';
 import { assignMissingEmployeeCodes } from '../services/employeeDetails.js';
+import { dateFormat } from '../../../shared/dateFormat.js';
 
 const router = Router();
 
@@ -46,7 +47,7 @@ const monthParam = (value, timezone) => {
 };
 
 const localTime = (instant, timezone) => (instant
-  ? new Intl.DateTimeFormat('en-GB', { timeZone: timezone, hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(new Date(instant))
+  ? dateFormat('en-GB', { timeZone: timezone, hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(new Date(instant))
   : '');
 
 const policySummary = (config) => ({

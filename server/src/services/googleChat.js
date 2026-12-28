@@ -50,6 +50,7 @@ export const ALERT_TYPE_LABEL = {
 };
 
 import { TODO_HELP, parseTodoCommand, todoChatReply } from './todos/chat.js';
+import { dateFormat } from '../../../shared/dateFormat.js';
 const app = (path = '/') => `${config.publicUrl}${path}`;
 const taskUrl = (taskId) => app(`/?task=${taskId}`);
 
@@ -262,7 +263,7 @@ async function openTasks(userId, limit) {
   return rows;
 }
 
-const when = (value, tz = 'Asia/Kolkata') => new Intl.DateTimeFormat('en-GB', {
+const when = (value, tz = 'Asia/Kolkata') => dateFormat('en-GB', {
   timeZone: tz, weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', hourCycle: 'h23',
 }).format(new Date(value));
 

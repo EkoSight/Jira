@@ -18,6 +18,7 @@ import { activeProvider, providerStatus } from './marketing/providers.js';
 import { currentBranding } from './branding.js';
 import { generateSignInPassword, hashPassword } from '../lib/password.js';
 import { audit } from './attendance.js';
+import { dateFormat } from '../../../shared/dateFormat.js';
 
 const EMAIL_RE = /^[^\s@<>"]+@[^\s@<>"]+\.[^\s@<>"]+$/;
 export const KINDS = ['WELCOME', 'RESET', 'FORGOT', 'PASSWORD_CHANGED', 'TEST', 'CHAT_STEPS'];
@@ -79,8 +80,8 @@ async function clockOf() {
 }
 const whenWords = (date, timeZone) => {
   const d = new Date(date);
-  const text = new Intl.DateTimeFormat('en-GB', { timeZone, day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false }).format(d);
-  const zone = new Intl.DateTimeFormat('en-GB', { timeZone, timeZoneName: 'short' }).formatToParts(d).find((p) => p.type === 'timeZoneName')?.value;
+  const text = dateFormat('en-GB', { timeZone, day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false }).format(d);
+  const zone = dateFormat('en-GB', { timeZone, timeZoneName: 'short' }).formatToParts(d).find((p) => p.type === 'timeZoneName')?.value;
   return `${text}${zone ? ` (${timeZone === 'Asia/Kolkata' ? 'India time' : zone})` : ''}`;
 };
 

@@ -15,8 +15,9 @@ import { workspaceSettings } from './layout.js';
 import { addContributor } from './attention.js';
 import { documentOutside } from '../library/outside.js';
 import { OUTSIDE_HINT } from '../../../../shared/libraryWork.js';
+import { dateFormat } from '../../../../shared/dateFormat.js';
 
-const fmt = (at, tz) => `${new Intl.DateTimeFormat('en-GB', { timeZone: tz, weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(at)}${tz === 'Asia/Kolkata' ? ' IST' : ` (${tz})`}`;
+const fmt = (at, tz) => `${dateFormat('en-GB', { timeZone: tz, weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(at)}${tz === 'Asia/Kolkata' ? ' IST' : ` (${tz})`}`;
 
 registerPlanner({
   name: 'personal',

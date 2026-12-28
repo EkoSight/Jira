@@ -7,6 +7,7 @@ import { query } from '../../db/pool.js';
 import { hasPermission, isAdmin } from '../../lib/permissions.js';
 import { badRequest, forbidden, notFound } from '../../lib/errors.js';
 import { getSettings, DEFAULT_SETTINGS } from '../settings.js';
+import { dateFormat, dateTimeFormat } from '../../../../shared/dateFormat.js';
 
 // ---------------------------------------------------------------- categories
 
@@ -318,12 +319,12 @@ export async function emitEvent(client, {
 
 /** Today's date (YYYY-MM-DD) in a timezone. */
 export function localDate(date = new Date(), timeZone = 'Asia/Kolkata') {
-  return new Intl.DateTimeFormat('en-CA', { timeZone, year: 'numeric', month: '2-digit', day: '2-digit' }).format(date);
+  return dateFormat('en-CA', { timeZone, year: 'numeric', month: '2-digit', day: '2-digit' }).format(date);
 }
 
 /** Hours and minutes of an instant in a timezone, and its ISO weekday (1 = Monday). */
 export function localParts(date = new Date(), timeZone = 'Asia/Kolkata') {
-  const parts = Object.fromEntries(new Intl.DateTimeFormat('en-GB', {
+  const parts = Object.fromEntries(dateFormat('en-GB', {
     timeZone, hour: '2-digit', minute: '2-digit', hour12: false, weekday: 'short',
   }).formatToParts(date).map((p) => [p.type, p.value]));
   const weekday = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'].indexOf(parts.weekday) + 1;
@@ -332,8 +333,9 @@ export function localParts(date = new Date(), timeZone = 'Asia/Kolkata') {
 
 /** The offset (minutes) of a timezone at an instant. */
 function offsetMinutes(date, timeZone) {
-  const local = new Date(date.toLocaleString('en-US', { timeZone }));
-  const utc = new Date(date.toLocaleString('en-US', { timeZone: 'UTC' }));
+  if (Number.isNaN(date.getTime())) return NaN;
+  const local = new Date(dateTimeFormat('en-US', timeZone).format(date));
+  const utc = new Date(dateTimeFormat('en-US', 'UTC').format(date));
   return Math.round((local - utc) / 60000);
 }
 
@@ -469,7 +471,7 @@ export function parseImportDate(value, timeZone = 'Asia/Kolkata') {
   if (new Date(Date.UTC(y, m - 1, d)).getUTCDate() !== d) return null;
   // the wall-clock time in that zone, turned into an instant
   const guess = Date.UTC(y, m - 1, d, hh, mm, ss);
-  const parts = new Intl.DateTimeFormat('en-US', { timeZone, hourCycle: 'h23', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit' })
+  const parts = dateFormat('en-US', { timeZone, hourCycle: 'h23', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit' })
     .formatToParts(new Date(guess)).reduce((o, p) => ({ ...o, [p.type]: Number(p.value) }), {});
   const offset = Date.UTC(parts.year, parts.month - 1, parts.day, parts.hour, parts.minute, parts.second) - guess;
   const instant = new Date(guess - offset);

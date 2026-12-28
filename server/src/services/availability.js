@@ -14,6 +14,7 @@
 import { query } from '../db/pool.js';
 import { nextWorkingDay as firstDayBack } from './dayProtection.js';
 import { getSettings } from './settings.js';
+import { dateFormat } from '../../../shared/dateFormat.js';
 
 export const AVAILABILITY_STATUSES = ['ON_LEAVE', 'HALF_DAY', 'UNAVAILABLE'];
 export const DAY_PARTS = ['MORNING', 'AFTERNOON'];
@@ -39,7 +40,7 @@ export async function orgCalendar() {
 export function dateIn(timezone, value = new Date()) {
   const instant = value instanceof Date ? value : new Date(value);
   // en-CA formats as YYYY-MM-DD, which is exactly the shape a DATE column wants
-  return new Intl.DateTimeFormat('en-CA', {
+  return dateFormat('en-CA', {
     timeZone: timezone, year: 'numeric', month: '2-digit', day: '2-digit',
   }).format(instant);
 }

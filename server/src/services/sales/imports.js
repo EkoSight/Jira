@@ -36,6 +36,7 @@ import { createLead, logLeadActivity, validateLead } from './leads.js';
 import { recordOptin } from './whatsappOptins.js';
 import { callStatuses, categoryFromFields, ensureChoice, findStatus, leadFields, matchOption } from './calling.js';
 import { readTable } from './files.js';
+import { dateTimeFormat } from '../../../../shared/dateFormat.js';
 
 export const MAX_ROWS = 20_000;
 
@@ -278,7 +279,7 @@ export function leadRow(raw, mapping, options, look) {
       else { warnings.push(`${def.label}: "${v}" is not one of its choices; kept as a note`); notes.push(`${def.label}: ${v}`); }
     } else if (def.type === 'DATETIME') {
       const iso = parseImportDate(v, look.tz);
-      if (iso) custom[key] = new Date(iso).toLocaleString('sv-SE', { timeZone: look.tz }).slice(0, 16).replace(' ', 'T');
+      if (iso) custom[key] = dateTimeFormat('sv-SE', look.tz).format(new Date(iso)).slice(0, 16).replace(' ', 'T');
       else notes.push(`${def.label}: ${v}`);
     } else if (def.type === 'URL') {
       if (/^https?:\/\/\S+$/i.test(v)) custom[key] = v.slice(0, 500); else notes.push(`${def.label}: ${v}`);

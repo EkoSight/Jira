@@ -34,6 +34,7 @@ import { leaveDays } from './leave.js';
 import {
   DEADLINE_TRIGGERS, DEFAULT_TIMEZONE, evaluateTask, markCalendar, markEligible, recordBlackMark, scanTasks,
 } from './blackmarks.js';
+import { dateFormat } from '../../../shared/dateFormat.js';
 
 export const COVERAGE = ['FULL', 'FIRST_HALF', 'SECOND_HALF'];
 export const KINDS = ['HOLIDAY', 'CLOSURE'];
@@ -53,7 +54,7 @@ export const CORRECTION_PERMISSION = {
 
 const COVERAGE_WORDS = { FULL: 'full day', FIRST_HALF: 'morning off', SECOND_HALF: 'afternoon off' };
 
-const dayWords = (date) => new Intl.DateTimeFormat('en-GB', { timeZone: 'UTC', weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' })
+const dayWords = (date) => dateFormat('en-GB', { timeZone: 'UTC', weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' })
   .format(new Date(`${date}T00:00:00Z`));
 
 export function datesOf(start, end) {
