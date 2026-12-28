@@ -209,6 +209,10 @@ test('campaigns made before this change keep the approval they were given', () =
   const fields = ['subject', 'subject_hi', 'preheader', 'preheader_hi', 'from_name', 'from_email', 'reply_to', 'design', 'audience_id', 'segment_id', 'topic_id', 'ab_test', 'track_opens', 'track_clicks'];
   const before = crypto.createHash('sha256').update(JSON.stringify({ ...Object.fromEntries(fields.map((f) => [f, campaign[f] ?? null])), variants: [] })).digest('hex');
   assert.equal(fingerprint(campaign, [], []), before);
+  assert.equal(fingerprint({ ...campaign, states: [], include_no_state: false }, [], []), before, 'no states chosen is what was approved');
+  const inStates = fingerprint({ ...campaign, states: ['Gujarat'], include_no_state: false }, [], []);
+  assert.notEqual(inStates, before, 'the states are approved');
+  assert.notEqual(fingerprint({ ...campaign, states: ['Gujarat'], include_no_state: true }, [], []), inStates);
   assert.notEqual(fingerprint({ ...campaign, format: 'PLAIN', plain_body: 'Hi' }, [], []), before, 'a normal email’s words are approved');
   const withFile = fingerprint(campaign, [], [{ filename: 'a.pdf', sha256: sha(PDF) }]);
   assert.notEqual(withFile, before, 'files are approved');

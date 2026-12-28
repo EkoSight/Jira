@@ -550,8 +550,6 @@ export function LeaveDialog({ onClose, onSaved, forUser = null, initial = {} }) 
   const [reason, setReason] = useState('');
   const [emergency, setEmergency] = useState(Boolean(initial.emergency));
   const [explanation, setExplanation] = useState('');
-  // the work due while away moves to the day they are back (whole days only)
-  const [moveTasks, setMoveTasks] = useState(true);
   const [notified, setNotified] = useState('');
   const [emailRef, setEmailRef] = useState('');
   const [meta, setMeta] = useState(null);
@@ -571,9 +569,9 @@ export function LeaveDialog({ onClose, onSaved, forUser = null, initial = {} }) 
   const hoursAhead = (Date.parse(`${start}T${dayPart === 'SECOND_HALF' ? meta?.half_day_split || '13:30' : '09:00'}:00+05:30`) - Date.now()) / 3_600_000;
   const shortNotice = !emergency && hoursAhead < noticeHours;
   const dueTasks = preview?.tasks_due || [];
-  // only whole days move deadlines: on a half day the other half is worked
-  const canMove = (single ? dayPart : 'FULL') === 'FULL' && dueTasks.length > 0;
-  const who = subject ? 'their' : 'my';
+  const followUps = preview?.followups_due || 0;
+  // whole days move the work due on them to the day they are back; on a half day the other half is worked
+  const moves = (single ? dayPart : 'FULL') === 'FULL' && preview?.working_days > 0 && preview.back_on;
   const others = useMemo(() => (users || []).filter((u) => u.id !== user.id && u.is_active !== false), [users, user.id]);
 
   const submit = async (draft) => {
@@ -584,7 +582,6 @@ export function LeaveDialog({ onClose, onSaved, forUser = null, initial = {} }) 
         category, start_date: start, end_date: single ? start : end, day_part: single ? dayPart : 'FULL', reason,
         is_emergency: emergency, emergency_explanation: emergency ? explanation : null,
         notified_user_id: notified ? Number(notified) : null, email_reference: emailRef || null, draft,
-        move_tasks: canMove && moveTasks,
       });
       const moved = res.request?.moved_tasks || [];
       toast.success(draft ? 'Saved as a draft'
@@ -669,16 +666,21 @@ export function LeaveDialog({ onClose, onSaved, forUser = null, initial = {} }) 
             <textarea className="textarea" value={explanation} onChange={(e) => setExplanation(e.target.value)} maxLength={2000} />
           </Field>
         )}
-        {canMove && (
-          <label className="check small att-move">
-            <input type="checkbox" checked={moveTasks} onChange={(e) => setMoveTasks(e.target.checked)} />
-            <span>
-              Move {who} {dueTasks.length === 1 ? 'task' : `${dueTasks.length} tasks`} due on these days to <strong>{dayName(preview.back_on)}</strong>
-              {emergency ? ' — now, so nothing waits on you while you are away' : ' — once the leave is approved'}.
-              {' '}{dueTasks.length === 1 ? 'It stays' : 'They stay'} open, nothing is marked done, and whoever assigned the work is told.
-              <span className="muted"> {dueTasks.map((t) => t.ref).join(', ')}</span>
-            </span>
-          </label>
+        {moves && (
+          <div className="small att-move">
+            {dueTasks.length > 0 ? (
+              <>
+                {dueTasks.length === 1 ? '1 task' : `${dueTasks.length} tasks`} due on {single ? 'this day' : 'these days'}
+                {dueTasks.length === 1 ? ' moves' : ' move'} to <strong>{dayName(preview.back_on)}</strong>
+                {emergency ? ' as soon as this is sent' : ' once the leave is approved'}.
+                {' '}{dueTasks.length === 1 ? 'It stays' : 'They stay'} open, and whoever assigned the work is told.
+                <span className="muted"> {dueTasks.map((t) => t.ref).join(', ')}</span>
+              </>
+            ) : <>Tasks given to {subject ? 'them' : 'you'} for {single ? 'this day' : 'these days'} move to <strong>{dayName(preview.back_on)}</strong> once the leave is approved.</>}
+            {followUps > 0 && (
+              <div>{followUps === 1 ? '1 lead follow-up keeps its date' : `${followUps} lead follow-ups keep their date`}, so someone else can call if it cannot wait.</div>
+            )}
+          </div>
         )}
         {shortNotice && (
           <div className="callout small" style={{ borderLeftColor: 'var(--warning)', background: 'var(--warning-wash)' }}>

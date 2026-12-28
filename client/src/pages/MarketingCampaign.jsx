@@ -6,6 +6,7 @@ import { Badge, ConfirmButton, EmptyState, Field, Icon, Modal, Spinner, Who } fr
 import EmailBuilder, { cleanDesign } from '../components/marketing/EmailBuilder.jsx';
 import { AiAssist, CampaignBadge, LangSwitch, useMarketingMeta } from '../components/marketing/parts.jsx';
 import { CampaignReport } from '../components/marketing/MarketingReports.jsx';
+import StatePicker from '../components/marketing/StatePicker.jsx';
 import { TemplatePicker } from '../components/marketing/MarketingTemplates.jsx';
 import { formatDate, fromDateTimeLocal, toDateTimeLocal } from '../lib/format.js';
 import { withIds } from '../lib/marketing.js';
@@ -16,7 +17,7 @@ const EDITABLE = ['DRAFT', 'IN_REVIEW', 'APPROVED', 'SCHEDULED'];
 const STARTED = ['SENDING', 'TESTING', 'SENT', 'PAUSED', 'CANCELLED'];
 const VERSION_KEYS = ['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H'];
 
-function Checks({ checks }) {
+function Checks({ checks, campaign }) {
   if (!checks) return <Spinner label="Checking" />;
   return (
     <div className="stack-sm">
@@ -24,6 +25,9 @@ function Checks({ checks }) {
         <Badge tone={checks.recipients ? 'brand' : 'critical'}>{checks.recipients} recipient{checks.recipients === 1 ? '' : 's'} now</Badge>
         {checks.sender?.from && <span className="small dim">From {checks.sender.fromName} &lt;{checks.sender.from}&gt;{checks.sender.replyTo ? ` · replies to ${checks.sender.replyTo}` : ''}</span>}
       </div>
+      {campaign.states?.length > 0 && (
+        <div className="small">Only people in: <strong>{campaign.states.join(', ')}</strong>{campaign.include_no_state ? ', and people with no state recorded' : ''}</div>
+      )}
       {checks.problems.length > 0 && (
         <div className="mkt-callout is-critical">
           <strong>Fix before it can go</strong>
@@ -273,6 +277,10 @@ export default function MarketingCampaign() {
             <Field label="Must go out by" hint="The campaign’s own task is due then">
               <input className="input" type="datetime-local" value={toDateTimeLocal(draft.deadline)} onChange={(e) => set('deadline', fromDateTimeLocal(e.target.value))} />
             </Field>
+            <div style={{ gridColumn: '1 / -1' }}>
+              <StatePicker audienceId={draft.audience_id} segmentId={draft.segment_id} topicId={draft.topic_id} readOnly={readOnly}
+                states={draft.states || []} includeNoState={Boolean(draft.include_no_state)} onChange={set} />
+            </div>
             <Field label="Sender name"><input className="input" value={draft.from_name || ''} placeholder="Default from Settings" onChange={(e) => set('from_name', e.target.value)} /></Field>
             <Field label="Sender address" hint="Only approved senders can be used">
               <input className="input" value={draft.from_email || ''} placeholder="Default from Settings" onChange={(e) => set('from_email', e.target.value)} />
@@ -425,7 +433,7 @@ export default function MarketingCampaign() {
 
       {tab === 'review' && (
         <div className="stack">
-          {!STARTED.includes(campaign.status) && <div className="card card-pad"><Checks checks={checks} /></div>}
+          {!STARTED.includes(campaign.status) && <div className="card card-pad"><Checks checks={checks} campaign={campaign} /></div>}
 
           {can('marketing.manage') && campaign.status !== 'CANCELLED' && (
             <div className="card card-pad stack-sm">

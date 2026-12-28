@@ -320,7 +320,7 @@ test('the deadline is judged by the date in India', async (t) => {
   assert.equal(nextMorning.body.conflict?.on_due_date ?? null, null);
 });
 
-test('approving leave over work already assigned says which tasks, and tells whoever assigned them', async (t) => {
+test('approving leave over work already assigned moves it, and tells whoever assigned it once', async (t) => {
   if (skipIfUnavailable(t)) return;
 
   // a working day five to six weeks out
@@ -336,12 +336,14 @@ test('approving leave over work already assigned says which tasks, and tells who
   assert.equal(task.status, 201);
 
   const { decision } = await approvedLeave(tokens.rahul, { start_date: addDays(due, -1), end_date: addDays(due, 1) });
-  assert.deepEqual(decision.tasks_due_during.map((x) => x.id), [task.body.task.id]);
+  assert.deepEqual(decision.moved_tasks.map((x) => x.task_id), [task.body.task.id]);
+  assert.deepEqual(decision.tasks_due_during, [], 'nothing is left due while he is away');
 
   const { rows } = await query(
-    `SELECT title FROM notifications WHERE user_id = $1 AND type = 'availability'`, [ids.manager],
+    `SELECT type, title FROM notifications WHERE user_id = $1 AND title LIKE 'Rahul Mehta%on%leave%' AND type <> 'leave_request'`, [ids.manager],
   );
-  assert.ok(rows.some((r) => /Rahul Mehta will be on leave when a task you assigned is due/.test(r.title)));
+  assert.deepEqual(rows.map((r) => r.type), ['deadline_moved']);
+  assert.match(rows[0].title, /Rahul Mehta is on approved leave — .+ moved to/);
 });
 
 test('cancelled leave disappears from the calendar but is kept on record', async (t) => {

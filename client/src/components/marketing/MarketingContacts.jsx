@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom';
 import { api, downloadFile } from '../../api/client.js';
 import { useAuth, useRefData, useToast } from '../../state/AppState.jsx';
 import { Badge, EmptyState, Field, Icon, Modal, Spinner, Who } from '../ui.jsx';
+import { INDIAN_STATES } from '../../lib/crm.js';
 import { formatDate, relativeTime } from '../../lib/format.js';
 import {
   ADDRESS_STATUS, EVENT_WORDS, IMPORT_FIELDS, MESSAGE_STATUS, SUPPRESSION_WORDS, personName, skipWords, sourceWords,
@@ -10,6 +11,9 @@ import {
 import { MembershipBadge, forgetMarketingMeta } from './parts.jsx';
 
 const BASIS_EXAMPLES = ['Signed up at our stall at Krishi Mela 2026', 'Existing customer: bought Soil Doctor', 'Asked for information on a call', 'Dealer agreement includes email updates'];
+
+/** The standard state names, suggested as someone types; anything else is still accepted. */
+const StateNames = () => <datalist id="mkt-state-names">{INDIAN_STATES.map((s) => <option key={s} value={s} />)}</datalist>;
 
 /** Make an audience without leaving the form: the same as "New audience" under Audiences. */
 function NewAudienceInline({ onCreated, onCancel }) {
@@ -66,7 +70,8 @@ function AddContact({ meta, onClose, onSaved, onMetaChanged }) {
           <Field label="Phone"><input className="input" value={form.phone} onChange={(e) => set('phone', e.target.value)} /></Field>
           <Field label="Organization"><input className="input" value={form.organization} onChange={(e) => set('organization', e.target.value)} /></Field>
           <Field label="City or village"><input className="input" value={form.city} onChange={(e) => set('city', e.target.value)} /></Field>
-          <Field label="State"><input className="input" value={form.state} onChange={(e) => set('state', e.target.value)} /></Field>
+          <Field label="State"><input className="input" list="mkt-state-names" value={form.state} onChange={(e) => set('state', e.target.value)} /></Field>
+          <StateNames />
         </div>
         <Field label="Tags" hint="Comma-separated"><input className="input" value={form.tags} onChange={(e) => set('tags', e.target.value)} placeholder="farmer, sehore" /></Field>
         <Field label="Audiences">
@@ -323,8 +328,9 @@ export function ContactDrawer({ contactId, meta, onClose, onChanged }) {
                 <>
                   <div className="grid-2">
                     {[['email', 'Email address'], ['first_name', 'First name'], ['last_name', 'Last name'], ['phone', 'Phone'], ['organization', 'Organization'], ['designation', 'Designation'], ['city', 'City or village'], ['state', 'State'], ['country', 'Country']].map(([k, l]) => (
-                      <Field key={k} label={l}><input className="input" value={v[k] || ''} onChange={(e) => set(k, e.target.value)} /></Field>
+                      <Field key={k} label={l}><input className="input" list={k === 'state' ? 'mkt-state-names' : undefined} value={v[k] || ''} onChange={(e) => set(k, e.target.value)} /></Field>
                     ))}
+                    <StateNames />
                     <Field label="Language">
                       <select className="select" value={v.language} onChange={(e) => set('language', e.target.value)}><option value="en">English</option><option value="hi">Hindi</option></select>
                     </Field>

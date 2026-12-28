@@ -448,6 +448,30 @@ export const OPERATOR_WORDS = {
 /** Whether an operator needs a value typed after it. */
 export const needsValue = (op) => !['empty', 'not_empty', 'never', 'ever', 'yes', 'no'].includes(op);
 
+// ---------------------------------------------------------------- recipients by state
+
+/**
+ * What the ticked states come to, from GET /recipient-states: everyone when
+ * none is ticked; otherwise the people in them, plus those with no state
+ * recorded when asked for. `leftOut` is how many have none and do not get it.
+ */
+export function stateReach(counts, states = [], includeNoState = false) {
+  const chosen = new Set(states);
+  if (!chosen.size) return { reached: counts.total, leftOut: 0 };
+  const inStates = counts.states.filter((s) => chosen.has(s.state)).reduce((n, s) => n + s.contacts, 0);
+  return {
+    reached: inStates + (includeNoState ? counts.not_recorded : 0),
+    leftOut: includeNoState ? 0 : counts.not_recorded,
+  };
+}
+
+/** The states to offer: where people are, most first; then any ticked with nobody in them; then, if asked, the rest. */
+export function stateChoices(counts, states = [], every = []) {
+  const shown = new Set(counts.states.map((s) => s.state));
+  const more = [...new Set([...states, ...every])].filter((s) => !shown.has(s));
+  return [...counts.states, ...more.map((state) => ({ state, contacts: 0 }))];
+}
+
 // ---------------------------------------------------------------- import
 
 export const IMPORT_FIELDS = [

@@ -131,7 +131,7 @@ router.get(
     if (!userId) throw badRequest('Say whose availability to check');
     const due = req.query.due ? new Date(req.query.due) : null;
     if (!due || Number.isNaN(due.getTime())) throw badRequest('Give the deadline to check against');
-    res.json({ conflict: await checkAssignment(userId, due) });
+    res.json({ conflict: await checkAssignment(userId, due, { taskId: Number(req.query.task_id) || null }) });
   }),
 );
 
