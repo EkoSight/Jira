@@ -154,7 +154,7 @@ Both user routes now also return `away_today` — today's leave entry, or `null`
 | GET | `/availability?from=&to=&user_id=&department_id=` | signed in — everyone's, so work can be planned |
 | GET | `/availability/summary?days=14` | signed in — away today, upcoming, and your own |
 | GET | `/availability/on?date=YYYY-MM-DD` or `?at=<ISO instant>` | signed in — `{ away: { userId: entry } }` |
-| GET | `/availability/check?user_id=&due=<ISO instant>` | signed in — the warning before assigning |
+| GET | `/availability/check?user_id=&due=<ISO instant>&task_id=` | signed in — the warning before assigning |
 | POST | `/availability` | yourself; `user.edit` to record it for someone else — `UNAVAILABLE` only |
 | PATCH | `/availability/:id` | the person, or `user.edit` — planning entries only |
 | DELETE | `/availability/:id` | the person, or `user.edit` (cancels; the row is kept) — not for a leave request's copy |
@@ -349,9 +349,9 @@ are never blocked.
 | GET | `/leave/meta` | signed in — categories, notice hours, allowance mode, email note |
 | GET | `/leave/mine` | own |
 | GET | `/leave/balance?month=&user_id=` | own, or authorised viewer |
-| GET | `/leave/preview?start=&end=&day_part=&user_id=` | own, or an authorised viewer — scheduled working days the range uses, `tasks_due` in the range and `back_on` (the first working day after) |
+| GET | `/leave/preview?start=&end=&day_part=&user_id=` | own, or an authorised viewer — scheduled working days the range uses, `tasks_due` in the range, `followups_due` and `back_on` (the first working day after) |
 | GET | `/leave/team?status=pending` | `leave.approve`, `attendance.team` or `attendance.all`, scoped |
-| POST | `/leave` | own; `leave.approve` to record for a team member — `{ category, start_date, end_date, day_part, reason, is_emergency, emergency_explanation, notified_user_id, email_reference, claimed_notified_at, draft, move_tasks }` |
+| POST | `/leave` | own; `leave.approve` to record for a team member — `{ category, start_date, end_date, day_part, reason, is_emergency, emergency_explanation, notified_user_id, email_reference, claimed_notified_at, draft }` |
 | POST | `/leave/:id/submit` | the requester, from `DRAFT` |
 | POST | `/leave/:id/decide` | `leave.approve`, authorised, never one's own — `{ decision: APPROVED_PAID|APPROVED_UNPAID|REJECTED, note }` |
 | POST | `/leave/:id/cancel` | the requester before it starts; an approver with a reason |
@@ -366,11 +366,18 @@ response says so. Approval adds an entry to the shared team calendar
 (`email.sent: false`).
 
 Emergency leave and moving work: `is_emergency` needs no notice and may be dated
-up to 31 days back. With `move_tasks` (whole days only), the person's open tasks
-due during the leave move to the first working day after it:
+up to 31 days back. For whole days of leave, the person's open tasks due during
+it always move to the first working day after it:
 
 - **emergency leave:** when it is sent;
-- **planned leave:** when it is approved.
+- **planned leave:** when it is approved;
+- **a task given or re-dated onto the leave afterwards:** at the next scan
+  (`SCANNER_INTERVAL_MINUTES`, 15 by default), while the leave has not ended.
+
+Lead follow-ups keep their date, so someone else can see the customer is
+waiting. A deadline moves once: put back on purpose, it stays. Cancelling the
+leave does not move anything back. `/leave/preview` gives `tasks_due` (what will
+move), `followups_due` (a count of what stays) and `back_on`.
 
 The response carries `moved_tasks` and `moved_to`. Approving such leave waives
 the black marks recorded for those moved deadlines, if the reviewer holds

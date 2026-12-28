@@ -326,8 +326,8 @@ export async function createRequest(actor, subjectUserId, input, now = new Date(
       [subjectUserId, data.category, data.start_date, data.end_date, data.day_part, data.reason.trim(),
         Boolean(data.is_emergency), data.emergency_explanation?.trim() || null, data.notified_user_id || null,
         data.email_reference?.trim() || null, data.claimed_notified_at || null, actor.id,
-        // only whole days move deadlines: on a half day the other half is worked
-        Boolean(data.move_tasks) && data.day_part === 'FULL'],
+        // whole days always move their deadlines; on a half day the other half is worked
+        data.day_part === 'FULL'],
     );
     await audit(client, {
       entityType: 'LEAVE_REQUEST', entityId: rows[0].id, subjectUserId, actorId: actor.id, action: 'CREATED',
@@ -372,7 +372,7 @@ export async function submitRequest(actor, id, now = new Date()) {
     // an emergency cannot wait for approval: the work due while away moves to
     // the day they are back now, and whoever assigned it is told. Planned leave
     // moves its deadlines when it is approved.
-    if (request.is_emergency && request.move_tasks) {
+    if (request.is_emergency && request.day_part === 'FULL') {
       return moveDeadlines(client, {
         user: { id: request.user_id, full_name: request.full_name, department_id: request.department_id },
         from: request.start_date, to: request.end_date, reason: 'LEAVE', leaveRequestId: id, actorId: actor.id, now,
@@ -440,12 +440,12 @@ export async function decideRequest(reviewer, id, { decision, note }) {
       title: `Your leave from ${request.start_date} ${words}`,
       body: note || null,
     });
-    // asked for: the deadlines during the leave move to the day they are back
+    // the deadlines during whole days of leave move to the day they are back
     // (for emergency leave most already moved when it was sent); marks already
     // recorded for those deadlines are waived if this reviewer may waive them
     let moves = { moved: [], target: null };
     let marks = { waived: 0, waiting: 0 };
-    if (status !== 'REJECTED' && request.move_tasks) {
+    if (status !== 'REJECTED' && request.day_part === 'FULL') {
       moves = await moveDeadlines(client, {
         user: { id: request.user_id, full_name: request.full_name, department_id: request.department_id },
         from: request.start_date, to: request.end_date, reason: 'LEAVE', leaveRequestId: id, actorId: reviewer.id,
@@ -455,11 +455,12 @@ export async function decideRequest(reviewer, id, { decision, note }) {
         reviewer, leaveRequestId: id, reason: `Approved leave on the due date (leave request #${id})`,
       });
     }
-    // approved leave is on the calendar now: whoever handed over work that
-    // falls due during it hears about it once, so it can be moved in time
+    // approved leave is on the calendar now: whoever handed over work that is
+    // still due during it (follow-ups, half days) hears about it once
     let tasksDue = [];
     if (status !== 'REJECTED') {
-      tasksDue = await tasksDueDuring(request.user_id, request.start_date, request.end_date);
+      const movedNow = new Set(moves.moved.map((m) => m.task_id));
+      tasksDue = (await tasksDueDuring(request.user_id, request.start_date, request.end_date)).filter((t) => !movedNow.has(t.id));
       const byReporter = new Map();
       for (const task of tasksDue) {
         const to = task.reporter_id || task.created_by;

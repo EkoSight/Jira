@@ -1232,6 +1232,7 @@ export default function TaskDialog({ taskId, defaults, onClose, onSaved, onOpenT
                   away={awayOnDue}
                   canReassign={canReassign && can('task.assign')}
                   canEdit={canEdit}
+                  taskId={task?.id}
                   onReassign={(id) => setForm((c) => ({ ...c, assignee_id: String(id) }))}
                   onMoveDeadline={(value) => setForm((c) => ({ ...c, due_date: value }))}
                 />
