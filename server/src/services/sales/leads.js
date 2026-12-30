@@ -572,6 +572,7 @@ export async function leadCounts(scope, userId) {
   const stale = push(Number(settings.followUps?.staleLeadDays) || 7);
   const { rows } = await query(
     `SELECT
+       COUNT(*) FILTER (WHERE l.destination = 'TASKFLOW')::int AS "all",
        COUNT(*) FILTER (WHERE l.destination = 'TASKFLOW' AND l.status = ANY(${open}::text[]))::int AS open,
        COUNT(*) FILTER (WHERE l.destination = 'TASKFLOW' AND l.status = ANY(${open}::text[]) AND l.owner_user_id = ${me})::int AS mine,
        COUNT(*) FILTER (WHERE l.destination = 'TASKFLOW' AND l.status = ANY(${open}::text[]) AND l.owner_user_id IS NULL)::int AS unassigned,

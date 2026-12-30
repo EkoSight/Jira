@@ -362,7 +362,7 @@ export function Leads({ meta, onListsChanged }) {
   const toast = useToast();
   const navigate = useNavigate();
   const [params, setParams] = useSearchParams();
-  const view = params.get('view') || 'open';
+  const view = params.get('view') || 'all';
   // a report or a My Day group can open the list already narrowed
   const [filters, setFilters] = useState(() => ({
     q: '', category: '', status: '', owner_id: '', source_id: '', call_status_id: '', state: '', district: '', pincode: '', for_user: '', wa_optin: '', sort: 'newest',
@@ -396,9 +396,12 @@ export function Leads({ meta, onListsChanged }) {
   useEffect(() => { const t = setTimeout(load, filters.q ? 300 : 0); return () => clearTimeout(t); }, [load, filters.q]);
   useEffect(() => { api.sales.get('/views', { area: 'leads' }).then((r) => setSavedViews(r.views)).catch(() => {}); }, []);
 
-  const views = [...(QUEUE_VIEWS.includes(view) ? [view] : []), 'open', 'mine', ...(can('crm.view.team') ? ['team'] : []), 'unassigned', 'new', 'overdue', 'retry', 'retry_later', 'stale',
+  const views = [...(QUEUE_VIEWS.includes(view) ? [view] : []), 'all', 'open', 'mine', ...(can('crm.view.team') ? ['team'] : []), 'unassigned', 'new', 'overdue', 'retry', 'retry_later', 'stale',
     'location_missing', 'nurture', 'won', 'converted', 'disqualified',
-    ...(routing ? ['needs_classification'] : []), ...(routing && (!meta.tele_sales_here || counts.telecrm_pending) ? ['telecrm'] : []), 'all', 'archived'];
+    ...(routing ? ['needs_classification'] : []), ...(routing && (!meta.tele_sales_here || counts.telecrm_pending) ? ['telecrm'] : []), 'archived'];
+  const narrowed = Object.entries(filters).some(([k, v]) => k !== 'sort' && v);
+  // nothing here at all, rather than nothing matching
+  const noneYet = view === 'open' || (view === 'all' && !narrowed);
   const forUser = filters.for_user && meta.users.find((u) => String(u.id) === String(filters.for_user));
   const setView = (v) => { setPage(1); setParams({ tab: 'leads', view: v }, { replace: true }); };
   const toggle = (id) => setSelected((s) => { const n = new Set(s); if (n.has(id)) n.delete(id); else n.add(id); return n; });
@@ -519,8 +522,8 @@ export function Leads({ meta, onListsChanged }) {
         </div>
       )}
       {!data ? <Spinner /> : data.error ? <EmptyState title="Could not load leads">{data.error}</EmptyState> : data.leads.length === 0 ? (
-        <EmptyState title={view === 'open' ? 'No open leads' : 'Nothing in this view'}>
-          {view === 'open' ? 'New enquiries from forms, imports, the API and people appear here.' : 'Try another view or clear the filters.'}
+        <EmptyState title={view === 'open' ? 'No open leads' : noneYet ? 'No leads yet' : 'Nothing in this view'}>
+          {noneYet ? 'New enquiries from forms, imports, the API and people appear here.' : 'Try another view or clear the filters.'}
         </EmptyState>
       ) : (
         <>
