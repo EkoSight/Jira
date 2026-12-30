@@ -35,7 +35,7 @@ account.
 | Automatic retry of unanswered calls | *Ringing Not Responding* comes back after 3 hours, *Busy* after 1 hour. Both stop after 6 tries and ask the caller to close the lead or book a callback. Times and limits are editable. | Ready |
 | Callbacks and reminders | Callback times on the calling form (in an hour, this evening, tomorrow morning, any time). They appear first in the call list and in My Day, with a reminder and escalation if missed. | Ready |
 | Lead assignment (round robin etc.) | Assignment rules: take turns, fewest open leads, by state or speciality, a fixed person; leave and capacity respected. | Ready |
-| Reports (calls per agent, status funnel) | Reports → **Calls & statuses**: leads by calling status, calls and connect rate per person, won and lost, and a breakdown by state, service, who they are, source or owner. Every bar opens the leads behind it. | Ready |
+| Reports (calls per agent, status funnel) | Reports → **Calls**: calls, talk time and sales by day, week, month or year; per person; and by lead status, lost reason, source and more, each opening its leads. Reports → **Funnel & statuses**: leads by calling status, and a breakdown by state, service, who they are, source or owner. | Ready |
 | Excel import and export | Imports recognise a TeleCRM export as it is. Every list exports to Excel. | Ready |
 | Lead capture from forms | Hosted enquiry form and capture API (with keys, idempotent, rate-limited). | Ready |
 | Duplicate checks | On every way in: by phone, email, company domain and the other system's id. Two TeleCRM records are never merged automatically. | Ready |

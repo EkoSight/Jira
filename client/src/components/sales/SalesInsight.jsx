@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import { api, downloadFile, fetchBlobUrl } from '../../api/client.js';
 import { useAuth, useToast } from '../../state/AppState.jsx';
 import { Avatar, Badge, EmptyState, Field, Icon, Modal, Spinner, Who } from '../ui.jsx';
@@ -9,6 +9,7 @@ import { RecordingPlayer } from './PhoneCall.jsx';
 import { CallDialog } from './LeadWork.jsx';
 import { CALL_OUTCOME, CATEGORY, dayOf, localDay, money, when } from '../../lib/sales.js';
 import { Metric } from './parts.jsx';
+import CallReport from './CallReport.jsx';
 import { numberName, waChat } from '../../lib/waChat.js';
 
 // what each number counts, in the words docs/CRM_METRICS.md uses
@@ -194,16 +195,20 @@ export function Reports({ meta }) {
   const { can } = useAuth();
   const [scheduling, setScheduling] = useState(false);
   const [filters, setFilters] = useState({ from: `${localDay(0).slice(0, 8)}01`, to: localDay(0), currency: meta.settings.calendar?.currency || 'INR', owner_id: '', category: '', pipeline: '', source_id: '' });
-  const [tab, setTab] = useState('summary');
+  // the report is in the address, so Back from a lead returns to it
+  const [params, setParams] = useSearchParams();
+  const setTab = (key) => setParams({ tab: 'reports', ...(key === 'summary' ? {} : { report: key }) }, { replace: true });
   const [data, setData] = useState(null);
   const [drill, setDrill] = useState(null);
   const clean = Object.fromEntries(Object.entries(filters).filter(([, v]) => v));
   const key = JSON.stringify(clean);
   const [by, setBy] = useState('state');
   const chatOn = meta.settings?.whatsapp?.chatSync?.enabled === true;
+  const tabs = [['summary', 'Summary'], ['calls', 'Calls'], ['calling', 'Funnel & statuses'], ['sources', 'Sources & campaigns'], ['agents', 'People'], ['stages', 'Stages'], ['targets', 'Targets'], ...(chatOn ? [['wa_chats', 'WhatsApp chats']] : [])];
+  const tab = tabs.some(([k]) => k === params.get('report')) ? params.get('report') : 'summary';
   const load = useCallback(() => {
-    // the synced WhatsApp chats report loads itself (its own route and filters)
-    if (tab === 'wa_chats') { setData({ forTab: tab }); return; }
+    // the calls report and the synced WhatsApp chats load themselves (their own routes and filters)
+    if (tab === 'wa_chats' || tab === 'calls') { setData({ forTab: tab }); return; }
     setData(null);
     // each answer is kept with the tab that asked for it, so a tab never draws another tab's numbers
     api.sales.get(`/reports/${tab}`, tab === 'calling' ? { ...clean, by } : clean).then((r) => setData({ ...r, forTab: tab })).catch((err) => { setData({ error: err.message, forTab: tab }); toast.error(err); });
@@ -218,8 +223,16 @@ export function Reports({ meta }) {
     if (kind === 'fy') { const y = Number(today.slice(0, 4)); const m = Number(today.slice(5, 7)); const start = m >= (meta.settings.calendar?.fyStartMonth || 4) ? y : y - 1; setFilters({ ...filters, from: `${start}-${String(meta.settings.calendar?.fyStartMonth || 4).padStart(2, '0')}-01`, to: today }); }
   };
   const c = filters.currency;
+  const tabBar = (
+    <div className="tabs tabs-scroll" role="tablist" aria-label="Reports">
+      {tabs.map(([k, l]) => <button key={k} type="button" role="tab" aria-selected={tab === k} className={`tab${tab === k ? ' active' : ''}`} onClick={() => setTab(k)}>{l}</button>)}
+    </div>
+  );
+  // the calls report has its own period and filters
+  if (tab === 'calls') return <div className="stack">{tabBar}<CallReport meta={meta} /></div>;
   return (
     <div className="stack">
+      {tabBar}
       <div className="filters">
         {[['today', 'Today'], ['week', '7 days'], ['month', 'This month'], ['fy', 'Financial year']].map(([k, l]) => <button key={k} type="button" className="btn btn-sm" onClick={() => preset(k)}>{l}</button>)}
         <input className="input" type="date" aria-label="From" value={filters.from} onChange={(e) => setFilters({ ...filters, from: e.target.value })} />
@@ -233,9 +246,6 @@ export function Reports({ meta }) {
         {can('crm.settings') && tab !== 'wa_chats' && <button type="button" className="btn btn-sm" onClick={() => setScheduling(true)}><Icon name="bell" size={13} /> Send regularly</button>}
       </div>
       {scheduling && <ReportSchedules meta={meta} report={tab} filters={filters} onClose={() => setScheduling(false)} />}
-      <div className="tabs tabs-scroll" role="tablist">
-        {[['summary', 'Summary'], ['calling', 'Calls & statuses'], ['sources', 'Sources & campaigns'], ['agents', 'People'], ['stages', 'Stages'], ['targets', 'Targets'], ...(chatOn ? [['wa_chats', 'WhatsApp chats']] : [])].map(([k, l]) => <button key={k} type="button" role="tab" aria-selected={tab === k} className={`tab${tab === k ? ' active' : ''}`} onClick={() => setTab(k)}>{l}</button>)}
-      </div>
       {!data || data.forTab !== tab ? <Spinner /> : data.error ? <EmptyState title="Could not load the report">{data.error}</EmptyState> : (
         <>
           {tab === 'summary' && (
@@ -341,16 +351,18 @@ export function Reports({ meta }) {
                   ));
                 })()}
               </div>
-              <h3 className="small">Calls logged in the period</h3>
-              {data.people.length === 0 ? <div className="empty small">No calls logged in this period.</div> : (
-                <div className="table-scroll"><table className="data-table">
-                  <thead><tr><th>Person</th><th className="num">Calls</th><th className="num">Connected</th><th className="num">Connect rate</th><th className="num">Leads called</th><th className="num">Talk time</th><th className="num">Won</th><th className="num">Lost</th></tr></thead>
-                  <tbody>{data.people.map((p) => (
-                    <tr key={p.id}><td><Who id={p.id} name={p.full_name} size={20} /></td><td className="num tnum">{p.calls}</td><td className="num tnum">{p.connected}</td><td className="num tnum">{p.connect_rate === null ? '—' : `${p.connect_rate}%`}</td>
-                      <td className="num tnum">{p.leads_called}</td><td className="num tnum">{p.talk_seconds ? `${Math.round(p.talk_seconds / 60)} min` : '—'}</td><td className="num tnum">{p.won}</td><td className="num tnum">{p.closed_lost}</td></tr>
-                  ))}</tbody>
-                </table></div>
+              {data.people.some((p) => p.won || p.closed_lost) && (
+                <>
+                  <h3 className="small">Leads closed in the period, by who closed them</h3>
+                  <div className="table-scroll"><table className="data-table">
+                    <thead><tr><th>Person</th><th className="num">Won</th><th className="num">Lost</th></tr></thead>
+                    <tbody>{data.people.filter((p) => p.won || p.closed_lost).map((p) => (
+                      <tr key={p.id}><td><Who id={p.id} name={p.full_name} size={20} /></td><td className="num tnum">{p.won}</td><td className="num tnum">{p.closed_lost}</td></tr>
+                    ))}</tbody>
+                  </table></div>
+                </>
               )}
+              <div className="small muted">Each person’s calls, connections and talk time are in <button type="button" className="btn-link" onClick={() => setTab('calls')}>Calls</button>.</div>
               <div className="row-between wrap">
                 <h3 className="small">Leads captured in the period, by</h3>
                 <select className="select" style={{ width: 'auto' }} aria-label="Break down by" value={by} onChange={(e) => setBy(e.target.value)}>

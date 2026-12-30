@@ -138,7 +138,9 @@ winning.
 
 - **My Day → Team** shows everyone's follow-ups. **Someone's day** shows one
   person's.
-- **Leads** views worth watching:
+- **Leads** opens on **All**: every lead you may see, whatever its status
+  (archived leads have their own tab). The line above the list says how many
+  leads match the search and filters. Views worth watching:
   - **Unassigned**: no owner.
   - **Overdue**: a scheduled follow-up's time has passed.
   - **Stale**: nobody has had a two-way conversation with the lead for the
@@ -163,6 +165,12 @@ winning.
   (for CRM settings users) sends a daily, weekly or monthly summary as an
   in-app notice. Each recipient's numbers are counted only from the records
   that person may open.
+- **Reports → Calls** shows calls, talk time and sales for a day, week, month,
+  financial year or your own dates. Click a tile to change the chart; click a
+  bar, a row or a person's number to list the leads behind it, and a lead to
+  open its page (Back returns to the same view). **Break down by** groups the
+  leads called by status, lost reason, caller, source and more. **Export**
+  saves the list on screen to Excel.
 
 ## Administrator: setting it up
 

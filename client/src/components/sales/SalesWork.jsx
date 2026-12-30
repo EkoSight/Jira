@@ -1,10 +1,10 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { api, downloadFile, postDownload } from '../../api/client.js';
 import { useAuth, useToast } from '../../state/AppState.jsx';
 import { Avatar, Badge, EmptyState, Field, Icon, Modal, Spinner, Who } from '../ui.jsx';
 import {
-  CATEGORY, CHOOSABLE, FOLLOWUP_KIND, PRIORITY, dayOf, editableFields, fieldValueLabel, handedOut, money, when,
+  CATEGORY, CHOOSABLE, FOLLOWUP_KIND, PRIORITY, dayOf, editableFields, fieldValueLabel, handedOut, money, when, matchWords,
 } from '../../lib/sales.js';
 import {
   CallStatusBadge, CategoryBadge, DestinationBadge, DueBadge, EditChoices, FollowUpActions, LeadFieldInput, LeadStatusBadge, Stars,
@@ -362,7 +362,7 @@ export function Leads({ meta, onListsChanged }) {
   const toast = useToast();
   const navigate = useNavigate();
   const [params, setParams] = useSearchParams();
-  const view = params.get('view') || 'open';
+  const view = params.get('view') || 'all';
   // a report or a My Day group can open the list already narrowed
   const [filters, setFilters] = useState(() => ({
     q: '', category: '', status: '', owner_id: '', source_id: '', call_status_id: '', state: '', district: '', pincode: '', for_user: '', wa_optin: '', sort: 'newest',
@@ -382,6 +382,7 @@ export function Leads({ meta, onListsChanged }) {
   const closeNew = useCallback(() => setCreating(false), []);
   const [bulk, setBulk] = useState(null);
   const [savedViews, setSavedViews] = useState([]);
+  const asking = useRef(0);
   const routing = can('crm.routing');
   // WhatsApp chat sync: chips and filters only while it is on
   const chatOn = meta.settings?.whatsapp?.chatSync?.enabled === true;
@@ -389,18 +390,34 @@ export function Leads({ meta, onListsChanged }) {
   const timeZone = meta.settings?.calendar?.timezone;
 
   const query = useMemo(() => ({ ...Object.fromEntries(Object.entries(filters).filter(([, v]) => v)), view, page, page_size: 50 }), [filters, view, page]);
+  // what the number of leads depends on: the page and the order do not change it
+  const asked = useMemo(() => JSON.stringify({ ...query, page: undefined, sort: undefined }), [query]);
   const load = useCallback(() => {
-    api.sales.get('/leads', query).then((r) => { setData(r); setSelected(new Set()); }).catch((err) => setData({ error: err.message }));
+    // a slow answer to an earlier search never replaces a newer one
+    asking.current += 1;
+    const turn = asking.current;
+    api.sales.get('/leads', query).then((r) => { if (turn === asking.current) { setData({ ...r, asked }); setSelected(new Set()); } })
+      .catch((err) => { if (turn === asking.current) setData({ error: err.message }); });
     api.sales.get('/leads/counts').then((r) => setCounts(r.counts)).catch(() => {});
-  }, [query]);
+  }, [query, asked]);
   useEffect(() => { const t = setTimeout(load, filters.q ? 300 : 0); return () => clearTimeout(t); }, [load, filters.q]);
   useEffect(() => { api.sales.get('/views', { area: 'leads' }).then((r) => setSavedViews(r.views)).catch(() => {}); }, []);
 
-  const views = [...(QUEUE_VIEWS.includes(view) ? [view] : []), 'open', 'mine', ...(can('crm.view.team') ? ['team'] : []), 'unassigned', 'new', 'overdue', 'retry', 'retry_later', 'stale',
+  const views = [...(QUEUE_VIEWS.includes(view) ? [view] : []), 'all', 'open', 'mine', ...(can('crm.view.team') ? ['team'] : []), 'unassigned', 'new', 'overdue', 'retry', 'retry_later', 'stale',
     'location_missing', 'nurture', 'won', 'converted', 'disqualified',
-    ...(routing ? ['needs_classification'] : []), ...(routing && (!meta.tele_sales_here || counts.telecrm_pending) ? ['telecrm'] : []), 'all', 'archived'];
+    ...(routing ? ['needs_classification'] : []), ...(routing && (!meta.tele_sales_here || counts.telecrm_pending) ? ['telecrm'] : []), 'archived'];
+  const narrowed = Object.entries(filters).some(([k, v]) => k !== 'sort' && v);
+  // nothing here at all, rather than nothing matching
+  const noneYet = view === 'open' || (view === 'all' && !narrowed);
   const forUser = filters.for_user && meta.users.find((u) => String(u.id) === String(filters.for_user));
   const setView = (v) => { setPage(1); setParams({ tab: 'leads', view: v }, { replace: true }); };
+  // every filter, those from a link included; the tab and the order stay
+  const clearFilters = () => {
+    setPage(1);
+    setFilters({ ...Object.fromEntries(Object.keys(filters).map((k) => [k, ''])), sort: filters.sort });
+    setParams({ tab: 'leads', view }, { replace: true });
+  };
+  const found = data && !data.error && data.asked === asked ? matchWords({ total: data.total, of: counts[view], tab: VIEW_LABEL[view], narrowed }) : null;
   const toggle = (id) => setSelected((s) => { const n = new Set(s); if (n.has(id)) n.delete(id); else n.add(id); return n; });
 
   const runBulk = async (action, value, reason) => {
@@ -455,15 +472,15 @@ export function Leads({ meta, onListsChanged }) {
       </div>
       <div className="filters">
         <input className="input" style={{ maxWidth: 240 }} placeholder="Search name, phone, email, ref" aria-label="Search leads" value={filters.q} onChange={(e) => { setPage(1); setFilters({ ...filters, q: e.target.value }); }} />
-        <select className="select" aria-label="Category" value={filters.category} onChange={(e) => setFilters({ ...filters, category: e.target.value })}>
+        <select className="select" aria-label="Category" value={filters.category} onChange={(e) => { setPage(1); setFilters({ ...filters, category: e.target.value }); }}>
           <option value="">Every category</option>{Object.entries(CATEGORY).map(([k, c]) => <option key={k} value={k}>{c.label}</option>)}
         </select>
-        <select className="select" aria-label="Owner" value={filters.owner_id} onChange={(e) => setFilters({ ...filters, owner_id: e.target.value })}>
+        <select className="select" aria-label="Owner" value={filters.owner_id} onChange={(e) => { setPage(1); setFilters({ ...filters, owner_id: e.target.value }); }}>
           <option value="">Any owner</option><option value="none">Nobody</option>{meta.users.filter((u) => u.is_active).map((u) => <option key={u.id} value={u.id}>{u.full_name}</option>)}
           {/* leads can still belong to someone who has left: they stay findable, labelled */}
           {meta.users.some((u) => !u.is_active) && <optgroup label="Former accounts">{meta.users.filter((u) => !u.is_active).map((u) => <option key={u.id} value={u.id}>{u.full_name} (former)</option>)}</optgroup>}
         </select>
-        <select className="select" aria-label="Source" value={filters.source_id} onChange={(e) => setFilters({ ...filters, source_id: e.target.value })}>
+        <select className="select" aria-label="Source" value={filters.source_id} onChange={(e) => { setPage(1); setFilters({ ...filters, source_id: e.target.value }); }}>
           <option value="">Any source</option>{meta.sources.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
         </select>
         <select className="select" aria-label="Lead status" value={filters.call_status_id} onChange={(e) => { setPage(1); setFilters({ ...filters, call_status_id: e.target.value }); }}>
@@ -489,7 +506,7 @@ export function Leads({ meta, onListsChanged }) {
           <option value="follow_up">Next follow-up</option><option value="retry">Next retry</option><option value="activity">Recent activity</option><option value="organization">Organization A–Z</option>
         </select>
         {savedViews.length > 0 && (
-          <select className="select" aria-label="Saved views" value="" onChange={(e) => { const v = savedViews.find((x) => String(x.id) === e.target.value); if (v) { const { view: vv, ...f } = v.filters; setFilters({ ...filters, ...f }); if (vv) setView(vv); } }}>
+          <select className="select" aria-label="Saved views" value="" onChange={(e) => { const v = savedViews.find((x) => String(x.id) === e.target.value); if (v) { const { view: vv, ...f } = v.filters; setPage(1); setFilters({ ...filters, ...f }); if (vv) setView(vv); } }}>
             <option value="">Saved views…</option>{savedViews.map((v) => <option key={v.id} value={v.id}>{v.name}</option>)}
           </select>
         )}
@@ -501,7 +518,7 @@ export function Leads({ meta, onListsChanged }) {
       {forUser && (
         <div className="row wrap small" style={{ gap: 6 }}>
           <Badge tone="brand">Follow-ups assigned to <Who id={forUser.id} name={forUser.full_name} color={forUser.avatar_color} size={16} />{forUser.is_active ? '' : ' (former account)'}</Badge>
-          <button type="button" className="btn-link" onClick={() => setFilters({ ...filters, for_user: '' })}>Show everyone’s</button>
+          <button type="button" className="btn-link" onClick={() => { setPage(1); setFilters({ ...filters, for_user: '' }); }}>Show everyone’s</button>
         </div>
       )}
       {view === 'telecrm' && routing && <TeleCrmQueue onChanged={load} />}
@@ -518,9 +535,15 @@ export function Leads({ meta, onListsChanged }) {
           <button type="button" className="btn btn-sm btn-ghost" onClick={() => setSelected(new Set())}>Clear</button>
         </div>
       )}
+      {!data?.error && (
+        <div className="row wrap leads-found">
+          <span role="status" aria-live="polite">{found ? <><strong className="tnum">{found.main}</strong>{found.rest && <span className="muted tnum"> {found.rest}</span>}</> : <span className="muted">Counting…</span>}</span>
+          {narrowed && <button type="button" className="btn-link" onClick={clearFilters}>Clear filters</button>}
+        </div>
+      )}
       {!data ? <Spinner /> : data.error ? <EmptyState title="Could not load leads">{data.error}</EmptyState> : data.leads.length === 0 ? (
-        <EmptyState title={view === 'open' ? 'No open leads' : 'Nothing in this view'}>
-          {view === 'open' ? 'New enquiries from forms, imports, the API and people appear here.' : 'Try another view or clear the filters.'}
+        <EmptyState title={view === 'open' ? 'No open leads' : noneYet ? 'No leads yet' : 'Nothing in this view'}>
+          {noneYet ? 'New enquiries from forms, imports, the API and people appear here.' : 'Try another view or clear the filters.'}
         </EmptyState>
       ) : (
         <>

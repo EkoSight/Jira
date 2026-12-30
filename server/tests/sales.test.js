@@ -401,6 +401,33 @@ test('D: one organization with several contacts and deals; conversion keeps the 
   ids.coromandel = { account: conv.accountId, deal: conv.opportunityId, contact: conv.contactId };
 });
 
+test('the Leads tab opens on All: its number is exactly its list, whatever the status, without archived or TeleCRM leads', async (t) => {
+  if (skip(t)) return;
+  const made = {};
+  for (const [status, n] of [['NEW', 1], ['NURTURE', 2], ['DISQUALIFIED', 3], ['WON', 4]]) {
+    const { lead } = ok(await call('POST', '/sales/leads', { token: tokens.rupendra, body: { category: 'B2B_CORPORATE', organization_name: `All Tab ${status}`, contact_name: 'A', phone: `981115550${n}`, owner_user_id: ids.rupendra } }), 201);
+    await query('UPDATE crm_leads SET status = $2 WHERE id = $1', [lead.id, status]);
+    made[status] = lead.id;
+  }
+  const { lead: put } = ok(await call('POST', '/sales/leads', { token: tokens.rupendra, body: { category: 'B2B_CORPORATE', organization_name: 'All Tab Archived', contact_name: 'A', phone: '9811155505', owner_user_id: ids.rupendra } }), 201);
+  ok(await call('POST', `/sales/leads/${put.id}/archive`, { token: tokens.rupendra, body: { reason: 'Test' } }));
+  const { rows: [{ n: bound }] } = await query(`SELECT COUNT(*)::int AS n FROM crm_leads WHERE destination = 'TELECRM' AND is_archived = FALSE`);
+  assert.ok(bound > 0, 'there are TeleCRM leads to leave out');
+
+  for (const who of ['manager', 'rupendra', 'saumya']) {
+    const { counts } = ok(await call('GET', '/sales/leads/counts', { token: tokens[who] }));
+    const all = ok(await call('GET', '/sales/leads?view=all&page_size=200', { token: tokens[who] }));
+    const open = ok(await call('GET', '/sales/leads?view=open', { token: tokens[who] }));
+    assert.equal(counts.all, all.total, `${who}: the number on All is its list`);
+    assert.equal(counts.open, open.total, `${who}: the number on Open is its list`);
+    assert.ok(all.leads.every((l) => !l.is_archived && l.destination === 'TASKFLOW'));
+    if (who === 'saumya') continue;
+    const seen = new Set(all.leads.map((l) => l.id));
+    for (const [status, id] of Object.entries(made)) assert.ok(seen.has(id), `${who}: ${status} is on All`);
+    assert.ok(!seen.has(put.id), 'an archived lead is not');
+  }
+});
+
 // ---------------------------------------------------------------- pipelines
 
 test('pipelines: a deal moves only within its own pipeline, through allowed stages, with required fields', async (t) => {

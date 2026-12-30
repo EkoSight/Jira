@@ -6,7 +6,7 @@ import { asyncHandler, badRequest, forbidden, notFound } from '../lib/errors.js'
 import { hasPermission, isAdmin } from '../lib/permissions.js';
 import { requirePermission } from '../middleware/auth.js';
 import { recordAuditEvent } from '../services/audit.js';
-import { assertVisible, canSee, crmScope, salesSettings, scopeCondition } from '../services/sales/core.js';
+import { assertVisible, callScopeCondition, canSee, crmScope, salesSettings } from '../services/sales/core.js';
 import {
   CALL_OUTCOMES, clickToCall, exotelStatus, liftOptOut, logCall, mayHearRecording, optOut, retryWhatsApp, sendWhatsApp, syncTemplates,
   whatsappStatus,
@@ -18,6 +18,7 @@ import {
 import { leadFields } from '../services/sales/calling.js';
 import { sendTable } from '../services/sales/files.js';
 import { listLeads } from '../services/sales/leads.js';
+import { callsExport } from '../services/sales/callReport.js';
 import { agentPerformance, drill, salesSummary, sourcePerformance, stageReport, targetsVsActuals } from '../services/sales/reports.js';
 
 /**
@@ -80,12 +81,7 @@ router.get('/calls', asyncHandler(async (req, res) => {
   const scope = await crmScope(req.currentUser);
   const params = [];
   const push = (v) => { params.push(v); return `$${params.length}`; };
-  const where = ['TRUE'];
-  if (!scope.all) {
-    where.push(`(c.agent_user_id = ${push(req.currentUser.id)}
-      OR (c.lead_id IS NOT NULL AND EXISTS (SELECT 1 FROM crm_leads l WHERE l.id = c.lead_id AND ${scopeCondition(scope, 'lead', 'l', push)}))
-      OR (c.opportunity_id IS NOT NULL AND EXISTS (SELECT 1 FROM opportunities o WHERE o.id = c.opportunity_id AND ${scopeCondition(scope, 'opportunity', 'o', push)})))`);
-  }
+  const where = [callScopeCondition(scope, 'c', push)];
   if (req.query.mine === '1') where.push(`c.agent_user_id = ${push(req.currentUser.id)}`);
   const { rows } = await query(
     `SELECT c.id, c.provider, c.direction, c.status, c.from_number, c.to_number, c.started_at, c.duration_sec, c.outcome, c.notes, c.logged_manually,
@@ -448,6 +444,15 @@ router.get('/exports/report', requirePermission('crm.export'), asyncHandler(asyn
   await exportAudit(req, `report ${req.query.metric}`, r.rows.length, req.query);
   await sendTable(res, { filename: `report-${req.query.metric}-${r.filters.from}-${r.filters.to}`, format: req.query.format || 'XLSX', sheet: 'Records',
     header, rows: r.rows.map((row) => header.map((h) => (row[h] instanceof Date ? row[h].toISOString() : row[h] ?? ''))) });
+}));
+
+// the list on screen in Reports → Calls, whole: the leads (or orders) behind a number
+router.get('/exports/calls-report', requirePermission('crm.export'), asyncHandler(async (req, res) => {
+  const sensitive = hasPermission(req.currentUser, 'crm.export.sensitive');
+  const r = await callsExport(req.query, await crmScope(req.currentUser), { sensitive });
+  await exportAudit(req, `calls report ${r.kind}`, r.rows.length, req.query);
+  await sendTable(res, { filename: `calls-${r.kind}-${r.from}-${r.to}`, format: req.query.format || 'XLSX', sheet: r.kind === 'orders' ? 'Orders' : 'Leads called',
+    header: r.header, rows: r.rows, textColumns: r.textColumns });
 }));
 
 // ---------------------------------------------------------------- reports

@@ -275,6 +275,17 @@ export function scopeCondition(scope, kind, alias, push) {
   throw new Error(`unknown scope kind ${kind}`);
 }
 
+/**
+ * The calls `scope` covers (alias of crm_calls): the person's own, and those on
+ * a lead or a deal they may see. The Calls list and the calls report both use it.
+ */
+export function callScopeCondition(scope, alias, push) {
+  if (!scope || scope.all) return 'TRUE';
+  return `(${alias}.agent_user_id = ${push(scope.userId)}
+      OR (${alias}.lead_id IS NOT NULL AND EXISTS (SELECT 1 FROM crm_leads vl WHERE vl.id = ${alias}.lead_id AND ${scopeCondition(scope, 'lead', 'vl', push)}))
+      OR (${alias}.opportunity_id IS NOT NULL AND EXISTS (SELECT 1 FROM opportunities vo WHERE vo.id = ${alias}.opportunity_id AND ${scopeCondition(scope, 'opportunity', 'vo', push)})))`;
+}
+
 /** Whether `scope` covers one record; a record outside it is reported as not found. */
 export async function canSee(scope, kind, id) {
   if (scope?.all) return true;
