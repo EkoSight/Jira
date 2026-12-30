@@ -60,6 +60,41 @@ export function BarList({ items, valueKey = 'value', labelKey = 'label', max, on
 }
 
 /**
+ * Upright bars — one measure over time (hours, days, weeks, months), one hue.
+ * Each bar is a button when `onSelect` is given: the whole column is the target,
+ * and the arrow keys are not needed because Tab goes from bar to bar.
+ *   items   { key, tick, name, value, cap, lines: [text], disabled, faint }
+ *   scale   { top, ticks } and `format` for the numbers beside the grid lines
+ * Values are written on the bars only where there is room (the caller says so in
+ * `cap`); the tooltip has them all.
+ */
+export function ColumnChart({ items, scale, format = String, selected = null, onSelect, label }) {
+  const at = (v) => `${(v / scale.top) * 100}%`;
+  return (
+    <div className="col-chart" role="group" aria-label={label}>
+      <div className="col-plot">
+        {scale.ticks.map((v) => <div key={v} className={`col-line${v ? '' : ' is-base'}`} style={{ bottom: at(v) }}><span className="tnum">{format(v)}</span></div>)}
+        <div className="col-bars">
+          {items.map((b, i) => {
+            const on = selected === b.key;
+            const side = i < items.length * 0.2 ? ' tip-left' : i >= items.length * 0.8 ? ' tip-right' : '';
+            return (
+              <button key={b.key} type="button" className={`col-bar${selected && !on ? ' is-dim' : ''}${side}`} disabled={b.disabled || !onSelect} aria-pressed={on}
+                aria-label={[b.name, ...b.lines].join(', ')} onClick={() => onSelect(b)}>
+                <span className="col-fill" style={{ height: at(b.value) }} />
+                {b.cap && <span className="col-cap tnum" style={{ bottom: at(b.value) }}>{b.cap}</span>}
+                <span className="col-tip" aria-hidden="true"><strong>{b.name}</strong>{b.lines.map((line) => <span key={line}>{line}</span>)}</span>
+              </button>
+            );
+          })}
+        </div>
+      </div>
+      <div className="col-ticks" aria-hidden="true">{items.map((b) => <span key={b.key} className={b.faint ? 'is-faint' : ''}>{b.tick}</span>)}</div>
+    </div>
+  );
+}
+
+/**
  * Created vs completed over time. Two series, one y-axis, legend always present,
  * with a crosshair tooltip on hover / touch.
  */

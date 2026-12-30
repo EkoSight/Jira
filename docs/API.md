@@ -1180,6 +1180,10 @@ the phone's own routes are under `/device`, with `Authorization: Device <token>`
 | POST | `/calls/complaint` | `crm.activity.log` — `{ lead_id \| contact_id \| call_id, what_they_said }`: opts the number out, tells administrators |
 | GET | `/leads/:id` | adds `calling: { opted_out, no_messages, do_not_record }` |
 | GET | `/reports/calling` | adds `talk_measured_seconds`, `talk_typed_seconds`, `talk_estimated_seconds` per person |
+| GET | `/reports/calls` | Reports → Calls: totals, bars and people for `from`, `to`, `caller_id`, `category`, `source_id`, `currency`. The caller is who made the call |
+| GET | `/reports/calls/breakdown` | the same calls grouped `by` status, lost, result, caller, owner, rating, source, category, state, created, made or `cf:<lead field>`; optional `split` = caller or result |
+| GET | `/reports/calls/records` | the leads (`kind=leads`) or won deals (`kind=orders`) behind a selection: `bucket` (a bar's key), `by` + `value`, or `person_id` (+ `connected=1`); 20 at a time from `offset` |
+| GET | `/exports/calls-report` | the same list in full, up to 10,000 rows (`crm.export`; phone numbers with `crm.export.sensitive`) |
 
 **The policy, Settings → Calls from company phones**
 

@@ -8,6 +8,7 @@ import {
   CALL_OUTCOMES, FIELD_TYPES, LIFECYCLES, bringIntoTaskflow, callQueue, callStatuses, leadFields, reorderCallStatuses,
   saveCallStatus, saveLeadField, setCallStatus,
 } from '../services/sales/calling.js';
+import { callsBehind, callsBreakdown, callsOverview } from '../services/sales/callReport.js';
 import { callingReport } from '../services/sales/reports.js';
 import { canWorkLead, visibleLead } from './sales.js';
 
@@ -122,5 +123,9 @@ router.post('/routing/bring-in', requirePermission('crm.routing'), settingsOnly,
 }));
 
 router.get('/reports/calling', asyncHandler(async (req, res) => res.json(await callingReport(req.query, await crmScope(req.currentUser)))));
+// Reports → Calls: the totals and bars, the breakdown, and the records behind any of its numbers
+router.get('/reports/calls', asyncHandler(async (req, res) => res.json(await callsOverview(req.query, await crmScope(req.currentUser)))));
+router.get('/reports/calls/breakdown', asyncHandler(async (req, res) => res.json(await callsBreakdown(req.query, await crmScope(req.currentUser)))));
+router.get('/reports/calls/records', asyncHandler(async (req, res) => res.json(await callsBehind(req.query, await crmScope(req.currentUser)))));
 
 export default router;

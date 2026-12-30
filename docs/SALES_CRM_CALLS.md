@@ -106,7 +106,7 @@ complaints and the phone setup are described in `SIM_CALLING.md`.
 
   Each one changes its lead only when someone chooses "Use it". It only ever
   fills an empty field.
-- **Reports → Calls & statuses** now starts with separate figures for the
+- **Reports → Funnel & statuses** now starts with separate figures for the
   period: call attempts, leads called, conversations, leads spoken to,
   qualified, orders and money received. Each is counted from its own records,
   never worked out from the step before.

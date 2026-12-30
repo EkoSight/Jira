@@ -88,19 +88,39 @@ visible lead, or to a visible deal when it has no lead.
 | **Completed** | Completed in the period |
 | **Missed** | Completed in the period with outcome No answer, Busy, Wrong number or Not done |
 
-## Calls & statuses
+## Calls
+
+For calls made or received in the period: how many, when, by whom and to whom.
+Every bar, breakdown row and underlined number opens the records it counts,
+and both are counted from the same set of calls.
+
+| Number | Counts |
+|---|---|
+| Calls | Calls started in the period (or logged in it, where no start time was given) on a lead, an organization or a deal. A call on a deal belongs to the lead the deal came from; if it came from none, to the organization. Left out: calls a manager marked as accidental repeats, and calls linked to nothing (both are stated under the chart), and calls on leads handed to TeleCRM or merged. |
+| Connected | Of those, calls that reached someone: not no answer, busy, wrong number, a left message, or an outcome never given |
+| Leads / organizations | Different leads called; an organization is counted apart only where a call has no lead |
+| Talk time | Sum of call lengths, where a length is known. "a call" is the average over those calls. The **?** says how much was measured, typed in or estimated. |
+| Sales | Agreed value of commercial deals won in the period, credited to the deal's owner. Not necessarily won through this period's calls. CSR funding and leads marked won without a deal are not in it. Deals in another currency are counted as orders and stated, but not added. |
+| Caller | Who made the call, not who owns the lead |
+| Break down by | The lead as it is **now** (status, lost reason, owner, rating, source, category, state, choice lead fields), or the call (result, caller). A lead counts once in each row it has calls in, so rows can add up to more than the total; the page says so when they do. |
+| Split by | Always counts calls. By caller: the three with most calls, then everyone else. |
+
+A week is Monday to Sunday; a year is the financial year from Settings. Days
+and hours are in the CRM's timezone. One day is shown by hour, up to 31 days by
+day, up to 26 weeks by week, longer by month.
+
+Who sees what: a person's own calls, and calls on leads and deals they may
+see. This is the same rule as the **Calls** list. The export needs the export
+permission; phone numbers are in it only for those who may export them.
+
+## Funnel & statuses
 
 - For **leads captured in the period**, where they stand now.
-- For **calls logged in the period**, who made them and how many connected.
+- For **calls logged in the period**, the path from attempt to money.
 
 | Number | Counts |
 |---|---|
 | Leads by status | Leads captured in the period, grouped by their status today. A lead nobody has worked is *Fresh*. A cohort figure: it moves as those leads are called. Clicking a status opens those leads. |
-| Calls | Calls logged in the period, by the person who made them: manual call logs, calls recorded by setting a calling status, and provider calls. Only calls on leads the viewer may see. |
-| Connected | Of those, calls that were answered (status completed, outcome not no-answer, busy or wrong number) |
-| Connect rate | Connected ÷ Calls |
-| Leads called | Different leads those calls were about |
-| Talk time | Sum of call durations, where a duration is known (provider calls; manual logs only when the caller entered one) |
 | Won / Lost | Calling status changes in the period, by that person, that closed a lead as won, or as lost (lost includes statuses such as Job Seeker that close the lead) |
 | Breakdown | Leads captured in the period by state, category, source, owner, or any choice lead field. For several-choice fields, a lead counts once under each choice it holds. "Won or converted" counts leads now won or converted; "Lost" counts leads now closed as lost. |
 

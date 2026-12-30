@@ -163,6 +163,12 @@ winning.
   (for CRM settings users) sends a daily, weekly or monthly summary as an
   in-app notice. Each recipient's numbers are counted only from the records
   that person may open.
+- **Reports → Calls** shows calls, talk time and sales for a day, week, month,
+  financial year or your own dates. Click a tile to change the chart; click a
+  bar, a row or a person's number to list the leads behind it, and a lead to
+  open its page (Back returns to the same view). **Break down by** groups the
+  leads called by status, lost reason, caller, source and more. **Export**
+  saves the list on screen to Excel.
 
 ## Administrator: setting it up
 

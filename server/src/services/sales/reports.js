@@ -44,7 +44,7 @@ export async function reportFilters(input = {}) {
  * `kind` says which the query uses ('lead', 'deal' or 'both'), so no
  * parameter is pushed that the query does not reference.
  */
-function builder(f, scope, kind = 'both') {
+export function builder(f, scope, kind = 'both') {
   const params = [f.from, f.to, f.tz, f.currency];
   const push = (v) => { params.push(v); return `$${params.length}`; };
   const wantLead = kind !== 'deal';
@@ -78,13 +78,13 @@ function builder(f, scope, kind = 'both') {
   return { params, push, inRange, lead: lead.join(' AND '), deal: deal.join(' AND ') };
 }
 
-const DEAL_FROM = 'opportunities o JOIN accounts a ON a.id = o.account_id LEFT JOIN account_stages st ON st.id = o.stage_id LEFT JOIN crm_pipelines p ON p.id = o.pipeline_id';
+export const DEAL_FROM = 'opportunities o JOIN accounts a ON a.id = o.account_id LEFT JOIN account_stages st ON st.id = o.stage_id LEFT JOIN crm_pipelines p ON p.id = o.pipeline_id';
 // the value a deal is reported at while open: its estimate, or the CSR amount asked for
 const OPEN_VALUE = 'COALESCE(o.estimated_value, o.requested_amount)';
 const PROB = 'COALESCE(o.probability, st.default_probability, 0)';
 const num = (v) => (v === null || v === undefined ? null : Number(v));
-const fmt = (v) => (v === null || v === undefined ? null : money.format(money.parse(String(v))));
-const ratio = (n, d) => (d ? Math.round((n / d) * 1000) / 10 : null);
+export const fmt = (v) => (v === null || v === undefined ? null : money.format(money.parse(String(v))));
+export const ratio = (n, d) => (d ? Math.round((n / d) * 1000) / 10 : null);
 
 export async function salesSummary(input, scope) {
   const f = await reportFilters(input);
@@ -453,7 +453,7 @@ export async function sendScheduledReports(now = new Date()) {
 
 const BREAKDOWNS = { state: 'l.state', category: 'l.category', source: 'COALESCE(os.name, cs_src.name)', owner: 'u.full_name' };
 
-const CONVERSATION = `c.status = 'COMPLETED' AND COALESCE(c.outcome, '') NOT IN ('NO_ANSWER', 'BUSY', 'WRONG_NUMBER', 'LEFT_MESSAGE')`;
+export const CONVERSATION = `c.status = 'COMPLETED' AND COALESCE(c.outcome, '') NOT IN ('NO_ANSWER', 'BUSY', 'WRONG_NUMBER', 'LEFT_MESSAGE')`;
 
 /**
  * From dialling to money, each step counted on its own evidence for the period
@@ -587,7 +587,7 @@ export async function callingReport(input, scope) {
     filters: f,
     by,
     funnel: await callingFunnel(f, scope),
-    note: 'Leads captured in the period, by where they stand now; calls are those logged in the period. A call is "connected" when it was answered. Calls a manager marked as accidental repeats are not counted.',
+    note: 'Leads captured in the period, by where they stand now; calls are those logged in the period. Calls a manager marked as accidental repeats are not counted.',
     statuses,
     people: people.map((p) => ({ ...p, won: outcome.get(p.id)?.won ?? 0, closed_lost: outcome.get(p.id)?.closed_lost ?? 0, connect_rate: ratio(p.connected, p.calls) })),
     breakdown,

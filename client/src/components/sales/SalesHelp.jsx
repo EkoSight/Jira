@@ -47,6 +47,7 @@ const TOPICS = [
       'Approvals lists quotations and proposals waiting for you. You cannot approve a request you made yourself unless the rule allows it. If someone edits an approved quotation, it needs approval again.',
       'Handovers: when a deal is won, the owner starts delivery from the deal’s Sales section. Review the handover there and accept or return it with a note.',
       'Reports: every number has a “?” that says exactly what it counts, and you can tap a number to see the records behind it.',
+      'Reports → Calls: calls, talk time and sales by day, week, month or year. Tap a bar, a row or a person’s number to list the leads behind it. “Caller” is who made the call, not who owns the lead.',
     ],
   },
   {

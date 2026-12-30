@@ -22,7 +22,7 @@ export function CallStatusBadge({ lead }) {
   if (!lead.call_status_label) return null;
   return (
     <span className="call-status" style={{ '--status-color': lead.call_status_color || 'var(--ink-muted)' }}>
-      <span className="call-status-dot" aria-hidden="true" />{lead.call_status_label}
+      <span className="call-status-dot" aria-hidden="true" /><span className="call-status-name">{lead.call_status_label}</span>
     </span>
   );
 }
