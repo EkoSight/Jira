@@ -139,7 +139,8 @@ winning.
 - **My Day → Team** shows everyone's follow-ups. **Someone's day** shows one
   person's.
 - **Leads** opens on **All**: every lead you may see, whatever its status
-  (archived leads have their own tab). Views worth watching:
+  (archived leads have their own tab). The line above the list says how many
+  leads match the search and filters. Views worth watching:
   - **Unassigned**: no owner.
   - **Overdue**: a scheduled follow-up's time has passed.
   - **Stale**: nobody has had a two-way conversation with the lead for the

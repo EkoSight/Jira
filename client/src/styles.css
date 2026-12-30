@@ -4026,6 +4026,8 @@ button.mkt-tcard:hover, button.mkt-tcard.is-selected { border-color: #073F2A; bo
 .sales-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding: 6px 0; border-bottom: 1px solid var(--border); min-width: 0; }
 .sales-row:last-child { border-bottom: 0; }
 .sales-bulk { gap: 6px; padding: 8px 10px; border-radius: var(--radius-sm); background: var(--brand-wash); position: sticky; top: 0; z-index: 2; }
+.leads-found { gap: 4px 12px; min-height: 24px; font-size: 14px; }
+.leads-found .btn-link { font-size: 13px; padding: 4px 0; }
 .sales-table td { white-space: normal; }
 .sales-table .sales-lead-cell { min-width: 200px; }
 .sales-table tr.is-late td:first-child, .data-table tr.is-late td:first-child { box-shadow: inset 3px 0 0 var(--critical); }

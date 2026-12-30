@@ -179,3 +179,14 @@ export function phoneLabel(phone) {
   return phone || '';
 }
 export const userName = (meta, id) => meta?.users?.find((u) => u.id === id)?.full_name || (id ? `User ${id}` : 'Nobody');
+
+/**
+ * The line above the lead list: "240 leads", or once a search or filter is
+ * used, "12 leads match" and "of 240 in All". A view without its own number
+ * says only how many match.
+ */
+export function matchWords({ total, of, tab, narrowed }) {
+  const leads = `${total === 0 ? 'No' : total} lead${total === 1 ? '' : 's'}`;
+  if (!narrowed) return { main: leads, rest: '' };
+  return { main: `${leads} match${total === 1 ? 'es' : ''}`, rest: of === undefined ? '' : `of ${of} in ${tab}` };
+}
